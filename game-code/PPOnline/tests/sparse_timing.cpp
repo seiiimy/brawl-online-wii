@@ -35,6 +35,10 @@ extern "C" void run() {
     wii::SparseLayout layout;
     wii::SparseLayout::Span spans[wii::SparseLayout::MaxSpans];
     left-=(sizeof(layout)+sizeof(spans))/4;
+#ifdef WII_SPARSE_AUDIT
+    // MatchCapture also holds nine heap descriptors, seven counters and a tail page.
+    left-=9*2+7+256;
+#endif
     U depth=out[114];
     if(depth<1 || depth>7) return;
     U count=out[15];

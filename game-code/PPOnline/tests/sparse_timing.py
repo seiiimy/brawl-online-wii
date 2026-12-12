@@ -13,7 +13,7 @@ from ppharness.client import HarnessClient
 from ppharness.instance import find_free_port
 
 
-def main(images=None, spans=None, small=False, pending=False):
+def main(images=None, spans=None, small=False, pending=False, sliced=False):
     exe=Path(os.environ["APPDATA"])/"Brawl Online/netplay/Dolphin.exe"
     tools=Path(os.environ["BO_LLVM_BIN"])
     with tempfile.TemporaryDirectory() as tmp:
@@ -22,7 +22,7 @@ def main(images=None, spans=None, small=False, pending=False):
         link.write_text("ENTRY(_start)\nSECTIONS { . = 0x80010000; .text : { *(.text*) } .rodata : { *(.rodata*) } }\n")
         subprocess.run([tools/"clang.exe","-target","powerpc-gekko-ibm-kuribo-eabi",
             "-std=c++17","-O3","-fno-exceptions","-fno-rtti","-ffreestanding","-fno-builtin",
-            "-Iinclude",*(["-DBO_PENDING"] if pending else []),*(["-DBO_SPARSE_SMALL"] if small else []),*(["-DFROM_MATCH"] if images else []),"-c","tests/sparse_timing.cpp","-o",d/"probe.o"],check=True)
+            "-Iinclude",*(["-DBO_PENDING"] if pending else []),*(["-DBO_SPARSE_SMALL"] if small else ["-DWII_SPARSE_AUDIT"] if sliced else []),*(["-DFROM_MATCH"] if images else []),"-c","tests/sparse_timing.cpp","-o",d/"probe.o"],check=True)
         subprocess.run([tools/"ld.lld.exe","-T",link,d/"probe.o","-o",d/"probe.elf"],check=True)
         port=find_free_port()
         stop=d/"stop"

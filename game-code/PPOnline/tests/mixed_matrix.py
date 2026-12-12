@@ -51,7 +51,7 @@ def round_totals(log):
                 waitAfterStartMs=ms-start,atLeast17=slow,atLeast34=very)
 
 
-def sparse_windows(log, ticks):
+def sparse_windows(log, ticks, sustained=True, stress=False):
     """Check every scheduled milestone, including a partial last window."""
     rows=[]
     for line in log.splitlines():
@@ -72,13 +72,14 @@ def sparse_windows(log, ticks):
             if row[2:4]!=prev[2:4] or row[6:]!=prev[6:] or size<prev[4] or peak<prev[5]:
                 raise ValueError("inconsistent sparse window")
         rows.append(row)
-    expected=[(t+d,d) for t in range(240,ticks,300) for d in (4,6,7) if t+d<ticks]
-    if not any(d==7 for _,d in expected) or [(r[0],r[1]) for r in rows]!=expected:
+    milestones=(4,6,7,*range(8,257 if stress else 65,8)) if sustained else (4,6,7)
+    expected=[(t+d,d) for t in range(240,ticks,300) for d in milestones if t+d<ticks]
+    if not any(d==milestones[-1] for _,d in expected) or [(r[0],r[1]) for r in rows]!=expected:
         raise ValueError("incomplete sparse capture")
     return rows
 
 
-def summarize(code, raw, sparse=False):
+def summarize(code, raw, sparse=False, stress=False):
     rec = dict(exitCode=code, passed=False)
     found = re.search(r"^Evidence (.+)$", raw, re.M)
     if not found:
@@ -154,8 +155,11 @@ def summarize(code, raw, sparse=False):
                 segment["timing"]=round_totals(part)
                 if pads["compared"]!=segment["timing"]["ticks"]:
                     raise ValueError("desktop trace ended before the last confirmed input")
-            if sparse or "[BO-Wii] sparse " in part:
-                segment["sparse"]=sparse_windows(part,pads["compared"])
+            if sparse or stress or "[BO-Wii] sparse " in part:
+                try:
+                    segment["sparse"]=sparse_windows(part,pads["compared"],stress=stress)
+                except ValueError as exc:
+                    segment["captureError"]=str(exc)
             rec["games"].append(segment)
             if count==1:
                 rec.update(segment)
@@ -167,6 +171,7 @@ def summarize(code, raw, sparse=False):
     except (ValueError, KeyError, IndexError, OSError):
         pass
     rec["passed"]=bool(clean and code==0 and rec["sampleAgreement"] and rec["sessions"]
+                        and not any("captureError" in g for g in rec["games"])
                         and not rec["nativeFault"] and not rec["desktopWarningPCs"]
                         and not rec["failedStarts"] and not rec["aborted"]
                         and rec["starts"]==count and not rec["taskMismatch"]
@@ -184,6 +189,7 @@ def main():
                         help="Keep the failing row and end before launching another Dolphin pair")
     parser.add_argument("--classic", action="store_true", help="Use Classic on every stage instead of alternating")
     parser.add_argument("--jitter", action="store_true", help="Apply the controlled loss profile to every stage")
+    parser.add_argument("--sparse-stress",action="store_true",help="Require 256 captures per full window")
     parser.add_argument("--sparse-audit", action="store_true",
                         help="Require native sparse capture evidence for each game")
     parser.add_argument("--heap-audit", action="store_true",
@@ -199,7 +205,7 @@ def main():
     parser.add_argument("--friends", action="store_true")
     parser.add_argument("--lose-sync", action="store_true")
     args = parser.parse_args()
-    if args.sparse_audit and args.heap_audit:
+    if (args.sparse_audit or args.sparse_stress) and args.heap_audit:
         parser.error("choose one capture experiment")
     if args.lose_sync and not args.jitter:
         parser.error("withholding sync replies requires --jitter")
@@ -244,7 +250,7 @@ def main():
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               encoding="utf8", errors="replace", env=env)
         (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
-        row = summarize(proc.returncode, proc.stdout, args.sparse_audit)
+        row = summarize(proc.returncode, proc.stdout, args.sparse_audit, args.sparse_stress)
         if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
             raise RuntimeError("Unexpected desktop test build")
         row.update(stage=stage, flags=flags)

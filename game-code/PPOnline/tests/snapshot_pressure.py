@@ -101,12 +101,15 @@ def main():
                         help="hold incorrect input through correction, including long windows")
     parser.add_argument("--small-journal",action="store_true")
     parser.add_argument("--powerpc",action="store_true")
+    parser.add_argument("--sliced-resources",action="store_true",help="Use the mixed PowerPC probe schedule and parity map")
     parser.add_argument("--trim-resources",action="store_true")
     parser.add_argument("--second-port",action="store_true")
     variants=parser.add_mutually_exclusive_group()
     variants.add_argument("--attack",action="store_true")
     variants.add_argument("--sweep",action="store_true")
     args = parser.parse_args()
+    if args.sliced_resources and (not args.trim_resources or args.small_journal):
+        parser.error("--sliced-resources requires --trim-resources and its own journal configuration")
     if args.powerpc and (not args.trim_resources or not args.offline_replay):
         parser.error("PowerPC probe requires --trim-resources --offline-replay DEPTH")
     if (args.attack or args.sweep or args.second_port or args.trim_resources) and not args.offline_replay:
@@ -189,7 +192,7 @@ def main():
                         if errors:
                             raise RuntimeError(f"unexpected fixture {errors}")
                     import offline_replay
-                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc,args.small_journal,args.held,args.pending)
+                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc,args.small_journal,args.held,args.pending,args.sliced_resources)
                     result["fixture"]=[p1,p2,stage]
                     result["smallJournal"]=args.small_journal
                     args.output.write_text(json.dumps(result,indent=2)+"\n")

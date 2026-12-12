@@ -3,7 +3,7 @@
 
 namespace wii {
 // Experimental capture and offline rewind. A page changed during warmup gets a private copy.
-// Other pages are represented by a checksum and three shared parity pages.
+// Other pages are represented by a checksum and shared parity pages.
 // On capture, subtract the new image. A bucket containing one changed page
 // gives its XOR delta, which also cancels that page from the other buckets.
 // Insufficient capacity or an undecodable group invalidates the window.
@@ -14,16 +14,24 @@ struct SparseUndo {
     // Small-memory probes trade a second scan and fewer parity buckets
     // for room to retain high-change frames. Never accept an ambiguous set.
 #if defined(WII_SPARSE_AUDIT)
-    enum { Width=22, FastPages=2048 };
+    enum { Banks=4, Width=16, FastPages=2048 };
 #elif defined(BO_SPARSE_SMALL)
-    enum { Width=22, FastPages=0 };
+    enum { Banks=3, Width=22, FastPages=0 };
 #else
-    enum { Width=32, FastPages=2048 };
+    enum { Banks=3, Width=32, FastPages=2048 };
 #endif
-    enum { Page=256, Banks=3, Buckets=Banks*Width, Slots=Prediction::Window };
+    enum { Page=256, Buckets=Banks*Width, Slots=Prediction::Window };
     static_assert(sizeof(U)==4,"32 bit words required");
     struct Bucket { U count,index; };
+#ifdef WII_SPARSE_AUDIT
+    enum { Wide=24*Banks };
+    U active=Buckets;
+    U unresolved=0,reason=0;
+    Bucket buckets[Wide];
+#else
+    static constexpr U active=Buckets;
     Bucket buckets[Buckets];
+#endif
     U *checks,*parity,*copies,*fresh;
     Byte* log;
     U pages,hot,capacity,used,head,next,peak,unexpected;
@@ -48,10 +56,20 @@ struct SparseUndo {
         return a;
     }
     static U bucket(U page,U bank) {
+#ifdef WII_SPARSE_AUDIT
+        // Permute 15 bits and spread them over four hexadecimal digits.
+        // Page IDs are unique within the guest's 1536-page layout.
+        U x=page&32767;
+        x=((x^(x>>7))*4051)&65535;
+        x=((x^(x>>5))*7133)&65535;
+        x^=x>>8;
+        return bank*Width+((x>>(4*bank))&15);
+#else
         U z=page+0x9e3779b9u*(1+bank);
         z=(z^(z>>16))*0x7feb352du;
         z=(z^(z>>15))*0x846ca68bu;
         return bank*Width+((z^(z>>16))%Width);
+#endif
     }
     // Optional fixed layout for discontiguous test images. It must be
     // valid and unchanged from warmup through the last restore.
@@ -64,10 +82,26 @@ struct SparseUndo {
         for(U p=0;p<pages;++p) v=(v^hash(pageAt(src,p),Page))*16777619u;
         return v;
     }
-    static U addPage(U* bank,U p,const U* __restrict src) {
-        U* __restrict a=bank+bucket(p,0)*Page;
-        U* __restrict b=bank+bucket(p,1)*Page;
-        U* __restrict c=bank+bucket(p,2)*Page;
+    U position(U p,U bank) const {
+#ifdef WII_SPARSE_AUDIT
+        if(active==Wide) {
+            U x=p&262143;
+            x=((x^(x>>7))*4051)&262143;
+            x=((x^(x>>5))*7133)&262143;
+            x^=x>>8;
+            U digit=bank==0?x:bank==1?x/24:bank==2?x/576:x/13824;
+            return bank*24+digit%24;
+        }
+#endif
+        return bucket(p,bank);
+    }
+    U addPage(U* bank,U p,const U* __restrict src) {
+        U* __restrict a=bank+position(p,0)*Page;
+        U* __restrict b=bank+position(p,1)*Page;
+        U* __restrict c=bank+position(p,2)*Page;
+#ifdef WII_SPARSE_AUDIT
+        U* __restrict d=bank+position(p,3)*Page;
+#endif
         U v=2166136261u;
         for(U i=0;i<Page;i+=8) {
 #if defined(WII_SPARSE_AUDIT) && defined(__clang__)
@@ -79,6 +113,9 @@ struct SparseUndo {
                 a[i+k]^=x;
                 b[i+k]^=x;
                 c[i+k]^=x;
+#ifdef WII_SPARSE_AUDIT
+                d[i+k]^=x;
+#endif
             }
             v*=16777619u;
         }
@@ -86,7 +123,7 @@ struct SparseUndo {
     }
     void toggle(U p,bool add) {
         for(U i=0;i<Banks;++i) {
-            auto& b=buckets[bucket(p,i)];
+            auto& b=buckets[position(p,i)];
             if(add) ++b.count; else --b.count;
             b.index^=p;
         }
@@ -99,7 +136,7 @@ struct SparseUndo {
     // The first scan has already indexed every cold page. Rebuild only
     // the overwritten parity and hot data. The fold result is unused.
     void seed(const U* src) {
-        for(U j=0;j<Buckets*Page;++j) parity[j]=0;
+        for(U j=0;j<active*Page;++j) parity[j]=0;
         for(U i=0;i<pages;++i) {
             const U* in=pageAt(src,i);
             if(isHot(i)) {
@@ -116,13 +153,16 @@ struct SparseUndo {
     bool warm(const U* src,U words,U* pool,U poolWords) {
         failed=true;
         ready=false;
+#ifdef WII_SPARSE_AUDIT
+        active=Buckets;
+#endif
         if(!src || !pool || !words || words%Page || words/Page>65535 ||
-           poolWords>0x3fffffffu || poolWords<=words/Page+Buckets*Page) return false;
+           poolWords>0x3fffffffu || poolWords<=words/Page+active*Page) return false;
         pages=words/Page;
         checks=pool;
         parity=pool+pages;
-        copies=parity+Buckets*Page;
-        capacity=poolWords-pages-Buckets*Page;
+        copies=parity+active*Page;
+        capacity=poolWords-pages-active*Page;
         for(U i=0;i<pages;++i) checks[i]=tag(pageAt(src,i));
         ready=true;
         return true;
@@ -133,16 +173,26 @@ struct SparseUndo {
         hot=0;
         for(U i=0;i<pages;++i)
             if(checks[i]!=tag(pageAt(src,i))) checks[i]=hot++;
+#ifdef WII_SPARSE_AUDIT
+        // A quiet warmup leaves more unmirrored pages that can start
+        // changing together. Spend spare copy space on wider parity banks.
+        if(pages>1024 && hot<135 && capacity>(hot+2*Wide-Buckets)*Page) {
+            U extra=(Wide-Buckets)*Page;
+            copies+=extra;
+            capacity-=extra;
+            active=Wide;
+        }
+#endif
         if(capacity<=hot*Page) return false;
         log=(Byte*)(copies+hot*Page);
         capacity=(capacity-hot*Page)*4;
         // On small images retain the new parity as we scan, trading
         // 96 KiB for a second pass over the unchanged pages.
         fresh=nullptr;
-        if(pages<=FastPages && capacity>Buckets*Page*4) {
+        if(pages<=FastPages && capacity>active*Page*4) {
             fresh=(U*)log;
-            log+=Buckets*Page*4;
-            capacity-=Buckets*Page*4;
+            log+=active*Page*4;
+            capacity-=active*Page*4;
         }
         used=head=next=peak=unexpected=0;
         for(U i=0;i<Slots;++i) { ids[i]=~0u; lengths[i]=0; }
@@ -275,10 +325,14 @@ struct SparseUndo {
     // Normal captures record cold deltas. A pending correction can
     // undo them directly on a disposable image before it is committed.
     bool peel(U pending,U* image) {
+#ifdef WII_SPARSE_AUDIT
+        reason=1;
+        unresolved=pending;
+#endif
         unexpected+=pending;
         while(pending) {
             U before=pending;
-            for(U i=0;i<Buckets;++i) if(buckets[i].count==1) {
+            for(U i=0;i<active;++i) if(buckets[i].count==1) {
                 U p=buckets[i].index;
                 if(p>=pages || isHot(p)) return false;
                 U* delta=parity+i*Page;
@@ -287,7 +341,7 @@ struct SparseUndo {
                     for(U j=0;j<Page;++j) out[j]^=delta[j];
                 } else if(!record(p,delta)) return false;
                 for(U bank=0;bank<Banks;++bank) {
-                    U other=bucket(p,bank);
+                    U other=position(p,bank);
                     if(other!=i)
                         for(U j=0;j<Page;++j) parity[other*Page+j]^=delta[j];
                 }
@@ -295,9 +349,21 @@ struct SparseUndo {
                 toggle(p,false);
                 --pending;
             }
-            if(pending==before) return false;
+            if(pending==before) {
+#ifdef WII_SPARSE_AUDIT
+                reason=2;
+                unresolved=pending;
+#endif
+                return false;
+            }
         }
-        for(U i=0;i<Buckets*Page;++i) if(parity[i]) return false;
+#ifdef WII_SPARSE_AUDIT
+        reason=3;
+#endif
+        for(U i=0;i<active*Page;++i) if(parity[i]) return false;
+#ifdef WII_SPARSE_AUDIT
+        reason=4;
+#endif
         return true;
     }
     // The caller already knows it must rewind. The incoming image is
@@ -336,19 +402,43 @@ struct SparseUndo {
     bool capture(const U* src) {
         if(!src || failed || next>=0x40000000u) return false;
         failed=true;
+#ifdef WII_SPARSE_AUDIT
+        // Initial demand and later bursts can both exhaust the ring.
+        // Reclaim the extra parity storage while the log is still valid.
+        if(fresh && next && ((next<Slots && used/next>capacity/Slots) ||
+                             (next>=Slots && capacity-used<24576))) {
+            U n=active*Page;
+            U* first=copies-n;
+            if(parity!=first) {
+                for(U i=0;i<n;++i) first[i]=parity[i];
+                parity=first;
+            }
+            fresh=nullptr;
+            Byte* old=log;
+            log-=4*n;
+            // The end address stays fixed. If the valid bytes wrap,
+            // slide just the prefix to the new base, low to high.
+            if(head<used) {
+                U i=0;
+                for(;i+4<=head;i+=4) __builtin_memcpy(log+i,old+i,4);
+                for(;i<head;++i) log[i]=old[i];
+            } else head+=4*n;
+            capacity+=4*n;
+        }
+#endif
         U slot=next%Slots;
         used-=lengths[slot];
         U prior=used;
         hashes[slot]=current;
         U pending=0, sum=2166136261u;
-        if(fresh) for(U i=0;i<Buckets*Page;++i) fresh[i]=0;
+        if(fresh) for(U i=0;i<active*Page;++i) fresh[i]=0;
         for(auto& b:buckets) b={0,0};
         for(U p=0;p<pages;++p) {
             const U* in=pageAt(src,p);
-            bool active=isHot(p);
-            U value=active?hash(in,Page):addPage(fresh?fresh:parity,p,in);
+            bool mirrored=isHot(p);
+            U value=mirrored?hash(in,Page):addPage(fresh?fresh:parity,p,in);
             sum=(sum^value)*16777619u;
-            if(active) {
+            if(mirrored) {
                 U* old=copies+checks[p]*Page;
                 for(U j=0;j<Page;++j) old[j]^=in[j];
             } else {
@@ -357,7 +447,7 @@ struct SparseUndo {
                 checks[p]=value;
             }
         }
-        if(fresh) for(U i=0;i<Buckets*Page;++i) parity[i]^=fresh[i];
+        if(fresh) for(U i=0;i<active*Page;++i) parity[i]^=fresh[i];
         if(!peel(pending,nullptr)) return false;
         coldBytes[slot]=used-prior;
         if(!pack()) return false;
@@ -410,7 +500,7 @@ private:
                 // the game page. This preserves parity without a full rebuild.
                 U base[Banks];
                 for(U bank=0;bank<Banks;++bank)
-                    base[bank]=bucket(page,bank)*Page+index%Page;
+                    base[bank]=position(page,bank)*Page+index%Page;
                 left-=7;
                 for(U j=0;j<16;++j) {
                     U code=(flags>>(2*j))&3;

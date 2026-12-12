@@ -61,6 +61,9 @@ ifeq ($(WII_STAGING),1)
 CXXFLAGS += -DWII_STAGING=1
 ifeq ($(WII_SPARSE_AUDIT),1)
 CXXFLAGS += -DWII_SPARSE_AUDIT=1
+ifeq ($(WII_SPARSE_STRESS),1)
+CXXFLAGS += -DWII_SPARSE_STRESS=1
+endif
 endif
 staging.o: CXXFLAGS += -Oz -I$(TOPDIR)/PPOnline/include/wii/hash_compat
 ifeq ($(BUILD),$(notdir $(CURDIR)))

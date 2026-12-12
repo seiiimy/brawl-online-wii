@@ -17,20 +17,52 @@ class MixedGate(unittest.TestCase):
                 self.assertFalse(row["games"])
                 self.assertIsNone(row["nativeFault"])
 
+    def test_resource_groups(self):
+        from offline_replay import resource_scan
+        heaps=(18,19,22,23,26,31)
+        ranges=[(0x90000000+i*16384,8224) for i in heaps]
+        class Sim:
+            tick=0
+            def frame_advance(self,n):
+                self.tick+=n
+            def read_u32(self,a):
+                i,field=divmod(a-0x80494958,16)
+                return ranges[heaps.index(i)][field//4-1]
+            def snapshot(self):
+                image=bytearray(6*8224)
+                # Each lane changes for just its second sample.
+                if self.tick in (2,3,6,7):
+                    i=self.tick//4*2+self.tick%2
+                    image[(i//2)*8224+(i%2)*8192]=1
+                # Lane zero ignores a change on lane one's sample.
+                if self.tick==3:
+                    image[2*8224]=1
+                return image
+        c=Sim()
+        changes=resource_scan(c,ranges,c.snapshot,lambda:ranges)
+        self.assertEqual(c.tick,8)
+        self.assertEqual(list(changes.values()),[{0,8192},{0,8192},set(),set(),set(),set()])
+
     def test_sparse_capture(self):
         rows=[f"[BO-Wii] sparse tick={t+d} depth={d} image=1409024 hot=310 "
               f"bytes={600000+d} peak=400000 scan=100 build=400 init=300\n"
-              for t in (240,540) for d in (4,6,7)]
+              for t in (240,540) for d in (4,6,7,*range(8,65,8))]
         log="".join(rows)
-        self.assertEqual(len(matrix.sparse_windows(log,548)),6)
-        self.assertEqual(len(matrix.sparse_windows("".join(rows[:4]),546)),4)
-        for invalid in ("",log+rows[0],log.replace(rows[2],""),
+        self.assertEqual(len(matrix.sparse_windows(log,605)),22)
+        long=rows[:11]+[rows[10].replace("304 depth=64",f"{240+k} depth={k}")
+                        for k in range(72,257,8)]
+        self.assertEqual(len(matrix.sparse_windows("".join(long),497,stress=True)),35)
+        for shortened in (long[:11],long[:-1],long[:12]+long[13:]):
+            with self.assertRaises(ValueError):
+                matrix.sparse_windows("".join(shortened),497,stress=True)
+        self.assertEqual(len(matrix.sparse_windows("".join(rows[:12]),546)),12)
+        for invalid in ("",log+rows[0],log.replace(rows[2],""),log.replace(rows[10],""),
                         log+"[BO-Wii] sparse rejected tick=536 step=0",
                         log.replace("600006","753665"),log.replace("600006","600003"),
                         log.replace("hot=310","hot=800"),log.replace("peak=400000","peak=0"),
                         log.replace("depth=6","depth=7"),log.replace("init=300","init=301",1)):
             with self.assertRaises(ValueError):
-                matrix.sparse_windows(invalid,548)
+                matrix.sparse_windows(invalid,605)
 
     def test_round_totals(self):
         sample=("delay setting=-1 ping=80 frames=1 lead=0 early=1\n"
@@ -101,7 +133,10 @@ class MixedGate(unittest.TestCase):
                     (path/"network.log").write_text(log)
                     return matrix.summarize(code,raw+suffix)["passed"]
                 self.assertTrue(run(start))
-                self.assertFalse(matrix.summarize(0,raw,sparse=True)["passed"])
+                rejected=matrix.summarize(0,raw,sparse=True)
+                self.assertFalse(rejected["passed"])
+                self.assertTrue(rejected["sampleAgreement"])
+                self.assertIn("captureError",rejected["games"][0])
                 self.assertFalse(run(start+"[BO-Wii] sparse unavailable tick=230"))
                 self.assertTrue(run(start))
                 self.assertFalse(run(start,code=1))

@@ -35,6 +35,35 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 12:48 Phoenix
+
+Current stress REL 0717a904 passed Unranked, including four complete
+256-capture windows. Both Direct/Friends games had matching gameplay but
+each rejected one window with 36 unresolved pages. This remains a
+read-only experiment. Keep the confirmed-input mode and leave live
+rewind disabled. The longest capture in one Direct window took 21.83 ms
+before any game execution or replay. This is over a 60 Hz frame budget.
+
+The earlier 12731908 stress REL passed three complete games with 13 full
+windows plus three partial windows. It lacked late ring expansion. The
+64-tick and 256-tick results are separate. See [RING-CAPTURE.md](RING-CAPTURE.md)
+and [ring-capture-results.json](ring-capture-results.json) for failures,
+measurements and the offline comparison. No user installation changed.
+
+
+With the latest code Fox/Samus on Battlefield restored seven committed
+frames, using 680,658 bytes. Capture peaked at 9.76 ms and restore took
+10.20 ms. Mario/Marth on Final Destination used six committed entries
+and one pending input. Storage reached 744,929 bytes, capture 17.02 ms
+and restore 23.74 ms. Both tests compared 14 images against the full
+tracked regions, corrected an actual held input and agreed through eight
+additional game ticks. The second case already exceeds 16.67 ms without
+rendering, networking or catch-up simulation. These are isolated emulated
+tests with host assistance, not live networking or physical Wii timings.
+
+Next, address high-change bursts and capture cost. Compare the recorder
+against both offline branches again before any connected rewind.
+
 ### December 12 at 12:21 Phoenix
 
 The four-group read-only capture probe passed 19 of 19 seven-frame windows

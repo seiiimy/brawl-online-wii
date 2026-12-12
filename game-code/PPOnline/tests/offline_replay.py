@@ -4,11 +4,62 @@ import re
 import subprocess
 
 
-def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False,small=False,held=False,pending=False):
+def resource_scan(c,ranges,snapshot,spans):
+    """Mirror the PowerPC resource schedule. Return changed chunk offsets by address."""
+    import struct
+
+    def checksum(chunk):
+        v=2166136261
+        for words in struct.iter_unpack(">8I",chunk):
+            for i,word in enumerate(words):
+                v=((v+word) if i&1 else (v^word))&0xffffffff
+                v=((v<<5)|(v>>27))&0xffffffff
+            v=(v*16777619)&0xffffffff
+        return v
+
+    table=0x80494958
+    bases={}
+    pos=0
+    for addr,n in ranges:
+        bases[addr]=(pos,n)
+        pos+=n
+    chunks=[]
+    changed={}
+    for ident in (0x12,0x13,0x16,0x17,0x1a,0x1f):
+        addr=c.read_u32(table+ident*16+4)
+        n=c.read_u32(table+ident*16+8)
+        if addr in changed or addr not in bases or bases[addr][1]!=n or n%32 or not 0<n<=0x800000:
+            raise RuntimeError("unexpected resource heap")
+        changed[addr]=set()
+        for off in range(0,n,8192):
+            chunks.append((addr,off,bases[addr][0]+off,min(8192,n-off)))
+    prior={}
+    for phase in range(8):
+        if spans()!=ranges:
+            raise RuntimeError("layout changed during resource scan")
+        image=snapshot()
+        for addr,off,begin,n in chunks[(phase//4)*2+phase%2::4]:
+            key=(addr,off)
+            chunk=image[begin:begin+n]
+            if phase&2:
+                old=prior.pop(key)
+                if old!=chunk:
+                    if checksum(old)==checksum(chunk):
+                        raise RuntimeError("resource chunk hash collision")
+                    changed[addr].add(off)
+            else:
+                prior[key]=chunk
+        c.frame_advance(1)
+    if prior or spans()!=ranges:
+        raise RuntimeError("incomplete resource scan")
+    return changed
+
+
+def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False,small=False,held=False,pending=False,sliced=False):
     c.pause()
     for p in range(2):
         c.pad_set(p)
-    c.frame_advance(10)
+    c.frame_advance(2 if sliced else 10)
     state=Path(tmp)/"private.sav"
 
     # Upstream spelling of the P+ 3.2.1 heap names.
@@ -78,7 +129,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         row["rng"]=tuple(c.read_u32(a) for a in (0x805a00bc,0x805a0424,0x8059ff58,0x8059c668))
         return row
 
-    def advance(correct,count,capture=None):
+    def advance(correct,count,capture=None,branch_start=None):
         if action:
             c.pad_set(port,buttons=["X" if correct else "A"],main=(250 if correct else 8,128))
         else:
@@ -97,6 +148,10 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
             rows.append(observe())
             if capture is not None:
                 capture.append(snapshot())
+            elif branch_start is not None and i<depth:
+                current=snapshot()
+                if expand(project(current),branch_start)!=current:
+                    raise RuntimeError(f"missed a corrected branch change at step {i+1}")
             if rows[-1]["game_frame"]!=prior+1:
                 print("counters",counters,brawl.read_frame_counters(c.read_mem),flush=True)
                 raise RuntimeError(f"nonadjacent game ticks at {i}: {prior} to {rows[-1]['game_frame']}")
@@ -117,25 +172,28 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
                       for a,n in ranges for j in range(0,n,0x100000))
         return data+bytes(aligned-size)
 
+    changes_by_heap=resource_scan(c,ranges,snapshot,spans) if sliced else None
     warm=snapshot()
     c.frame_advance(2)
     if spans()!=ranges:
         raise RuntimeError("allocations changed during warmup")
     baseline=snapshot()
-    # Plan from two neutral pre-input images only. The full oracle is
+    # Plan from neutral pre-input samples only. The full oracle is
     # never used to decide what to include in the plan. Reject even
     # transient changes outside the selection before writing anything.
     plan=[]
     pos=0
     resource={h.start for h in brawl.read_heap_table(c.read_mem)
-              if h.name in ("FighterTechqniq","FighterEffect") or
-              (h.name.startswith("Fighter") and "Resoruce" in h.name)}
+              if h.name in selected and h.name!="System"}
+    if sliced and set(changes_by_heap)!=resource:
+        raise RuntimeError("resource names disagree with heap IDs")
     for addr,n in ranges:
         if trim and addr in resource:
             for begin in range(pos,pos+n,8192):
                 end=min(begin+8192,pos+n)
                 lo,hi=max(pos,begin-32768),min(pos+n,end+32768)
-                if warm[lo:hi]!=baseline[lo:hi]:
+                if (any(lo-pos<=j<hi-pos for j in changes_by_heap[addr]) if sliced
+                        else warm[lo:hi]!=baseline[lo:hi]):
                     if begin>pos and plan and plan[-1][1]==begin:
                         plan[-1]=(plan[-1][0],end)
                     else:
@@ -165,7 +223,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
             raise RuntimeError("fixture reload failed")
 
     exe=Path(tmp)/"replay.exe"
-    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",*(["-DBO_SPARSE_SMALL"] if small else []),
+    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",*(["-DBO_SPARSE_SMALL"] if small else ["-DWII_SPARSE_AUDIT"] if sliced else []),
                     Path(__file__).with_name("sparse_probe.cpp"),"-o",exe],check=True)
     def sample_inputs(correct,count):
         # The only calibration data retained are four 64-byte controller
@@ -180,12 +238,12 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
             raise RuntimeError("incomplete controller samples")
         return rows
 
-    def drive(slots,correct,capture=None):
+    def drive(slots,correct,capture=None,branch_start=None):
         # As in Brawl Online's PadsOnLoopTop, select inputs at the game
         # loop boundary, independent of the asynchronous physical queue.
         c.call("game_pads",clear=True,anchor=0,inject=slots,ports=3,record=True)
         try:
-            rows=advance(correct,len(slots),capture)
+            rows=advance(correct,len(slots),capture,branch_start)
             seen=c.call("game_pads",record=False,since=slots[0][0])
             if seen["injected"]!=len(slots) or seen["rows"]!=slots:
                 raise RuntimeError("controller slots differ at consumption")
@@ -207,7 +265,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         if slots[:depth]==predicted:
             raise RuntimeError("indistinguishable controller samples")
         reset()
-        clean=drive(slots,True)
+        clean=drive(slots,True,branch_start=snapshot() if sliced else None)
         reset()
         control=drive(slots,True)
         if clean!=control:
@@ -237,7 +295,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         if powerpc and depth==max_depth:
             import sparse_timing
             ppc,timings=sparse_timing.main(list(map(project,[warm]+captures)),
-                                             [j-i for i,j in plan]+([len(pad)] if pad else []),small,pending)
+                                             [j-i for i,j in plan]+([len(pad)] if pad else []),small,pending,sliced)
             if timings["storageBytes"]>limit:
                 raise RuntimeError("PowerPC storage over budget")
             if ppc!=restored:
@@ -270,6 +328,9 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
                     different=[dict(tick=i+1,fields=d) for i,d in enumerate(differences) if d],
                     matched=not initial and not any(differences))
         result["pendingCorrection"]=pending
+        result["resourceGroups"]=4 if sliced else 1
+        if sliced:
+            result["coverageChecks"]=2*depth
         result["injectedFrames"]=3*len(slots)+len(predicted)
         result["moduleBytes"]=melee_data()[1]
         result["gamePadChecks"]=len(clean)*2

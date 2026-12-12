@@ -42,9 +42,44 @@ class Evidence(unittest.TestCase):
                 validate_heap_audit(bad)
 
     def test_mixed_capture_evidence(self):
-        from mixed_matrix import sparse_windows
         path=Path(__file__).resolve().parents[3]/"mixed-capture-results.json"
         rows=json.loads(path.read_text())["sessions"]
+        rings=json.loads(path.with_name("ring-capture-results.json").read_text())
+        for release in ("beforeReclaim","sessions"):
+            extended=rings[release]
+            self.assertTrue(all(r["sustained"] for r in extended))
+            self.assertTrue(all(r["stress"]==(release=="sessions") for r in extended))
+            self.check_sessions(extended)
+            self.assertGreaterEqual(sum(len(r["games"]) for r in extended),3)
+        self.assertTrue(all("sustained" not in r for r in rows))
+        self.check_sessions(rows)
+        self.assertGreaterEqual(len(rings["additionalTrials"]),7)
+        for row in rings["additionalTrials"]:
+            self.assertRegex(row["rel"],r"^[0-9a-f]{64}$")
+            self.assertTrue(row["comparison"])
+            self.assertTrue(row["games"])
+            failures=[f for g in row["games"] for f in g["rejected"]]
+            if failures:
+                self.assertFalse(row["capturePass"])
+            for f in failures:
+                self.assertEqual((f["tick"]-230)%300,f["step"])
+                self.assertLessEqual(f["step"],10+row["scheduled"])
+        fixtures=rings["offline"]
+        self.assertEqual({tuple(r["fixture"]) for r in fixtures},
+                         {("fox","samus","battlefield"),("mario","marth","final_destination")})
+        for item in fixtures:
+            case,=item["cases"]
+            self.assertTrue(item["matched"] and case["matched"] and case["heldAttackVerified"])
+            self.assertFalse(case["initial"] or case["different"])
+            self.assertEqual((case["resourceGroups"],case["depth"],case["coverageChecks"]),(4,7,14))
+            self.assertGreater(case["wrongTicks"],0)
+            self.assertEqual(case["gamePadChecks"],30)
+            self.assertEqual(len(case["powerpc"]["captureTicks"]),7-int(case["pendingCorrection"]))
+            self.assertGreater(case["powerpc"]["restoreTicks"],0)
+            self.assertLessEqual(case["powerpc"]["storageBytes"],736*1024)
+
+    def check_sessions(self,rows):
+        from mixed_matrix import sparse_windows
         current=[r for r in rows if r["resourceGroups"]==4]
         self.assertEqual({r["mode"] for r in current},{"Unranked","Direct Friends"})
         self.assertEqual(len({r["nativeRel"] for r in current}),1)
@@ -69,7 +104,8 @@ class Evidence(unittest.TestCase):
                 fmt=("[BO-Wii] sparse tick={} depth={} image={} hot={} bytes={} "
                      "peak={} scan={} build={} init={}")
                 log="\n".join(fmt.format(*r) for r in game["sparse"])
-                self.assertEqual(sparse_windows(log,ticks),game["sparse"])
+                self.assertEqual(sparse_windows(log,ticks,sustained=row.get("sustained",False),
+                                                stress=row.get("stress",False)),game["sparse"])
 
     def test_file_choice(self):
         load="file stage=5 substage=1 index=1\n"

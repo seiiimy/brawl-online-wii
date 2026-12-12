@@ -9,7 +9,7 @@ struct MatchCapture {
     SparseLayout layout;
     Span spans[SparseLayout::MaxSpans];
     StaticRegion tracked[9];
-    U used,words,peak,scan,build,init;
+    U used,words,peak,scan,build,init,high;
     U tail[256];
 
     U* workspace() { return (U*)(this+1); }
@@ -83,7 +83,7 @@ struct MatchCapture {
         return true;
     }
     bool prepare() {
-        used=words=peak=0;
+        used=words=peak=high=0;
         for(auto r:auditRegions)
             if(r.address!=0x807824d4 && !add(r.address,r.bytes)) return false;
         for(U i=0;i<3;++i)
@@ -110,7 +110,12 @@ struct MatchCapture {
 static bool auditFighters(unsigned tick) {
     if(tick<230) return true;
     unsigned step=(tick-230)%300;
-    if(step>17 || step==9) return true;
+#ifdef WII_SPARSE_STRESS
+    constexpr unsigned Last=266;
+#else
+    constexpr unsigned Last=74;
+#endif
+    if(step>Last || step==9) return true;
     unsigned t;
     asm volatile("mftb %0":"=r"(t)::"memory");
     if(!step) {
@@ -136,7 +141,8 @@ static bool auditFighters(unsigned tick) {
     unsigned end;
     asm volatile("mftb %0":"=r"(end)::"memory");
     if(!ok) {
-        OSReport("[BO-Wii] sparse rejected tick=%u step=%u\n",tick,step);
+        OSReport("[BO-Wii] sparse rejected tick=%u step=%u left=%u changed=%u reason=%u unresolved=%u\n",tick,step,
+                 step>10?p->undo.capacity-p->undo.used:0,step>10?p->undo.unexpected:0,p->undo.reason,p->undo.unresolved);
         releaseAudit();
     } else {
         unsigned dt=end-t;
@@ -145,12 +151,16 @@ static bool auditFighters(unsigned tick) {
         } else if(step==8) p->build=dt;
         else if(step==10) p->init=dt;
         else if(dt>p->peak) p->peak=dt;
-        if(step==17 || step==14 || step==16) {
+        if(step>=10) {
+            unsigned bytes=MatchCapture::Budget-p->undo.capacity+p->undo.used;
+            if(bytes>p->high) p->high=bytes;
+        }
+        if(step==17 || step==14 || step==16 || (step>17 && (step-10)%8==0)) {
             OSReport("[BO-Wii] sparse tick=%u depth=%u image=%u hot=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
-                tick,p->undo.next,p->words*4,p->undo.hot,MatchCapture::Budget-p->undo.capacity+p->undo.used,
+                tick,p->undo.next,p->words*4,p->undo.hot,p->high,
                 p->peak,p->scan,p->build,p->init);
         }
-        if(step==17) releaseAudit();
+        if(step==Last) releaseAudit();
     }
     return true;
 }

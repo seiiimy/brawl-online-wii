@@ -129,24 +129,101 @@ int main() {
     assert(!u.capture(live.data()) && u.failed);
     assert(!u.start(live.data()) && !u.restore(live.data(),0));
 
-    // Find two independent pages that map to the same three stripes.
+#ifdef WII_SPARSE_AUDIT
+    // Both bank orientations at the switch, then seven-frame restore
+    // after repeated wraps. Guard both ends of the arena.
+    for(unsigned empty:{0u,1u}) {
+        constexpr unsigned N=48,Hot=12;
+        unsigned words=N+(Undo::Buckets*2+Hot)*P+8192;
+        Image arena(words+2,0xdeadbeef),buf(N*P),mark=buf,saved[8];
+        for(unsigned j=0;j<Hot;++j) mark[j*P]=1;
+        assert(u.warm(mark.data(),buf.size(),arena.data()+1,words));
+        assert(u.start(buf.data()) && u.fresh && u.capacity==32768);
+        saved[0]=buf;
+        for(unsigned i=1;i<=64;++i) {
+            if(i>empty) for(unsigned j=0;j<Hot*P;++j) buf[j]=rng();
+            buf[(Hot+i%32)*P]^=i;
+            assert(u.capture(buf.data()));
+            saved[i%8]=buf;
+            if(i==empty+1) assert(u.fresh);
+            if(i==empty+2) {
+                assert(!u.fresh && u.capacity==32768+Undo::Buckets*P*4);
+                assert(u.restore(buf.data(),0) && buf==saved[0]);
+                for(unsigned k=1;k<=i;++k) assert(u.capture(saved[k].data()));
+            }
+        }
+        assert(u.restore(buf.data(),57) && buf==saved[57%8]);
+        assert(arena.front()==0xdeadbeef && arena.back()==0xdeadbeef);
+    }
+    for(unsigned firstBurst:{10u,11u}) {
+        constexpr unsigned N=100,Hot=28;
+        unsigned words=N+(Undo::Buckets*2+Hot)*P+32768;
+        Image arena(words+2,0xdecafbad),buf(N*P),mark=buf,saved[8];
+        for(unsigned j=0;j<Hot;++j) mark[j*P]=1;
+        assert(u.warm(mark.data(),buf.size(),arena.data()+1,words));
+        assert(u.start(buf.data()) && u.fresh && u.capacity==131072);
+        bool expanded=false;
+        for(unsigned i=1;i<=48;++i) {
+            for(unsigned j=0;j<(i<=firstBurst?3000u:6000u);++j) buf[j]=rng();
+            bool dual=u.fresh;
+            bool wrapped=u.head>0 && u.head<u.used;
+            assert(u.capture(buf.data()));
+            saved[i%8]=buf;
+            if(dual && !u.fresh) {
+                assert(i>firstBurst && wrapped);
+                expanded=true;
+                assert(u.restore(buf.data(),i-7) && buf==saved[(i-7)%8]);
+                for(unsigned k=i-6;k<=i;++k) assert(u.capture(saved[k%8].data()));
+                buf=saved[i%8];
+            }
+        }
+        assert(expanded && u.restore(buf.data(),41) && buf==saved[41%8]);
+        assert(arena.front()==0xdecafbad && arena.back()==0xdecafbad);
+    }
+    // Force both parity widths repeatedly with the same object and arena.
+    // Verify the entire image after many physical and logical wraps.
+    for(unsigned hot:{0u,135u,134u,175u,120u,135u}) {
+        Image buf(1350*P),first=buf,ref[8];
+        for(unsigned p=0;p<hot;++p) first[p*P]=1;
+        assert(u.warm(first.data(),buf.size(),pool.data(),pool.size()));
+        assert(u.start(buf.data()));
+        assert(u.active==(hot<135?unsigned(Undo::Wide):unsigned(Undo::Buckets)));
+        ref[0]=buf;
+        for(unsigned t=1;t<=64;++t) {
+            for(unsigned i=0;i<hot*P;i+=8) buf[i]^=rng();
+            for(unsigned j=0;j<9;++j) buf[(200+rng()%1149)*P+t]^=rng();
+            assert(u.capture(buf.data()));
+            ref[t%8]=buf;
+        }
+        assert(!u.restore(buf.data(),56));
+        assert(u.restore(buf.data(),57) && buf==ref[57%8]);
+        buf.back()^=1;
+        assert(u.restorePending(buf.data(),57) && buf==ref[57%8]);
+    }
+#endif
+    // Find two independent pages that map to the same stripes.
     // Ambiguous recovery must invalidate the capture.
-    Image seen(Undo::Width*Undo::Width*Undo::Width,0);
+    unsigned keys=1;
+    for(unsigned i=0;i<Undo::Banks;++i) keys*=Undo::Width;
+    Image seen(keys,0);
     unsigned a=0,b=0;
-    for(unsigned i=1;i<8192;++i) {
+    for(unsigned i=1;i<40000;++i) {
         unsigned key=0;
-        for(unsigned j=0;j<3;++j) key=key*Undo::Width+(Undo::bucket(i,j)%Undo::Width);
+        for(unsigned j=0;j<Undo::Banks;++j) key=key*Undo::Width+(Undo::bucket(i,j)%Undo::Width);
         if(seen[key]) {a=seen[key]; b=i; break;}
         seen[key]=i;
     }
     assert(a && b);
+#ifdef WII_SPARSE_AUDIT
+    assert(b==32769);
+#endif
     live.assign((b+1)*P,0);
-    assert(u.warm(live.data(),live.size(),pool.data(),pool.size()));
+    assert(u.warm(live.data(),live.size(),pool.data(),live.size()/P+Undo::Buckets*P+8192));
     assert(u.start(live.data()));
     live[a*P]=1; live[b*P]=2;
     assert(!u.capture(live.data()) && u.failed && !u.restore(live.data(),0));
     live[a*P]=0; live[b*P]=0;
-    assert(u.warm(live.data(),live.size(),pool.data(),pool.size()));
+    assert(u.warm(live.data(),live.size(),pool.data(),live.size()/P+Undo::Buckets*P+8192));
     assert(u.start(live.data()));
     live[a*P]=1; live[b*P]=2;
     assert(!u.restorePending(live.data(),0) && u.failed);
