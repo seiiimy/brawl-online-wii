@@ -1,4 +1,4 @@
-param([switch]$Initialize,[int]$Version=2)
+param([switch]$Initialize,[int]$Version=3,[string]$Game)
 $ErrorActionPreference="Stop"
 Set-Location $PSScriptRoot
 $name="BrawlOnlineWii.Check.Release.1"
@@ -21,11 +21,25 @@ try {
     if (!$Initialize) {
         $signer=[Security.Cryptography.ECDsaCng]::new($k)
         $signer.HashAlgorithm=[Security.Cryptography.CngAlgorithm]::Sha256
-        $bytes=[IO.File]::ReadAllBytes("$PSScriptRoot\build\boot.dol")
-        [byte[]]$data=[Text.Encoding]::ASCII.GetBytes("BWC1")+[BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder($Version))+$bytes
+        if ($Version -lt 1) { throw "Invalid build" }
+        $product="BWC1"
+        $file="$PSScriptRoot\build\boot.dol"
+        if ($Game) {
+            $file=(Resolve-Path -LiteralPath $Game).Path
+            $product="BWG1"
+            if (![IO.Path]::IsPathRooted($Game) -or !($file.EndsWith(".rel"))) {throw "Provide an absolute REL path"}
+        }
+        $bytes=[IO.File]::ReadAllBytes($file)
+        if ($bytes.Length -lt 256 -or $bytes.Length -gt 1048512) {throw "Invalid build size"}
+        if ($Game -and [Text.Encoding]::ASCII.GetString($bytes).Contains("missing loopback fixture")) {throw "Staging REL forbidden"}
+        [byte[]]$data=[Text.Encoding]::ASCII.GetBytes($product)+[BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder($Version))+$bytes
         $signature=$signer.SignData($data)
         if ($signature.Length -ne 64 -or !$signer.VerifyData($data,$signature)){ throw "Signature error" }
-        [IO.File]::WriteAllBytes("$PSScriptRoot\build\boot.sig",$signature)
+        if ($Game) {
+            [IO.File]::WriteAllBytes("$file.bwg",[byte[]]($data[0..7]+$signature+$bytes))
+        } else {
+            [IO.File]::WriteAllBytes("$PSScriptRoot\build\boot.sig",$signature)
+        }
         $signer.Dispose()
     }
 } finally { $k.Dispose() }

@@ -8,6 +8,7 @@ def main():
     parser.add_argument("image",type=Path)
     parser.add_argument("output",type=Path)
     parser.add_argument("--press",action="store_true")
+    parser.add_argument("--installed",action="store_true",help="Check existing REL against PPHARNESS_PLUGIN without injecting it")
     parser.add_argument("--baseline",action="store_true",help="Boot the untouched official card without PPOnline")
     parser.add_argument("--seconds",type=int,default=50)
     args=parser.parse_args()
@@ -28,9 +29,12 @@ def main():
     with raw.open("rb") as f:
         card=fat32.Fat32(f)
         app.write_bytes(wii_files(card)[0])
-        if card.lookup("/Project+/pf/plugins/PPOnline.rel"):
+        if args.installed:
+            if not plugin or card.read_file("/Project+/pf/plugins/PPOnline.rel")!=plugin.read_bytes():
+                raise ValueError("Installed game module differs from expected build")
+        elif card.lookup("/Project+/pf/plugins/PPOnline.rel"):
             raise ValueError("Use a clean image without the online plugin")
-    if plugin:
+    if plugin and not args.installed:
         patch_sd.patch_image(raw,[(plugin.read_bytes(),"/Project+/pf/plugins/PPOnline.rel")])
     print("Local Wii key",game_key(app,raw),flush=True)
     (config/"Dolphin.ini").write_text(f"""[General]
@@ -67,7 +71,8 @@ PermissionAsked = True
             raise SystemExit("Invalid disc baseline")
         print("Stock disc boot without plugin. Unresolved accesses",text.count("Warning: Unable to resolve"))
         return
-    if "[BO-Wii] missing loopback fixture" not in text or any(t in text for t in
+    marker="[PPOnline]" if args.installed else "[BO-Wii] missing loopback fixture"
+    if marker not in text or any(t in text for t in
             ("Invalid read","Invalid write","Unhandled Exception")):
         raise SystemExit("Wii plugin startup not verified, inspect screenshots and guest log")
     print("Wii plugin startup verified, no test credentials loaded")

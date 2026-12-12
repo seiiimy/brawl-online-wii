@@ -30,9 +30,10 @@ inline bool mac(const Byte* key,const Byte* msg,unsigned n,Byte* out) {
 }
 // Verify the product identifier, version and exact executable bytes
 // with the pinned release key. The LAN key cannot sign releases.
-inline bool signedBuild(const Byte* reply,unsigned n,unsigned current) {
+inline bool signedBuild(const Byte* reply,unsigned n,unsigned current,bool game=false) {
     if(n<64+256 || n>Max || load(reply+16)!=n || load(reply+4)<=current) return false;
     Byte prefix[8]={'B','W','C','1'},hash[32];
+    if(game) prefix[2]='G';
     memcpy(prefix+4,reply+4,4);
     mbedtls_sha256_context ctx;
     mbedtls_sha256_init(&ctx);

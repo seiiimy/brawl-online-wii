@@ -11,7 +11,7 @@
 
 using wire::Byte;
 #ifndef CHECK_BUILD
-#define CHECK_BUILD 2
+#define CHECK_BUILD 3
 #endif
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
@@ -63,15 +63,22 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
     }
     return true;
 }
-static void syncLab(const bench::Metrics& m) {
+#include "game.h"
+static void syncLab(const bench::Metrics& m,bool game=false) {
+    unsigned version=Build;
+    if(game) {
+        if(m.failures || !compatible()) return;
+        version=gameVersion();
+        if(version==~0u) { puts("Unmanaged or changed REL. Left untouched."); return; }
+    }
     Byte cfg[44];
     if(!readExact("pair.bin",cfg,sizeof cfg) || memcmp(cfg,"BWP1",4)) {
         puts("Offline check. Pair in the PC companion for updates."); return;
     }
-    bool logs=wire::load(cfg+40)==1;
+    bool logs=!game && wire::load(cfg+40)==1;
     Byte request[64]={};
-    memcpy(request,logs?"BWL1":"BWU1",4);
-    wire::store(request+4,Build);
+    memcpy(request,game?"BWG1":logs?"BWL1":"BWU1",4);
+    wire::store(request+4,version);
     uint64_t nonce=gettime();
     memcpy(request+8,&nonce,8);
     if(logs) {
@@ -101,6 +108,12 @@ static void syncLab(const bench::Metrics& m) {
        wire::valid(cfg+8,reply,n+20);
     net_close(fd);
     if(!ok) { puts("PC unavailable or invalid reply. Kept installed build."); return; }
+    if(game) {
+        if(!n) puts("No newer Wii game module.");
+        else if(installGame(n,version)) printf("Game module %u installed. Start Project+.\n",wire::load(reply+4));
+        else puts("Game update rejected. Check card.");
+        return;
+    }
     puts(logs?"Timing report delivered to paired PC.":"Reporting off.");
     if(!n) { puts("No newer check from paired PC."); return; }
     if(wire::load(reply+4)<=Build || m.failures || !apply(n,cfg+8))
@@ -138,6 +151,7 @@ int main() {
             fclose(f);
         }
         syncLab(m);
+        if(exists("pair.bin")) syncLab(m,true);
         chdir("sd:/");
         fatUnmount("sd:");
     } else puts("No paired SD installation. Offline test only.");

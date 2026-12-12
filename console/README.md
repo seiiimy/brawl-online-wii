@@ -1,4 +1,6 @@
-# Brawl Online Wii Check 2
+# [Wii Check 3 and automatic game updates](../UPDATES.md)
+
+## Archived Wii Check 2 instructions
 
 This separate Homebrew Channel timing test measures 120 synthetic memory corrections on a Wii. No game or account required. It does not install online play, enable fast polling or modify Project+. Keep a backup of the card.
 

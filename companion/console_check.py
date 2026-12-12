@@ -4,7 +4,7 @@ import sys, os, socket, socketserver, struct, threading, secrets, tempfile
 import ipaddress, hmac, json, hashlib
 from volumes import verify_volume
 
-VERSION = 2
+VERSION = 3
 PORT = 43281
 APP = "brawl-wii-check"
 BASE = Path(os.environ.get("LOCALAPPDATA",Path.home()))/"BrawlWii"/"check"
@@ -12,7 +12,7 @@ ASSETS = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"c
 META = b"""<?xml version="1.0" encoding="UTF-8"?>
 <app version="1"><name>Brawl Online Wii Check</name>
 <coder>Sarahkittyy / Wii development by Seimy</coder>
-<version>2</version><short_description>Rollback timing test</short_description>
+<version>3</version><short_description>Rollback timing test</short_description>
 <long_description>Tests memory recovery on a synthetic image. This app does not launch online games. HOME or START exits.</long_description></app>
 """
 
@@ -57,7 +57,7 @@ def executable(assets):
     if getattr(sys,"frozen",False):
         signature=(assets/"boot.sig").read_bytes()
         if (len(signature)!=64 or hashlib.sha256(signature+binary).hexdigest()!=
-                "8c2bb2c9d59356d2ccbb3fc7f7187a5d72c7c87005652be8d1977da40fa73b82"):
+                "8cea0befaa27ba69a1ca0b1cb07a46762ed7e81a5555efa0937654ac6ffd6363"):
             raise ValueError("Bundled Wii Check verification failed")
     return binary
 
@@ -110,20 +110,32 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
     atomic(marker,struct.pack(">I",VERSION))
     return folder
 
-def response(packet,key,dol,save):
+def response(packet,key,dol,save,game=None):
     if len(packet)!=64 or not hmac.compare_digest(packet[32:],hmac.digest(key,packet[:32],"sha256")):
         raise ValueError("Unpaired request")
     kind,version,nonce,count,capture,restore,errors=struct.unpack(">4sI8s4I",packet[:32])
-    if kind not in (b"BWL1",b"BWU1") or not 1<=version<=0x7fffffff:
+    offered,dol=dol if isinstance(dol,tuple) else (VERSION,dol)
+    if kind==b"BWG1":
+        if any((count,capture,restore,errors)) or version>0x7fffffff:
+            raise ValueError("Invalid game request")
+        offered,dol=0,b""
+        if game:
+            if game[:4]!=b"BWG1" or not 328<=len(game)<=1048584:
+                raise ValueError("Invalid game package")
+            offered=int.from_bytes(game[4:8],"big")
+            if not 1<=offered<=0x7fffffff:
+                raise ValueError("Invalid game version")
+            dol=game[8:]
+    elif kind not in (b"BWL1",b"BWU1") or not 1<=version<=0x7fffffff:
         raise ValueError("Unsupported client")
     if kind==b"BWL1":
         if count>120 or errors>1:
             raise ValueError("Invalid metrics")
         save(dict(build=version,count=count,saveTicks=capture,restoreTicks=restore,failures=errors))
-    payload=dol if version<VERSION else b""
+    payload=dol if version<offered else b""
     if len(payload)>1048576:
         raise ValueError("Build too large")
-    result=struct.pack(">4sI8sI",b"BWR1",VERSION,nonce,len(payload))+payload
+    result=struct.pack(">4sI8sI",b"BWR1",offered,nonce,len(payload))+payload
     return result+hmac.digest(key,result,"sha256")
 
 class Handler(socketserver.StreamRequestHandler):
@@ -135,7 +147,7 @@ class Handler(socketserver.StreamRequestHandler):
             def save(data):
                 atomic(self.server.base/"latest.json",(json.dumps(data)+"\n").encode())
                 self.server.report(data)
-            self.wfile.write(response(self.rfile.read(64),self.server.key,self.server.binary,save))
+            self.wfile.write(response(self.rfile.read(64),self.server.key,self.server.checker,save,self.server.game))
         except (OSError,ValueError):
             return
 
@@ -149,7 +161,9 @@ def serve(ip,report,base=BASE,assets=ASSETS):
         raise ValueError("Invalid signed build")
     server=socketserver.TCPServer((ip,PORT),Handler)
     server.key=key
+    server.game=None
     server.binary=signature+binary
+    server.checker=(VERSION,server.binary)
     server.base=base
     server.report=report
     threading.Thread(target=server.serve_forever,daemon=True).start()

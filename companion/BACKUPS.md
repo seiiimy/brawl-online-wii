@@ -1,14 +1,31 @@
-# Brawl Online Wii setup preview 8
+# Wii setup preview 9 for Project+ 3.2.1
 
-Download **BrawlWiiSetupCheck.exe**. This preview prepares official Project+ 3.2.1 Wii Lite or Full and includes the separate Wii Check 2 timing app. No online game plugin is distributed. The desktop account panel does not sign a console into matchmaking.
+Experimental game module updates for backed-up Wii test cards. The updated
+module boots in Dolphin. Production account handoff and public crossplay
+are unfinished. Do not use Ranked. No Wii U files are included.
+
+1. Run **BrawlWiiSetupCheck.exe** on Windows. Open **Wii Check** and enable
+   **Receive experimental Wii game updates** once on your paired PC. This
+   applies to compatible cards paired to that PC. Use a dedicated test card.
+2. Already paired with Wii Check 2? Leave the SD in the Wii. Otherwise select
+   the SD root, keep backups enabled and install or pair Wii Check once.
+   The card needs the official Project+ Wii 3.2.1 disc launcher and codeset.
+3. Leave the panel open on the same home network. Launch Wii Check in
+   Homebrew Channel. If it updates itself, exit and open it again. Wait for
+   the game module result, then exit and launch Project+. Keep power on
+   and the card inserted throughout installation.
+4. The Windows app includes game 2 and checker 3. Future signed builds are
+   checked every ten minutes while the panel is open using GitHub CLI
+   signed into an account with read access to the private repository.
+   Without access, place signed game.bwg and checker.bwc beside the EXE or
+   use a newer companion. There is no SD reinstall for these updates.
+   Timing reports are optional and stay on the paired PC. Share only last.txt.
+
+See [update details](../UPDATES.md).
 
 For disc or an already configured USB game drive, use Project+ Launcher from the SD through Homebrew Channel. USB mode does not configure cIOS or install games. USB Loader GX and WiiFlow folders are detected and left alone. Launching Project+ through those loaders, USB-only boot and Hackless on hardware are unverified. The optional Hackless choice adds official private files only when missing. Conflicts stop installation. See [Project+ setup](https://projectplusgame.com/download).
 
-SHA-256 `2b22f914c3f5f74fad45f4b3ff80ab4d9190b874e5f76635286322f685a5af55`
-
 ## Protect your files
-
-Already paired with Wii Check 2? No SD reinstall needed. Run this EXE on the paired PC and keep Wii Check open when launching the checker from Homebrew Channel. A newer signed checker is offered automatically if bundled. Reporting is optional. The PC must keep the paired network address. The companion itself and game files do not auto-update. Preview 8 refuses to re-pair over a newer installed version marker and avoids rewriting an identical boot.dol.
 
 The Windows executable includes its runtime. No Python setup, admin install or drive formatting. Keep the PC plugged in and let verification finish. Choose a separate blank FAT32 SD for trials if you can.
 

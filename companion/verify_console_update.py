@@ -75,7 +75,7 @@ def main():
                 c.response=record
             server=c.serve(ip,reports.append,out/"pc")
             if case=="bad-signature":
-                server.binary=bytes([server.binary[0]^1])+server.binary[1:]
+                server.checker=(c.VERSION,bytes([server.binary[0]^1])+server.binary[1:])
         try:
             subprocess.run(["powershell.exe","-NoProfile","-File",args.runner.resolve(),"-Exe",exe,
                 "-Args",f'-b -u "{user}" -e "{app}"',"-Seconds","19","-ShotEvery","8","-ShotDir",d],check=True)

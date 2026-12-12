@@ -2,7 +2,7 @@
 
 Brawl Online by Sarahkittyy. Wii development by Seimy.
 
-See [Backup and restore](BACKUPS.md). Use [BrawlWiiSetupCheck.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-8) on Windows or run `py -3.12 companion.py`.
+See [Backup and restore](BACKUPS.md). Use [BrawlWiiSetupCheck.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c3) on Windows or run `py -3.12 companion.py`.
 The app installs the official Project+ 3.2.1 Wii base. The network plugin
 is still under test and is excluded. This download contains no game data.
 
@@ -88,7 +88,7 @@ The packaged app checks the combined digest of the signature and executable.
 The Wii checker verifies the signature before accepting an update.
 Keep signing credentials outside the source tree.
 
-    py -3.12 -m PyInstaller --onefile --windowed --name BrawlWiiSetupCheck --add-data "../console/build/boot.dol:console/build" --add-data "../console/build/boot.sig:console/build" --add-data "../console/build/mbedtls-LICENSE.txt:console/build" companion.py
+    py -3.12 -m PyInstaller --add-data "game.bwg:." --add-data "NOTICES.txt:." --onefile --windowed --name BrawlWiiSetupCheck --add-data "../console/build/boot.dol:console/build" --add-data "../console/build/boot.sig:console/build" --add-data "../console/build/mbedtls-LICENSE.txt:console/build" companion.py
     dist\BrawlWiiSetupCheck.exe --smoke
 
 Both SHA-256 pinned archives were installed into separate local folders

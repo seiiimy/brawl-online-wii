@@ -5,10 +5,10 @@ Esta adaptación se basa en su trabajo y en el de Seimy.
 
 Consulta [CONTINUATION.md](CONTINUATION.md) y [HANDOFF.md](HANDOFF.md) antes de instalar o probar.
 
-[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-6)
+[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c3)
 con la aplicación para Windows. Usa Find SD card para elegir la tarjeta FAT32 o selecciona una carpeta vacía. Elige Lite o Full.
 El mismo lanzador sirve para disco y USB. La opción hackless añade la carpeta
-`private`. Solo se instala la base sin conexión. No copies la tarjeta virtual
+`private`. La opción Wii Check permite instalar actualizaciones firmadas del módulo experimental. Consulta [UPDATES.md](UPDATES.md). No copies la tarjeta virtual
 de Dolphin a la consola. La vista previa 6 permite iniciar sesión, ver el historial y los resultados recientes, agregar amigos y
 copiar sus códigos para Direct en Windows. No guarda credenciales en la tarjeta ni vincula la Wii.
 

@@ -35,6 +35,15 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 14:53 Phoenix
+
+Start with [preview 9 and the verified updater](UPDATES.md). The new
+companion ships an opt-in non-staging module built on Sarah's f42d8f0 plus
+the Wii overlay. The upstream checkout elsewhere remains pinned to 8a80bbb.
+All four patches apply at f42d8f0. The updated game module linked on boot
+in Dolphin. Match results below used earlier staging builds. Re-test the new
+waiting room and task-ID changes before claiming interoperability.
+
 ### December 12 at 14:39 Phoenix
 
 The [setup preview 8](companion/BACKUPS.md) Windows app checks the Wii

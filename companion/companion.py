@@ -285,7 +285,7 @@ def main(profile=None):
                           fg="#eeeeee",bg="#1f1f1f",font=("Segoe UI",10))
             item.pack(fill="x",padx=18,pady=6)
             return item
-        line("Standalone rollback timing test. Does not install crossplay or replace Project+.")
+        line("Check signed Wii updates and test timing. Online play is still experimental.")
         line("Use the same private network on PC and Wii. Keep this window open while launching Wii Check. Only this PC can supply newer checker builds.")
         result=line("Waiting for console")
         def report(data):
@@ -299,7 +299,40 @@ def main(profile=None):
         except (OSError,ValueError) as exc:
             result.configure(text="Unable to start local link. "+str(exc))
             return
+        import updates
+        game_flag=check.BASE/"enable-game-321"
+        game=tk.BooleanVar(value=game_flag.is_file())
+        status=line("Checking signed Wii releases...")
+        stop=threading.Event()
+        wake=threading.Event()
+        def monitor():
+            while not stop.is_set():
+                wake.clear()
+                try:
+                    updates.refresh(server,game_flag.is_file(),online=False)
+                    text=updates.refresh(server,game_flag.is_file())
+                except Exception:
+                    text="Could not refresh releases. Check the PC connection."
+                if not game_flag.is_file(): server.game=None
+                if stop.is_set(): return
+                root.after(0,lambda t=text:status.configure(text=t) if status.winfo_exists() else None)
+                wake.wait(600)
+        def toggle_game():
+            if game.get():
+                if not messagebox.askyesno("Enable game updates on this PC?",
+                    "Wii Check can install signed PPOnline modules on compatible paired Project+ 3.2.1 SD cards. Use a backed-up test card. Online matchmaking is not ready. Enable?",parent=view):
+                    game.set(False)
+                    return
+                check.atomic(game_flag,b"321")
+            else:
+                game_flag.unlink(missing_ok=True)
+                server.game=None
+            wake.set()
+        ttk.Checkbutton(view,text="Receive experimental Wii game updates",variable=game,command=toggle_game).pack(pady=3)
+        threading.Thread(target=monitor,daemon=True).start()
         def close():
+            stop.set()
+            wake.set()
             threading.Thread(target=lambda:(server.shutdown(),server.server_close()),daemon=True).start()
             view.destroy()
         view.protocol("WM_DELETE_WINDOW",close)
@@ -339,6 +372,9 @@ def main(profile=None):
                         os._exit(8)
                     if not profile and getattr(sys,"frozen",False):
                         import console_check as check
+                        import updates
+                        payload=Path(sys._MEIPASS)/"game.bwg"
+                        if payload.exists(): updates.verify(payload.read_bytes(),b"BWG1")
                         target=check.install(Path(folder),None,"192.168.1.2",bytes(32),False)
                         if not (target/"boot.dol").is_file() or (target/"pair.bin").stat().st_size!=44:
                             os._exit(5)
