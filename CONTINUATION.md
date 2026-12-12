@@ -35,6 +35,53 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 06:24 Phoenix
+
+The new staging hook at 0x800171b4 submits pads once before simulation.
+Compare entry RNG for F with desktop end F-1 and the subsequent fighter
+sample with desktop end F. The prior hook submitted pads one frame late.
+See mixed-gameplay-results.json. Direct run 35 had an idle Wii controller.
+Reanalysis at the corrected observation points matched 725 controller
+frames, 601 RNG triples and 1,202 fighter observations. Run 36 exercised
+both controllers. All 1,208 fighter samples and 604 RNG triples matched
+through 22 desktop rollbacks. That run failed the separate controller
+check because the last desktop pass record was incomplete. Short runs now
+request gprb_stop before quitting. Retest it and check both complete games
+and short runs. These are separate observations within two games.
+
+## PC-hosted gameplay in controlled staging
+
+The installed Brawl Online desktop client and native plugin in stock
+Dolphin now exchange real Gekko inputs. The Wii guest validates the
+first-frame setup hash, 71 task lists, button holds (neutral only),
+start-position permutation and frame data before acknowledging the
+desktop host. It consumes confirmed inputs and tracks prediction.
+The Wii still has no fighter rollback. The desktop can resimulate.
+
+From the upstream PPOnline directory after applying the private patch,
+use the isolated account and emulator prerequisites below. Add these
+options to tests/test_wii_staging.py in a single process at a time.
+
+```
+--stock --desktop --desktop-menu --new-accounts --pc-host --stream --both-pads
+```
+
+Add --unranked for the second mode, --full-set for one game to Game Set,
+or --pc-pad-only to keep the emulated Wii pad neutral. Without --both-pads
+only the stock Dolphin controller moves. The Wii host remains setup only.
+The game uses staging rules (4 stocks and 1 minute) and controlled inputs.
+The PC's desync flag alone cannot establish parity. The Wii does not yet
+exchange confirmed fighter checksums with the desktop. Check the independent
+trace comparison even if the desktop reports zero desyncs.
+
+Earlier tests reached Game Set on both PCs in Direct and Unranked.
+The first mixed run with both pads showed a divergent fighter on stage
+6 even though Game Set lined up. Another Direct run ended on the
+desktop while the Wii fighter still had one stock. The tests also found
+desktop memory warnings returning to CSS. Do not publish the staging
+build or treat a shared result as proof of a deterministic game.
+
+
 ## Mixed emulator evidence at 05:57 Phoenix
 
 See [selected setup runs](mixed-setup-results.json) for the diagnostic
@@ -59,8 +106,7 @@ The new first-match control parser accepts a bounded host variant only
 with a matching init block. 8192 single-byte cases passed on the host.
 A further 4096 generated P+ layouts matched upstream, and 10000
 MatchSeeds vectors passed. These are component cases, not matches.
-The Wii fixture must still integrate the peer's sync block, scheduler
-order and countdown before enabling the mixed input stream.
+See the more recent PC-hosted gameplay results above.
 
 ## Mixed desktop fixture
 
@@ -98,9 +144,7 @@ client does not. A matching menu and key do not prove synchronized play.
 Run tests/test_wii_menu_key.py against upstream for 4096 generated
 P+ layouts and tests/test_desktop_setup.py for negative controls.
 
-The desktop can reach its pre-fight barrier while the Wii plugin loads
-the scene independently. Neither side has yet verified a shared start,
-matching tasks, controller history or fighter rollback with the other.
+These setup-only results predate the PC-hosted gameplay work above.
 Never acknowledge the barrier with a peer-supplied hash or prefix.
 
 

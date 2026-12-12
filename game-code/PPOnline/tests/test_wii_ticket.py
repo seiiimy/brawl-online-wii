@@ -30,6 +30,10 @@ static Lobby& lobby=wii::room;
 static bool blue;
 #define API extern "C" __declspec(dllexport)
 API void setBlue() { blue=true; }
+API int inspectStart(char* buf,unsigned n) {
+    static StartData data;
+    return readStart(buf,n,data)?int(data.count):0;
+}
 API int inspectRoom(char* buf,unsigned n) {
     Match m={};
     m.remotePort=2;
@@ -417,6 +421,30 @@ def check_room():
     print("PASS lobby role, slot, game, controller data, stage, costume, character bounds")
 
 check_room()
+
+def check_start():
+    def check(value):
+        raw=json.dumps(value).encode()
+        return client.inspectStart(raw,len(raw))
+    sync=dict(game_frame="0000000000000001000000003f800000000000000000002e",
+              app=150,rng=[0,42,4294967295],serial=65536,start_pos=[1,2,0,3])
+    tasks=[["scheduler","input"]]+[[]]*70
+    msg=dict(sync=sync,tasks=tasks,ports=3,holds=[0,0,0,0])
+    assert check(msg)==2
+    for key in msg:
+        assert not check({k:v for k,v in msg.items() if k!=key})
+    for bad in (tasks[:-1],tasks+[[]],[["x"*49]]+[[]]*70,[[1]]+[[]]*70,
+                [["a"]*769]+[[]]*70,[["a"*48]*200]+[[]]*70):
+        assert not check(dict(msg,tasks=bad))
+    for bad in (dict(rng=[1,2]),dict(serial=-1),dict(app=4294967296),dict(start_pos=[0]*5),
+                dict(game_frame="0"*48),dict(game_frame=sync["game_frame"].replace("3f80","7fc0"))):
+        assert not check(dict(msg,sync={**sync,**bad}))
+    for i in range(256):
+        assert bool(check(dict(msg,ports=i)))==(i==3)
+    assert not check(dict(msg,holds=[0,0,1,0]))
+    print("PASS bounded desktop sync, list, frame and port checks")
+
+check_start()
 
 def two_peers(red,blue,mm_port):
     import shutil

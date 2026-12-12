@@ -5,6 +5,17 @@ namespace wii {
 struct Link {
     using Byte=unsigned char;
     struct Pad { Byte data[64]; };
+    // Match Sarahkittyy's PeerData::SanitizePad on big-endian guest bytes.
+    static void sanitize(Pad& pad) {
+        Byte* p=pad.data;
+        if(p[60] || p[61] || p[62] || p[63]>3) p[60]=p[61]=p[62]=p[63]=0;
+        if(p[56]<253) p[56]=0;
+        for(unsigned i=24;i<=44;i+=4) {
+            unsigned magnitude=(unsigned(p[i]&127)<<24)|(unsigned(p[i+1])<<16)|
+                               (unsigned(p[i+2])<<8)|p[i+3];
+            if(magnitude>0x49742400u) p[i]=p[i+1]=p[i+2]=p[i+3]=0;
+        }
+    }
     enum { Window=64 };
     struct Cell { Pad pad; unsigned tag; };
     Cell own[Window],other[Window];

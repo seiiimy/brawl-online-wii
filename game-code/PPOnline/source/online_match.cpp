@@ -49,7 +49,7 @@ extern "C" {
 
 #ifdef WII_STAGING
 #include <OS/OSError.h>
-namespace wii { void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
+namespace wii { bool traceDesktop(); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
 
@@ -943,7 +943,7 @@ namespace OnlineMatch {
             if (p > 3 || !isPtr(data)) continue;
             s32* stocks = (s32*)(data + 0x34);
 #ifdef WII_STAGING
-            if(frame%30==0 && g_onlineCss && g_onlineMatchGame && *stocks>0) {
+            if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && *stocks>0) {
                 OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
                 // Same read-only chain as the desktop harness read_entry.
                 u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));

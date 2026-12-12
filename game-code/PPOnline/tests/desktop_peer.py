@@ -58,9 +58,12 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             raise RuntimeError("unexpected client executable")
         shots=evidence/"desktop"
         shots.mkdir()
+        env=os.environ.copy()
+        if "--stream" in sys.argv:
+            env["PPR_GPRB_PASS_LOG"]=str(evidence/"pc-passes.bin")
         child=subprocess.Popen(["powershell.exe","-NoProfile","-File",runner,"-Exe",args[0],
                     "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","180","-ShotDir",shots,"-ShotEvery","8",
-                    "-StopFile",evidence/"finished"])
+                    "-StopFile",evidence/"finished"],env=env)
         c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,is_alive=lambda:child.poll() is None,timeout=10)
         c.wait_state("running",timeout=40)
         start=time.monotonic()
@@ -80,6 +83,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             g=Game(inst,SimpleNamespace(display_name="Blue"),evidence)
             g.shot=lambda name: print("Desktop menu",name,flush=True)
             c.online_session_backend("gameplay")
+            if "--stream" in sys.argv:
+                c.call("frame_trace_config",enabled=True)
             g.to_main_menu()
             g.to_online_page()
             g.to_css("unranked" if unranked else "direct")
@@ -110,8 +115,57 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 print("Desktop locked",flush=True)
             if locked and state[1]=="idle": return False
             if menu and locked and state[1] in ("barrier","running","playing"):
-                time.sleep(6)
-                return True
+                full="--full-set" in sys.argv
+                deadline=time.monotonic()+(105 if full else 22 if "--stream" in sys.argv else 9)
+                last_game=0
+                phases={state[1]}
+                next_snapshot=180
+                while time.monotonic()<deadline:
+                    status=c.call("gprb_status")
+                    phase=status.get("phase")
+                    if phase=="running" and phase not in phases and "--both-pads" in sys.argv:
+                        # Use the isolated harness controller. Keep the desktop
+                        # fighter on stage while the Wii pad crosses the arena.
+                        c.pad_script(0,([{"buttons":["A"],"hold":3},{"hold":17},
+                                         {"buttons":["X"],"hold":2},{"hold":15},
+                                         {"buttons":["A"],"hold":2},{"hold":35}]*50))
+                    if status.get("desynced") or status.get("session_desyncs"):
+                        print("Desktop desync",status.get("last_desync_frame"),flush=True)
+                        return False
+                    if phase=="running" and status.get("current_frame",0)>=next_snapshot:
+                        trace=c.call("frame_trace",since=120)["rows"]
+                        if trace:
+                            (evidence/"frames.json").write_text(json.dumps(trace))
+                            print("Desktop trace",len(trace),trace[0][0],trace[-1][0],"rollbacks",status.get("rollbacks"),flush=True)
+                        last_game=status["current_frame"]
+                        view=B.read_match_state(c.read_mem)
+                        print("Desktop game",status.get("current_frame"),view.frame_counters["game_frame"],
+                              "players",[(p.port,p.stocks,p.damage,p.x,p.y,p.action) for p in view.players],
+                              "sync",status.get("session_desyncs"),flush=True)
+                        next_snapshot+=120
+                    if full and "running" in phases and phase!="running":
+                        trace=c.call("frame_trace",since=120)["rows"]
+                        if trace: (evidence/"frames.json").write_text(json.dumps(trace))
+                        print("Desktop end",phase,last_game,status.get("end_reason"),status.get("game_set_frame"),status.get("end_game_frame"),flush=True)
+                        time.sleep(3)
+                        return (phase in ("ended","connected") and last_game>=360 and
+                                status.get("end_reason")=="game set" and status.get("game_set_frame",-1)>=0)
+                    if not full and phase=="running" and status.get("current_frame",0)>=720:
+                        print("Desktop stream",status.get("current_frame"),"rollback",status.get("rollbacks"),
+                              "desync",status.get("desynced"),flush=True)
+                        if status.get("desynced"): return False
+                        if "--stream" in sys.argv:
+                            # Stop the session before quitting Dolphin so the desktop
+                            # flushes the last buffered GPRU controller records.
+                            c.call("gprb_stop")
+                            return True
+                    if phase not in phases:
+                        print("Desktop phase",phase,flush=True)
+                        phases.add(phase)
+                    if phase in ("idle","error","ended"): return False
+                    time.sleep(.1)
+                if "--stream" in sys.argv: return False
+                return "--countdown" not in sys.argv or "start_barrier" in phases or "running" in phases
             if not menu and state[:2]==("connection_success","connected"):
                 time.sleep(4)
                 gp=c.call("gprb_status")

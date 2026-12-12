@@ -1,0 +1,48 @@
+[
+  {
+    "run": 35,
+    "mode": "Direct",
+    "host": "desktop",
+    "activeControllers": [
+      "PC"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 780,
+      "fighterChecks": 1202,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 725,
+      "firstMismatch": null,
+      "resimulated": 0
+    }
+  },
+  {
+    "run": 36,
+    "mode": "Direct",
+    "host": "desktop",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 783,
+      "fighterChecks": 1208,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "error": "short pass",
+      "desktopRollbacks": 22
+    }
+  }
+]

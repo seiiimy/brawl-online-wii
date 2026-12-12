@@ -16,6 +16,15 @@ inline bool mergeVariant(unsigned char* local,const unsigned char* host) {
     local[20]=host[20];
     return true;
 }
+// Parsed separately from small lobby offers. No guest address or list
+// link comes from a peer. Allocate outside the game thread stack.
+struct StartData {
+    unsigned frame[6],app,rng[3],serial,points[4],holds[4];
+    unsigned count,used,flags;
+    bool positions;
+    char names[8192]; // length-prefixed names, 255 terminates each list
+};
+bool readStart(const char*,unsigned,StartData&);
 struct Signals {
     bool atS,applied,atStart,go;
     unsigned hash[2];

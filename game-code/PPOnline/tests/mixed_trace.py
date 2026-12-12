@@ -1,0 +1,84 @@
+"""Compare the installed desktop's corrected trace with Wii game observations."""
+import json
+import re
+
+
+def unique(records):
+    data={}
+    for k,v in records:
+        if k in data and data[k]!=v:
+            raise ValueError(f"conflicting frame observations at {k}")
+        data[k]=v
+    return data
+
+
+def audit(evidence):
+    rows=json.loads((evidence/"frames.json").read_text())
+    desktop=unique((r[0],r) for r in rows)
+    log=(evidence/"0/network.log").read_text()
+    fighters=unique(((int(f),int(p)),(int(s),int(d,16))) for p,s,f,d in re.findall(
+        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log))
+    poses=unique(((int(f),int(p)),(int(x,16),int(y,16),int(a))) for f,p,x,y,a in re.findall(
+        r"pose frame=(\d+) port=(\d+) x=([a-f0-9]+) y=([a-f0-9]+) lr=[a-f0-9]+ action=(\d+)",log))
+    seeds=unique((int(f),[int(x,16) for x in (a,b,c)]) for f,a,b,c in re.findall(
+        r"state frame=(\d+) rng=([a-f0-9]+),([a-f0-9]+),([a-f0-9]+)",log))
+    # boLoopTick captures the RNG at entry to F (desktop end of F-1).
+    # tickMatch captures fighters after simulation of F (desktop end of F).
+    first=180
+    last=min(max(desktop),max(seeds))
+    if last<360:
+        raise ValueError("insufficient mixed simulation evidence")
+    mismatches=[]
+    random=[]
+    missing=[]
+    checks=0
+    for frame in range(first,last+1):
+        row=desktop.get(frame)
+        if not row or frame-1 not in desktop or frame not in seeds or len(row[11])<12:
+            missing.append(frame)
+            continue
+        if seeds[frame]!=desktop[frame-1][4:7]:
+            random.append(frame)
+        for port in range(2):
+            key=frame,port
+            pc=row[11][6*port:6*port+6]
+            if key not in fighters or key not in poses:
+                missing.append(frame)
+                continue
+            checks+=1
+            if (pc[2],pc[1],*pc[3:6])!=fighters[key]+poses[key]:
+                mismatches.append(key)
+    return dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
+                differences=len(mismatches),firstDifference=mismatches[:1],
+                rngDifferences=len(random),firstRngDifference=random[:1])
+
+def pad_checks(evidence):
+    import struct
+    path,=evidence.glob("pc-passes.bin*")
+    data=path.read_bytes()
+    if data[:4]!=b"GPRH": raise ValueError("missing desktop pass header")
+    confirmed={}
+    corrections=0
+    offset=44
+    while offset<len(data):
+        if data[offset:offset+4]!=b"GPRU": raise ValueError("malformed pass")
+        n=data[offset+9]
+        offset+=10
+        for j in range(n):
+            frame=struct.unpack_from("<i",data,offset)[0]
+            if frame in confirmed: corrections+=1
+            confirmed[frame]=data[offset+5:offset+133]
+            offset+=261
+    if offset!=len(data): raise ValueError("short pass")
+    log=(evidence/"0/network.log").read_text()
+    native=unique((int(f),int(h,16)) for f,h in re.findall(r"confirmed frame=(\d+) hash=([0-9a-f]{8})",log))
+    count=min(max(confirmed),max(native))+1
+    hash_=2166136261
+    for i in range(count):
+        if i not in confirmed or i not in native:
+            raise ValueError("input gap")
+        for x in confirmed[i]:
+            hash_=((hash_^x)*16777619)&0xffffffff
+        if hash_!=native[i]:
+            return dict(compared=i+1,firstMismatch=i,resimulated=corrections)
+    return dict(compared=count,firstMismatch=None,resimulated=corrections)

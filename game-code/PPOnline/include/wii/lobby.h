@@ -27,6 +27,11 @@ struct Lobby {
     bool haveInit,peerSmallPieces;
     unsigned char init[32];
     Signals peerStatus;
+#ifdef WII_STAGING
+    StartData startData;
+    bool haveStart;
+    unsigned startPackets;
+#endif
     Barrier barrier;
     unsigned seeds[3],sequence;
     bool configure(unsigned seed,unsigned stage,unsigned asl);

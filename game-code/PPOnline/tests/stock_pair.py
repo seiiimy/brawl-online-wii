@@ -127,7 +127,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             if scene or desktop:
                 ini=user/"Config/Dolphin.ini"
                 ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
-            if controllers:
+            if controllers or (desktop and "--stream" in sys.argv and "--pc-pad-only" not in sys.argv):
                 # The test desktop has no focus. Only the two time expressions
                 # below are bound. No keyboard, mouse or user pad bindings.
                 with ini.open("a",encoding="utf8") as config:
@@ -180,6 +180,8 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                     raise ValueError("Wii gameplay entry missing")
                 if forced and f"desktop lobby host={int('--wii-host' in forced)} " not in log:
                     raise ValueError("matchmaker assigned unexpected role")
+                if "--stream" in sys.argv and ("play=240 " not in log or "desktop started " not in log):
+                    raise ValueError("native input stream missing")
                 if "variant accepted=0" in log:
                     raise ValueError("host initialization mismatch")
                 return any("[BO-Wii] desktop lobby " in l for l in relevant)
@@ -205,7 +207,19 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             hashes=set(re.findall(r"setup hash=([0-9a-f]{16})",log))
             if hashes!={(evidence/"desktop-hash").read_text()}:
                 raise ValueError("Wii hash disagrees with the desktop")
-            print("PASS desktop barrier and native setup",size,"bytes, gameplay sync untested")
+            print("PASS desktop barrier and native setup",size,"bytes")
+            if "--stream" in sys.argv:
+                from mixed_trace import audit,pad_checks
+                trace=audit(evidence)
+                print("Desktop fighter comparison",trace,flush=True)
+                pads=pad_checks(evidence)
+                print("Desktop controller comparison",pads,flush=True)
+                if pads["compared"]<360 or pads["firstMismatch"] is not None:
+                    raise ValueError("controller parity failed")
+                if trace["missingFrames"] or trace["differences"] or trace["rngDifferences"]:
+                    raise ValueError("game state parity failed")
+            if "--full-set" in sys.argv and "[BO-Wii] final frame=" not in log:
+                raise ValueError("no native Game Set")
         if (evidence/"desktop-unexpected-warning").exists():
             raise ValueError("unexpected desktop memory warning")
         if "--desktop-menu" not in sys.argv:

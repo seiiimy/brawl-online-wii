@@ -315,6 +315,99 @@ bool readSetup(Cursor& c,Setup& s) {
     return (mask&15)==15 && c.take('}');
 }
 }
+namespace {
+bool words(Cursor& c,unsigned* out,unsigned n,unsigned max) {
+    if(!c.take('[')) return false;
+    for(unsigned i=0;i<n;++i) {
+        if(i && !c.take(',')) return false;
+        c.ws();
+        if(!c.number(out[i],max)) return false;
+    }
+    return c.take(']');
+}
+bool syncFields(Cursor& c,StartData& s) {
+    if(!c.take('{')) return false;
+    unsigned mask=0;
+    do {
+        Text k;
+        if(!c.string(k) || !c.take(':')) return false;
+        c.ws();
+        if(k.eq("game_frame")) {
+            Text t;
+            if(!once(mask,1) || !c.string(t) || t.n!=48) return false;
+            for(unsigned i=0;i<6;++i) {
+                unsigned x=0;
+                for(unsigned j=0;j<8;++j) {
+                    int v=nibble(t.p[8*i+j]);
+                    if(v<0) return false;
+                    x=x*16+v;
+                }
+                s.frame[i]=x;
+            }
+            if(s.frame[1]!=1 || s.frame[5]<=1 || (s.frame[3]&0x7f800000)==0x7f800000) return false;
+        } else if(k.eq("app")) {
+            if(!once(mask,2) || !c.number(s.app,~0u)) return false;
+        } else if(k.eq("rng")) {
+            if(!once(mask,4) || !words(c,s.rng,3,~0u)) return false;
+        } else if(k.eq("serial")) {
+            if(!once(mask,8) || !c.number(s.serial,~0u)) return false;
+        } else if(k.eq("start_pos")) {
+            if(!once(mask,16) || !words(c,s.points,4,~0u)) return false;
+            s.positions=true;
+        } else return false;
+    } while(c.take(','));
+    return c.take('}') && (mask&15)==15;
+}
+bool taskNames(Cursor& c,StartData& s) {
+    if(!c.take('[')) return false;
+    for(unsigned list=0;list<71;++list) {
+        if((list && !c.take(',')) || !c.take('[')) return false;
+        if(!c.take(']')) {
+            do {
+                Text t;
+                if(!c.string(t) || t.n>48 || s.used+1+t.n>=sizeof s.names || ++s.count>768) return false;
+                s.names[s.used++]=char(t.n);
+                for(unsigned i=0;i<t.n;++i) {
+                    unsigned char ch=t.p[i];
+                    if(ch<32 || ch>=127 || ch==92) return false;
+                    s.names[s.used++]=ch;
+                }
+            } while(c.take(','));
+            if(!c.take(']')) return false;
+        }
+        if(s.used>=sizeof s.names) return false;
+        s.names[s.used++]=char(255);
+    }
+    return c.take(']') && s.count;
+}
+}
+// Call only for an accepted, configured host state for match zero.
+// A partial message must never authorize an apply.
+bool readStart(const char* data,unsigned size,StartData& s) {
+    s.flags=s.count=s.used=0;
+    s.positions=false;
+    if(!data || !size || size>16384) return false;
+    Cursor c={data,data+size};
+    if(!c.take('{')) return false;
+    do {
+        Text k;
+        if(!c.string(k) || !k.token() || !c.take(':')) return false;
+        c.ws();
+        if(k.eq("sync")) {
+            if(!once(s.flags,1) || !syncFields(c,s)) return false;
+        } else if(k.eq("ports")) {
+            unsigned ports;
+            if(!once(s.flags,2) || !c.number(ports,3) || ports!=3) return false;
+        } else if(k.eq("tasks")) {
+            if(!once(s.flags,4) || !taskNames(c,s)) return false;
+        } else if(k.eq("holds")) {
+            if(!once(s.flags,8) || !words(c,s.holds,4,65535) || s.holds[2] || s.holds[3]) return false;
+        } else if(!c.skip()) return false;
+    } while(c.take(','));
+    if(!c.take('}')) return false;
+    c.ws();
+    return c.p==c.end && s.flags==15;
+}
 Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Offer* offer) {
     Offer extra={};
     if(!data || !size || size>16384) return Ignore;

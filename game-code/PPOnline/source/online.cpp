@@ -292,6 +292,32 @@ namespace Online {
     // Match the desktop pacing hooks in HLE_Misc.cpp. Brawl can normally
     // run several logic ticks after one controller pass when a VI is late.
     extern "C" { unsigned boDriveGame=0; }
+    // Same main-loop boundary as the desktop client. Dispatch before
+    // updateGame reads its slots. Preserve volatile registers around C++.
+    __attribute__((naked)) static void loopHook() {
+        asm volatile(
+            "stwu 1,-96(1)\n\t"
+            "stw 0,8(1)\n\t"
+            "mflr 0\n\t"
+            "stw 0,12(1)\n\t"
+            "mfcr 0\n\t"
+            "stw 0,16(1)\n\t"
+            "mfxer 0\n\t"
+            "stw 0,20(1)\n\t"
+            "stw 3,24(1)\n\tstw 4,28(1)\n\tstw 5,32(1)\n\tstw 6,36(1)\n\t"
+            "stw 7,40(1)\n\tstw 8,44(1)\n\tstw 9,48(1)\n\tstw 10,52(1)\n\t"
+            "stw 11,56(1)\n\tstw 12,60(1)\n\t"
+            "bl boLoopTick\n\t"
+            "lwz 3,24(1)\n\tlwz 4,28(1)\n\tlwz 5,32(1)\n\tlwz 6,36(1)\n\t"
+            "lwz 7,40(1)\n\tlwz 8,44(1)\n\tlwz 9,48(1)\n\tlwz 10,52(1)\n\t"
+            "lwz 11,56(1)\n\tlwz 12,60(1)\n\t"
+            "lwz 0,20(1)\n\tmtxer 0\n\t"
+            "lwz 0,16(1)\n\tmtcr 0\n\t"
+            "lwz 0,12(1)\n\tmtlr 0\n\t"
+            "lwz 0,8(1)\n\taddi 1,1,96\n\t"
+            "lis 25,0x8001\n\tori 25,25,0x71b8\n\tmtctr 25\n\t"
+            "li 25,1\n\tbctr\n\t");
+    }
     __attribute__((naked)) static void elapsedHook() {
         asm volatile(
             "mfcr 12\n\t"
@@ -346,6 +372,9 @@ namespace Online {
     void install(CoreApi* api)
     {
 #ifdef WII_STAGING
+        if(*(volatile u32*)0x800171b4==0x3b200001)
+            api->sySimpleHook(0x800171b4,reinterpret_cast<void*>(loopHook));
+        else OSReport("[BO-Wii] loop hook mismatch\n");
         if(*(volatile u32*)0x8002ba84==0x881f0340) {
             api->sySimpleHook(0x8002ba84,reinterpret_cast<void*>(padPassHook));
         } else OSReport("[BO-Wii] pad hook mismatch\n");

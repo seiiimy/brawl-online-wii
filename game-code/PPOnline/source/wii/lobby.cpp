@@ -41,6 +41,7 @@ bool announce(Lobby& l) {
     o.str(R"(,"at_start":)"); o.flag(sig.atStart);
     o.str(R"(,"go":)"); o.flag(sig.go);
     o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
+    if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
     if(l.match.host && l.agreed.configured) {
         if(l.haveInit) {
             o.str(R"(,"init_match":0,"init":")");
@@ -130,6 +131,10 @@ bool Lobby::start(Transport& udp,unsigned now) {
     agreed=Offer{};
     haveInit=peerSmallPieces=false;
     barrier=Barrier{};
+#ifdef WII_STAGING
+    haveStart=false;
+    startPackets=0;
+#endif
     peerStatus=Signals{};
     seeds[0]=seeds[1]=seeds[2]=0;
     local=Pick{};
@@ -245,6 +250,15 @@ RoomState Lobby::step(unsigned now) {
                         peerSmallPieces=incoming.smallPieces;
                         inputs.peerAccepts=incoming.suggestions;
                         peerStatus=incoming.status;
+#ifdef WII_STAGING
+                        if(!match.host && incoming.configured && peerStatus.atS &&
+                           peerStatus.applied && barrier.local.atS && !haveStart &&
+                           peerStatus.hash[0]==barrier.local.hash[0] &&
+                           peerStatus.hash[1]==barrier.local.hash[1]) {
+                            ++startPackets;
+                            haveStart=readStart(frag?parts.text:(const char*)b+1,size,startData);
+                        }
+#endif
                         seen=true; heard=now;
                     }
                     else remote=previous;
