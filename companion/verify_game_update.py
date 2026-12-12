@@ -7,6 +7,7 @@ def main():
     ap=argparse.ArgumentParser()
     for arg in ("image","old","new","out"):
         ap.add_argument(arg,type=Path)
+    ap.add_argument("--live-feed",action="store_true",help="Require the real signed release for the upgrade step")
     args=ap.parse_args()
     if not __debug__: raise RuntimeError("Run with assertions")
     out=args.out.resolve()
@@ -43,8 +44,13 @@ def main():
             return original(packet,*a)
         c.response=record
         server=c.serve(ip,print,out/"pc")
-        server.game=payload
         try:
+            if args.live_feed and case=="upgrade":
+                import updates
+                print(updates.refresh(server,True,out/"pc",out/"empty"),flush=True)
+                assert server.game==payload, "Private feed did not supply the expected update"
+            else:
+                server.game=payload
             subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",exe,
                 "-Args",f'-b -u "{user}" -e "{app}"',"-Seconds","24","-ShotEvery","10","-ShotDir",d],check=True)
         finally:

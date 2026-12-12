@@ -3,8 +3,10 @@
 Brawl Online by Sarahkittyy. Wii development by Seimy.
 
 See [Backup and restore](BACKUPS.md). Use [BrawlWiiSetupCheck.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c3) on Windows or run `py -3.12 companion.py`.
-The app installs the official Project+ 3.2.1 Wii base. The network plugin
-is still under test and is excluded. This download contains no game data.
+The app prepares the official Project+ 3.2.1 Wii base. Preview 9 also bundles
+an [optional signed game module](../UPDATES.md) for boot testing on a backed-up
+card. Keep the Wii Check panel open while launching Wii Check. The base install
+alone leaves plugins untouched. Public crossplay is unfinished.
 
 1. Insert the FAT32 SD card and choose Find SD card. Check the drive
    letter and free space. Windows may also list other removable drives.

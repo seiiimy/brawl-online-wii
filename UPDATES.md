@@ -59,8 +59,13 @@ is REL_PATH.bwg. A checker package is BWC1, big-endian uint32 version,
 console_check.py after signing. Package the signed game.bwg and NOTICES.txt
 with the Windows app. Run its --smoke and the disposable image checks.
 
-    py -3.12 companion/verify_game_update.py CLEAN_RAW OLD_BWG NEW_BWG NEW_OUTPUT
+    py -3.12 companion/verify_game_update.py CLEAN_RAW OLD_BWG NEW_BWG NEW_OUTPUT --live-feed
     py -3.12 companion/publish_wii.py PATH_TO_SARAH_CLONE --release VERIFIED_DIRECTORY
+
+With --live-feed the upgrade step requires a matching signed package from
+the private release. Omit the flag before publication to validate the new
+candidate from local files. Keep the checker panel closed while the test
+runs so the temporary server can use TCP 43281 on the test PC.
 
 The directory contains game.bwg, checker.bwc, NOTICES.txt, notes.md with
 all four SHA-256 values and dist/BrawlWiiSetupCheck.exe. The release command
@@ -73,7 +78,10 @@ private testing output out of Git because it contains pairing data.
 
 [Four game boots](companion/game-update-results.json) used a disposable
 stock Wii Lite image. First install, invalid signature rejection, upgrade
-with backup and downgrade refusal passed. The updated image was copied
+with backup and downgrade refusal passed. A second run with --live-feed
+retrieved game 2 from the private GitHub release through the companion
+without a bundled or cached source. Both runs produced identical version,
+pairing and installed SHA-256 records across all four boots. The updated image was copied
 without REL injection for wii_disc_boot.py --installed --press. Stock
 Dolphin loaded the 405536-byte PPOnline plugin with 100 hook thunks.
 disc_evidence.boot_matches returned true. The strict boot still returned

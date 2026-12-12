@@ -9,8 +9,9 @@ The Wii and desktop game keys are computed independently from their actual
 launcher and codesets. They differ. Never label a Wii build with a desktop key.
 
 This is a controlled test environment. Use only the temporary loopback
-account service, matchmaker, file mailer and private profiles. Neither the
-Windows setup release nor the vWii release contains this game module.
+account service, matchmaker, file mailer and private profiles. The Windows preview 9
+includes a separate non-staging plugin. The vWii release contains neither
+module.
 The staging module reads a disposable identity on its temporary image.
 Do not use a personal account or put bo-test.bin on a user's SD.
 A secure production login and production matchmaking are still open.
