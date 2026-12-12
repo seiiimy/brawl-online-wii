@@ -7,11 +7,12 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from account_window import AccountWindow
 from volumes import cards,verify_volume
-from card import inspect, prepare, download, PACKS
+import snapshots
+from card import inspect, prepare, download, PACKS, loaders, usb_summary
 
-def main():
+def main(profile=None):
     root=tk.Tk()
-    root.title("Brawl Online Wii  /  Project+ setup")
+    root.title(profile.title if profile else "Brawl Online Wii  /  Project+ setup")
     # Sarahkittyy's renderer/styles/theme.ts fallbackPalette, used before
     # the desktop launcher extracts the user's game textures.
     root.configure(bg="#262626")
@@ -33,7 +34,7 @@ def main():
     style.configure("Horizontal.TProgressbar",background="#d0d0d0",troughcolor="#303030")
     root.option_add("*TCombobox*Listbox.background","#303030")
     root.option_add("*TCombobox*Listbox.foreground","#e9e9e9")
-    root.minsize(610,430)
+    root.minsize(650,430)
     panel=tk.Frame(root,bg="#1f1f1f",padx=28,pady=22)
     panel.pack(fill="both",expand=True,padx=12,pady=12)
     def label(value,size=11,color="#e9e9e9"):
@@ -41,7 +42,7 @@ def main():
                    justify="left",anchor="w",wraplength=555)
         w.pack(fill="x",pady=4)
         return w
-    label("BRAWL ONLINE    /    WII SETUP",10,"#b4b4b4")
+    label(profile.banner if profile else "BRAWL ONLINE    /    WII SETUP",10,"#b4b4b4")
     label("Brawl Online by Sarahkittyy    /    Wii development by Seimy",10)
     ttk.Separator(panel).pack(fill="x",pady=8)
     label("Prepare Project+ 3.2.1",21)
@@ -64,6 +65,9 @@ def main():
             folder=Path(folder).resolve(strict=True)
             selected=verify_volume(folder,expected)
             detail=inspect(folder)
+            found=loaders(folder)
+            if found:
+                detail+=" Keeping "+", ".join(found)+" unchanged."
             if (folder/"Project+/NETPLAY.GCT").exists():
                 raise ValueError(detail)
             if folder.name.lower() in ("apps","project+","private"):
@@ -101,19 +105,19 @@ def main():
         dialog.grab_set()
     browse=ttk.Button(row,text="Choose folder...",command=choose)
     browse.pack(side="right")
-    find=ttk.Button(row,text="Find SD card",command=detect)
+    find=ttk.Button(row,text="Find SD / USB",command=detect)
     find.pack(side="right",padx=4)
     opts=tk.Frame(panel,bg="#1f1f1f")
     opts.pack(fill="x")
     combos=[]
-    for title,var,choices in [("Edition",edition,["Lite","Full"]),("Launch method",method,["Disc","USB","Hackless (disc)"])]:
+    for title,var,choices in [("Edition",edition,["Lite","Full"]),("Launch method",method,profile.methods if profile else ["Disc","USB","Hackless (disc)"])]:
         group=ttk.Frame(opts)
         group.pack(side="left",fill="x",expand=True,padx=3)
         ttk.Label(group,text=title).pack(anchor="w",pady=4)
         box=ttk.Combobox(group,values=choices,textvariable=var,state="readonly",width=29)
         box.pack(fill="x")
         combos.append(box)
-    label("Disc and USB use the same Project+ Launcher. Bring your own US Brawl game. Existing files are preserved.",10)
+    label(profile.help_text if profile else "Project+ uses an SD card for the mod. USB means a configured USB game drive. Setup never formats it or changes loader settings.",10)
     source=tk.StringVar(value="Download or use verified cache")
     available={}
     def locate():
@@ -136,6 +140,41 @@ def main():
     local=ttk.Button(assets,text="Use existing ZIP...",command=locate)
     local.pack(side="right")
     tk.Label(assets,textvariable=source,bg="#1f1f1f",fg="#e9e9e9",wraplength=390).pack(side="left")
+    safety=ttk.Frame(panel)
+    safety.pack(fill="x",pady=3)
+    backup=tk.BooleanVar(value=True)
+    extra=[]
+    def second_drive():
+        if extra:
+            extra.clear()
+            second.configure(text="Add USB or SD backup")
+            return
+        choice=filedialog.askdirectory(title="Second FAT32 drive or staging folder to back up only")
+        if not choice:
+            return
+        try:
+            other=Path(choice).resolve(strict=True)
+            volume=verify_volume(other)
+            summary=usb_summary(other)
+            extra.append((other,volume))
+            second.configure(text=f"Remove {other.drive or other.name} backup")
+            status.configure(text=f"Backup only for {other}. "+summary)
+        except (OSError,ValueError) as exc:
+            messagebox.showerror("Choose another drive",str(exc))
+    automatic=tk.Checkbutton(safety,text="Back up before writes",variable=backup,
+        bg="#1f1f1f",fg="#eeeeee",selectcolor="#404040",activebackground="#333333",activeforeground="white")
+    automatic.pack(side="left")
+    second=ttk.Button(safety,text="Add USB or SD backup",command=second_drive)
+    second.pack(side="left",padx=4)
+    def restore_files():
+        name=filedialog.askopenfilename(title="Restore missing files to the selected card",
+            initialdir=snapshots.BASE,filetypes=[("Verified backup","*.bws")])
+        if name:
+            start(True,restore=Path(name))
+    recover=ttk.Button(safety,text="Restore",command=restore_files)
+    recover.pack(side="right")
+    save=ttk.Button(safety,text="Back up",command=lambda:start(False,save_only=True))
+    save.pack(side="right",padx=3)
     bar=ttk.Progressbar(panel,maximum=100)
     bar.pack(fill="x",pady=10)
     actions=tk.Frame(panel,bg="#1f1f1f")
@@ -143,7 +182,14 @@ def main():
     events=queue.Queue()
     def progress(msg,n,total):
         events.put(("progress",msg,int(n*100/max(total,1))))
-    def start(write):
+    busy=False
+    def start(write,restore=None,save_only=False,checker=None):
+        nonlocal busy
+        if busy:
+            return
+        if not path.get():
+            messagebox.showinfo("Select a drive","Choose the primary FAT32 card or staging folder first.")
+            return
         target=Path(path.get())
         kind,mode=edition.get(),method.get()
         expected=selected
@@ -152,23 +198,50 @@ def main():
         except (OSError,ValueError) as exc:
             status.configure(text=str(exc))
             return
-        if write and not messagebox.askokcancel("Prepare Project+",
-            f"Install missing {kind} files for {mode} in {target}?\nNo formatting or game copying."):
-            return
+        targets=[(target,expected)]+[(p,v) for p,v in extra if p!=target]
+        protect=save_only or (write and backup.get())
+        if write or save_only:
+            operation=("Back up only" if save_only else "Restore missing files" if restore else
+                       "Install or re-pair the timing checker" if checker else f"Add missing {kind} files for {mode}")
+            detail=("Back up all accessible files, including private data, from "+
+                    " and ".join(str(p) for p,v in targets)+f" to {snapshots.BASE} first."
+                    if protect else "BACKUP OFF for both drives. Continue without a recovery copy?")
+            if mode=="USB" and not (save_only or checker or restore) and len(targets)==1:
+                detail+="\nNo second drive selected. To back up the USB drive too, cancel and choose Add USB or SD backup."
+            if not messagebox.askokcancel(operation,f"{operation} on {target}?\n\n{detail}\nNo formatting. Keep the backup private."):
+                return
+        busy=True
         for item in buttons+combos+[account]:
             item.configure(state="disabled")
         def run():
             try:
+                if protect:
+                    saved=snapshots.protect(targets,progress)
+                    if save_only:
+                        events.put(("done",f"Verified {len(saved)} backups in {snapshots.BASE}. Keep the entire folder.",100))
+                        return
+                if restore:
+                    snapshots.restore(restore,target,expected,progress)
+                    events.put(("done","Missing files restored. Existing files were kept.",100))
+                    return
+                if checker:
+                    checker(target,expected)
+                    events.put(("done","Checker ready. Eject safely and start Wii Check in Homebrew Channel.",100))
+                    return
                 cache=Path(os.getenv("LOCALAPPDATA",Path.home()))/"BrawlWii"/"downloads"
                 progress("Opening official release",0,1)
                 archive=available.get(kind) or download(cache,kind,lambda n,t:progress("Downloading Project+ "+kind,n,t))
-                count=prepare(target,archive,kind,mode.startswith("Hackless"),write,progress,expected)
+                setup=profile.prepare if profile else prepare
+                count=setup(target,archive,kind,mode.startswith("Hackless"),write,progress,expected)
                 if not write and count:
                     msg=f"{count} files missing. Choose Install to add them."
                 elif mode.startswith("Hackless"):
                     msg="Base verified. Use the Project+ hackless disc instructions."
                 else:
-                    msg="Base verified. Open Project+ Launcher in the Homebrew Channel with your "+mode+" game available."
+                    msg=profile.success if profile else "Base verified. Open Project+ Launcher in the Homebrew Channel with your "+mode+" game available."
+                    if mode=="USB" and len(targets)>1:
+                        verify_volume(*targets[1])
+                        msg+=" "+usb_summary(targets[1][0])
                 verify_volume(target,expected)
                 if not count or write:
                     if expected and expected.root==target:
@@ -182,11 +255,13 @@ def main():
         root.protocol("WM_DELETE_WINDOW",lambda:messagebox.showinfo("In progress","Wait for file verification before closing."))
         root.after(100,poll)
     def poll():
+        nonlocal busy
         while not events.empty():
             event,msg,pct=events.get()
             status.configure(text=msg)
             bar["value"]=pct
             if event!="progress":
+                busy=False
                 for item in buttons+[account]:
                     item.configure(state="normal")
                 for item in combos:
@@ -236,15 +311,13 @@ def main():
             if not path.get():
                 messagebox.showinfo("Choose card","Select the SD card in the main window first.",parent=view)
                 return
-            try:
-                check.install(Path(path.get()),selected,ip,server.key,enabled.get())
-                result.configure(text="Installed. Safely eject the card and open Brawl Online Wii Check in Homebrew Channel. Next time just open this window.")
-            except (OSError,ValueError) as exc:
-                result.configure(text=str(exc))
+            opted_in=enabled.get()
+            start(True,checker=lambda target,expected:check.install(target,expected,ip,server.key,opted_in))
         ttk.Button(view,text="Install or pair Wii Check on selected card",command=install).pack(padx=18,pady=12)
     check_button=ttk.Button(actions,text="Wii Check",command=check_panel)
-    check_button.pack(side="left",padx=4)
-    buttons=[browse,local,find,check_button]
+    if not profile:
+        check_button.pack(side="left",padx=4)
+    buttons=[browse,local,find,check_button,second,automatic,recover,save]
     install_buttons=[]
     for name,write in [("Verify files",False),("Install missing files",True)]:
         b=ttk.Button(actions,text=name,style="Primary.TButton" if write else "TButton",command=lambda w=write:start(w),state="disabled")
@@ -260,7 +333,11 @@ def main():
                 import tempfile
                 with tempfile.TemporaryDirectory() as folder:
                     select_target(folder)
-                    if getattr(sys,"frozen",False):
+                    if not backup.get():
+                        os._exit(7)
+                    if profile and (check_button.winfo_ismapped() or len(combos[1]["values"])!=len(profile.methods)):
+                        os._exit(8)
+                    if not profile and getattr(sys,"frozen",False):
                         import console_check as check
                         target=check.install(Path(folder),None,"192.168.1.2",bytes(32),False)
                         if not (target/"boot.dol").is_file() or (target/"pair.bin").stat().st_size!=44:

@@ -7,6 +7,25 @@ import zipfile
 from volumes import verify_volume
 from releases import verify, download, PACKS
 
+def loaders(root):
+    return [label for name,label in (("usbloader_gx","USB Loader GX"),("wiiflow","WiiFlow"),
+            ("wiiflow_lite","WiiFlow Lite"),("usbloader","USB Loader"))
+            if (root/"apps"/name/"boot.dol").is_file()]
+
+def usb_summary(root):
+    # File names are only a hint, never proof of a working disc or loader.
+    wbfs=root/"wbfs"
+    if wbfs.is_dir() and not wbfs.is_symlink() and not wbfs.is_junction():
+        for entry in wbfs.iterdir():
+            if entry.is_symlink() or entry.is_junction():
+                continue
+            if entry.is_dir():
+                if any((entry/f"RSBE01.{ext}").is_file() for ext in ("wbfs","iso")):
+                    return "Found a US Brawl filename in wbfs. Game contents unverified."
+            elif entry.name.lower() in ("rsbe01.wbfs","rsbe01.iso"):
+                return "Found a US Brawl filename in wbfs. Game contents unverified."
+    return "No standard US Brawl filename found in wbfs. USB contents kept unchanged."
+
 def inspect(root):
     if (root/"Project+/NETPLAY.GCT").exists():
         return "Desktop Netplay card. Choose a separate Wii card."
@@ -26,7 +45,7 @@ def check_file(path,entry):
             crc=zipfile.crc32(block,crc)
         return crc==entry.CRC
 
-def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *args: None,expected=None):
+def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *args: None,expected=None,*,app_only=False):
     root=root.resolve(strict=True)
     selected=verify_volume(root,expected)
     if not root.is_dir() or root.name.lower() in ("project+","apps","private"):
@@ -44,6 +63,8 @@ def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *arg
                 continue
             if rel.parts[0] not in ("Project+","apps","private") or ".." in rel.parts:
                 raise ValueError("Unexpected release path")
+            if app_only and rel.parts[0]=="apps" and (len(rel.parts)<3 or rel.parts[1].lower()!="project+"):
+                raise ValueError("Unexpected additional application")
             path=root/rel
             if not path.resolve().is_relative_to(root) or any(
                     p.is_symlink() or p.is_junction() for p in (path,*path.parents) if p!=root):

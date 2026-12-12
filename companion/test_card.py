@@ -55,6 +55,36 @@ class Setup(unittest.TestCase):
         self.assertFalse((self.root/"private").exists())
         self.assertEqual(self.install(),0)
         self.assertEqual(self.install(hackless=True),1)
+    def test_separate_profile(self):
+        import vwii_setup as profile
+        keep=["wiiu/environments/aroma/config.txt","private/wii/test",
+              "apps/wiiflow/boot.dol","apps/usbloader_gx/boot.dol","Project+/pf/stage/custom.pac"]
+        for name in keep:
+            file=self.root/name
+            file.parent.mkdir(parents=True,exist_ok=True)
+            file.write_bytes(b"original")
+        self.assertNotIn("Hackless (disc)",profile.methods)
+        with self.assertRaises(ValueError):
+            profile.prepare(self.root,self.archive,"Test",True,True)
+        self.assertEqual(profile.prepare(self.root,self.archive,"Test",write=True),2)
+        for name in keep:
+            self.assertEqual((self.root/name).read_bytes(),b"original")
+
+    def test_usb_inspection(self):
+        for folder in ("usbloader_gx","wiiflow","wiiflow_lite"):
+            app=self.root/"apps"/folder
+            app.mkdir(parents=True)
+            (app/"boot.dol").write_bytes(b"custom")
+        self.assertEqual(card.loaders(self.root),["USB Loader GX","WiiFlow","WiiFlow Lite"])
+        self.assertIn("No standard",card.usb_summary(self.root))
+        wbfs=self.root/"wbfs"/"Brawl [RSBE01]"
+        wbfs.mkdir(parents=True)
+        (wbfs/"RSBE01.wbfs").write_bytes(b"dummy")
+        self.assertIn("unverified",card.usb_summary(self.root))
+        self.install()
+        self.assertEqual((wbfs/"RSBE01.wbfs").read_bytes(),b"dummy")
+        self.assertEqual(len(card.loaders(self.root)),3)
+
     def test_conflicts(self):
         (self.root/"Project+").mkdir()
         for name in ["NETPLAY.GCT","RSBE01.GCT"]:

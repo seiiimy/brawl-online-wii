@@ -78,7 +78,14 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
         raise ValueError("Invalid Wii Check build")
     folder.mkdir(parents=True,exist_ok=True)
     boot=folder/"boot.dol"
-    if boot.exists() and b"<name>Brawl Online Wii Check</name>" not in (folder/"meta.xml").read_bytes():
+    managed=("boot.dol","meta.xml","pair.bin","mbedtls-LICENSE.txt","previous.dol")
+    for name in managed:
+        entry=folder/name
+        if entry.is_symlink() or entry.is_junction() or (entry.exists() and not entry.is_file()):
+            raise ValueError("Unexpected item in Wii Check folder")
+    if any((folder/name).exists() for name in managed) and (
+            not (folder/"meta.xml").is_file() or
+            b"<name>Brawl Online Wii Check</name>" not in (folder/"meta.xml").read_bytes()):
         raise ValueError("Existing app does not match Wii Check")
     cfg=b"BWP1"+socket.inet_aton(ip)+key+struct.pack(">I",int(logs))
     for name,data in [("meta.xml",META),("mbedtls-LICENSE.txt",license_text),("pair.bin",cfg),("boot.dol",binary)]:
