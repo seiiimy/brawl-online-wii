@@ -93,12 +93,16 @@ def main():
     parser.add_argument("--countdown",type=Path,
                         help="Load a private staging countdown.sav with its installed desktop plugin")
     parser.add_argument("--offline-replay",type=int,choices=range(2,8))
+    parser.add_argument("--powerpc",action="store_true")
+    parser.add_argument("--trim-resources",action="store_true")
     parser.add_argument("--second-port",action="store_true")
     variants=parser.add_mutually_exclusive_group()
     variants.add_argument("--attack",action="store_true")
     variants.add_argument("--sweep",action="store_true")
     args = parser.parse_args()
-    if (args.attack or args.sweep or args.second_port) and not args.offline_replay:
+    if args.powerpc and (not args.trim_resources or args.offline_replay!=7):
+        parser.error("PowerPC probe requires --trim-resources --offline-replay 7")
+    if (args.attack or args.sweep or args.second_port or args.trim_resources) and not args.offline_replay:
         parser.error("attack and sweep require --offline-replay")
     if args.offline_replay and (args.regions or args.countdown):
         parser.error("replay requires a fresh offline game")
@@ -168,7 +172,7 @@ def main():
                     time.sleep(.1)
                 if args.offline_replay:
                     import offline_replay
-                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port))
+                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc)
                     args.output.write_text(json.dumps(result,indent=2)+"\n")
                     if not result["matched"]:
                         raise RuntimeError("corrected branch differed from clean play")

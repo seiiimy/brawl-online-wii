@@ -1,0 +1,94 @@
+"""Exercise the bounded journal with online deltas, errors and forks."""
+from pathlib import Path
+import subprocess
+import tempfile
+
+with tempfile.TemporaryDirectory() as tmp:
+    src=Path(tmp)/"sparse.cpp"
+    src.write_text(r"""
+#include "wii/sparse_undo.h"
+#include <cassert>
+#include <cstdio>
+#include <random>
+#include <vector>
+using Undo=wii::SparseUndo;
+using Image=std::vector<unsigned>;
+constexpr unsigned P=Undo::Page;
+int main() {
+    std::mt19937 rng(31337);
+    Image pool(736*256,0), live(48*P,0), prev[8], warm=live;
+    Undo u{};
+    assert(!u.start(live.data()) && !u.capture(live.data()));
+    assert(!u.warm(nullptr,P,pool.data(),pool.size()));
+    assert(!u.warm(live.data(),P-1,pool.data(),pool.size()));
+    assert(!u.warm(live.data(),P,pool.data(),8));
+    for(unsigned p=0;p<12;++p) warm[p*P]=5;
+    assert(u.warm(warm.data(),live.size(),pool.data(),pool.size()));
+    assert(u.start(live.data()) && u.hot==12 && !u.start(live.data()));
+    unsigned id=0;
+    prev[0]=live;
+    for(unsigned round=0;round<160;++round) {
+        for(unsigned tick=0;tick<11;++tick) {
+            for(unsigned i=0;i<12*P;++i) {
+                unsigned mode=(tick+round)%5;
+                if(mode==0) live[i]^=rng();
+                if(mode==1) live[i]^=i%9;
+                if(mode==2) live[i]^=i%3?0:0x1000000;
+                if(mode==3) live[i]^=i%2?0x80000000:0x13;
+            }
+            for(unsigned k=0;k<4;++k) {
+                unsigned offset=(12+rng()%36)*P;
+                for(unsigned j=0;j<51;++j)
+                    live[offset+rng()%P]^=rng()>>(8*(k%4));
+            }
+            assert(u.capture(live.data()));
+            prev[++id%8]=live;
+        }
+        assert(!u.restore(live.data(),id-8));
+        assert(!u.restore(live.data(),id));
+        live[0]^=1;
+        assert(!u.restore(live.data(),id-1));
+        live[0]^=1;
+        id-=1+rng()%7;
+        assert(u.restore(live.data(),id));
+        assert(live==prev[id%8]);
+    }
+    // Both a fully hot and a fully cold image can be stationary.
+    for(unsigned kind=0;kind<2;++kind) {
+        warm=live;
+        if(kind) for(unsigned p=0;p<48;++p) warm[p*P]^=1;
+        assert(u.warm(warm.data(),live.size(),pool.data(),pool.size()));
+        assert(u.start(live.data()) && u.hot==kind*48);
+        for(unsigned i=0;i<8;++i) assert(u.capture(live.data()));
+        assert(u.restore(live.data(),1) && live==prev[id%8]);
+    }
+    // Too little space for even a single dense log. Never allow a
+    // partial journal to roll back.
+    assert(u.warm(warm.data(),live.size(),pool.data(),Undo::Buckets*P+48+live.size()+4));
+    assert(u.start(live.data()));
+    for(auto& v:live) v=rng();
+    assert(!u.capture(live.data()) && u.failed);
+    assert(!u.start(live.data()) && !u.restore(live.data(),0));
+
+    // Find two independent pages that map to the same three stripes.
+    // Ambiguous recovery must invalidate the capture.
+    Image seen(Undo::Width*Undo::Width*Undo::Width,0);
+    unsigned a=0,b=0;
+    for(unsigned i=1;i<8192;++i) {
+        unsigned key=0;
+        for(unsigned j=0;j<3;++j) key=key*Undo::Width+(Undo::bucket(i,j)%Undo::Width);
+        if(seen[key]) {a=seen[key]; b=i; break;}
+        seen[key]=i;
+    }
+    assert(a && b);
+    live.assign((b+1)*P,0);
+    assert(u.warm(live.data(),live.size(),pool.data(),pool.size()));
+    assert(u.start(live.data()));
+    live[a*P]=1; live[b*P]=2;
+    assert(!u.capture(live.data()) && u.failed && !u.restore(live.data(),0));
+    std::puts("1760 captures, 160 forks, stationary rings, overflow and ambiguous parity passed");
+}
+""")
+    exe=src.with_suffix(".exe")
+    subprocess.run(["g++","-std=c++17","-O2","-Wall","-Wextra","-Iinclude",src,"-o",exe],check=True)
+    subprocess.run([exe],check=True)

@@ -4,13 +4,12 @@ import re
 import subprocess
 
 
-def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0):
+def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False):
     c.pause()
     for p in range(2):
         c.pad_set(p)
-    c.frame_advance(12)
+    c.frame_advance(10)
     state=Path(tmp)/"private.sav"
-    c.save_state(state)
 
     # Upstream spelling of the P+ 3.2.1 heap names.
     selected={"System","Fighter1Resoruce","Fighter2Resoruce","Fighter1Resoruce2",
@@ -77,10 +76,10 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0):
     def compare(a,b):
         return [sorted(k for k in x if x[k]!=y[k]) for x,y in zip(a,b)]
 
-    before=observe()
+
     ranges=spans()
     size=sum(n for _,n in ranges)
-    aligned=(size+63)&~63
+    aligned=(size+1023)&~1023
     if aligned>0x1400000:
         raise ValueError("unexpected rollback size")
 
@@ -89,6 +88,13 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0):
                       for a,n in ranges for j in range(0,n,0x100000))
         return data+bytes(aligned-size)
 
+    warm=snapshot()
+    c.frame_advance(2)
+    if spans()!=ranges:
+        raise RuntimeError("allocations changed during warmup")
+    baseline=snapshot()
+    before=observe()
+    c.save_state(state)
     def reset():
         c.load_state(state)
         if before!=observe() or spans()!=ranges:
@@ -96,7 +102,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0):
 
     exe=Path(tmp)/"replay.exe"
     subprocess.run(["g++","-std=c++17","-O2","-Iinclude",
-                    Path(__file__).with_name("replay_undo.cpp"),"-o",exe],check=True)
+                    Path(__file__).with_name("sparse_probe.cpp"),"-o",exe],check=True)
     def attempt():
         reset()
         clean=advance(True,depth+8)
@@ -112,15 +118,66 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0):
             raise RuntimeError("wrong pad did not change the observed fighter state")
         if spans()!=ranges:
             raise RuntimeError("game allocations changed")
-        output=subprocess.run([exe,str(aligned),str(depth)],input=b"".join(captures),
+        # Plan from two neutral pre-input images only. The full oracle is
+        # never used to decide what to include in the plan. Reject even
+        # transient changes outside the selection before writing anything.
+        plan=[]
+        pos=0
+        resource={h.start for h in brawl.read_heap_table(c.read_mem)
+                  if h.name in ("FighterTechqniq","FighterEffect") or
+                  (h.name.startswith("Fighter") and "Resoruce" in h.name)}
+        for addr,n in ranges:
+            if trim and addr in resource:
+                for begin in range(pos,pos+n,8192):
+                    end=min(begin+8192,pos+n)
+                    lo,hi=max(pos,begin-32768),min(pos+n,end+32768)
+                    if warm[lo:hi]!=baseline[lo:hi]:
+                        plan.append((begin,end))
+            else:
+                plan.append((pos,pos+n))
+            pos+=n
+        count=sum(j-i for i,j in plan)
+        pad=bytes(-count%1024)
+
+        def project(frame):
+            return b"".join(frame[i:j] for i,j in plan)+pad
+
+        def expand(image,base):
+            result=bytearray(base)
+            off=0
+            for i,j in plan:
+                result[i:j]=image[off:off+j-i]
+                off+=j-i
+            return result
+
+        if trim:
+            for k,frame in enumerate(captures):
+                if expand(project(frame),captures[0])!=frame:
+                    raise RuntimeError(f"missed a change outside resource plan at step {k}")
+        extent=count+len(pad)
+        limit=736*1024
+        output=subprocess.run([exe,str(extent),str(depth),str(limit)],
+                              input=b"".join(map(project,[warm]+captures)),
                               stdout=subprocess.PIPE,check=True,timeout=30).stdout
         metadata,restored=output.split(b"\n",1)
-        undo,blocks,unique=map(int,metadata.split())
+        hot,cold,undo,total=map(int,metadata.split())
+        if len(restored)!=extent:
+            raise RuntimeError("truncated rewind")
+        timings=None
+        if powerpc and depth==7:
+            import sparse_timing
+            ppc,timings=sparse_timing.main(list(map(project,[warm]+captures)))
+            if timings["storageBytes"]>limit:
+                raise RuntimeError("PowerPC storage over budget")
+            if ppc!=restored:
+                raise RuntimeError("PowerPC and host disagree")
+            restored=ppc
+        restored=expand(restored,captures[-1])
         if restored!=captures[0]:
             raise RuntimeError("journal failed byte verification")
 
         # The emulator stays on the wrong branch. Restore only the changed
-        # pages from WordUndo. No savestate load occurs during correction.
+        # pages from SparseUndo. No savestate load occurs during correction.
         offset=pages=written=0
         for addr,n in ranges:
             for j in range(0,n,4096):
@@ -136,11 +193,13 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0):
         initial=compare([before],[observe()])[0]
         replay=advance(True,len(clean))
         differences=compare(clean,replay)
-        result=dict(port=port,depth=depth,action=action,frames=len(clean),mirrorBytes=aligned,
-                    uniqueBlockBytes=unique*64,undoBytes=undo,changedBlocks=blocks,writes=pages,writtenBytes=written,
+        result=dict(port=port,depth=depth,action=action,frames=len(clean),imageBytes=aligned,captureBytes=extent,limitBytes=limit,
+                    hotPages=hot,coldChanges=cold,undoBytes=undo,totalBytes=total,writes=pages,writtenBytes=written,
                     wrongTicks=sum(bool(d) for d in changes),initial=initial,
                     different=[dict(tick=i+1,fields=d) for i,d in enumerate(differences) if d],
                     matched=not initial and not any(differences))
+        if timings:
+            result["powerpc"]=timings
         print(result,flush=True)
         return result
 

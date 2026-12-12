@@ -35,6 +35,35 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 11:03 Phoenix
+
+See COMPACT-REPLAY.md and compact-replay-results.json. Both final
+offline sweeps passed. All 24 corrections, 84 deliberately divergent
+ticks and 300 checked replay ticks are from one Fox and Samus fixture.
+These repeat the prior cases with a bounded journal. The four depth-seven
+corrections used the output of a standalone PowerPC probe on actual
+match data. Peak PowerPC journal use was 721,320 of 753,664 bytes.
+The host journal peaked at 721,340. The independent harness still
+holds full reference images on the desktop for exact verification.
+
+The full scan was much too slow. A synthetic PowerPC run took about
+379 ms per capture before narrowing the selection and reusing parity.
+The final sweeps scan 1,315,840 of 14,603,264 bytes with an independent
+check of all omitted ranges at each speculative tick. The measured
+PowerPC costs were 13.61 to 14.08 ms per capture and 22.70 to 23.12 ms
+per seven-frame restore. These emulated timings exclude gameplay and
+transport. The margin around warmup changes is empirical. Keep the
+full reference check in the offline experiment. Do not trust these
+ranges for arbitrary moves or enable this path for network players.
+
+Next reduce scanning and compression costs, support noncontiguous
+in-game memory, establish coverage for unseen changes and guard
+against overflow before integrating with the native simulation loop.
+Console login, updates and diagnostics remain open. Jev ratings on
+the latest evidence out of 100 were 53 mixed, 59 staging login,
+3 hardware, 33 Wii rollback and 3 release. These reflect the supplied
+evidence and vary by prompt. They are not measurements of reliability.
+
 ### December 12 at 10:42 Phoenix
 
 Host-assisted offline correction now works for 24 controlled branches of
