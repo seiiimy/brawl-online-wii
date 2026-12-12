@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..a8d3882 100644
+index 3b0d43e..cfe8223 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -32,7 +32,7 @@ index 3b0d43e..a8d3882 100644
 +	$(CC) $(CCFLAGS) $(ENET_FLAGS) -MMD -MP -MF $(DEPSDIR)/wii_enet_$*.d -c $< -o $@
 +endif
 +ticket.o: CXXFLAGS += $(ENET_FLAGS)
-+udp.o dwc_udp.o response.o mm.o lobby.o: CXXFLAGS += -Oz
++udp.o dwc_udp.o response.o mm.o lobby.o setup.o: CXXFLAGS += -Oz
 +endif
  
  #---------------------------------------------------------------------------------
@@ -148,12 +148,13 @@ index 0000000..37145b5
 +DOL(OSJoinThread)
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..bbc980b
+index 0000000..d2af3d8
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,44 @@
 +#pragma once
 +#include "wii/ticket.h"
++#include "wii/setup.h"
 +
 +namespace wii {
 +// Ordinary 1v1 only. No teams, special modes or rematches.
@@ -165,11 +166,17 @@ index 0000000..bbc980b
 +};
 +enum RoomState { Waiting, Present, BothLocked, Left, Silent };
 +enum Control { Ignore, StateMessage, LeaveMessage };
-+Control parseRoom(const char*,unsigned,const Match&,Pick&);
++Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr);
 +struct Lobby {
 +    Transport* net;
 +    Match match;
 +    Pick local,remote;
++    Offer agreed;
++    Signals peerStatus;
++    Barrier barrier;
++    unsigned seeds[3],sequence;
++    bool configure(unsigned seed,unsigned stage,unsigned asl);
++    bool agrees(const Setup&) const;
 +    RoomState state;
 +    unsigned heard,sent,pingAt,rtt,pongs;
 +    bool seen;
@@ -208,6 +215,43 @@ index 0000000..b14f76f
 +// Returns JSON length excluding NUL, or zero. Discard the buffer on failure.
 +unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
 +                const char* lan, const unsigned char* code, unsigned count);
++}
+diff --git a/game-code/PPOnline/include/wii/setup.h b/game-code/PPOnline/include/wii/setup.h
+new file mode 100644
+index 0000000..e207814
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/setup.h
+@@ -0,0 +1,31 @@
++#pragma once
++namespace wii {
++void matchSeeds(unsigned session,unsigned index,unsigned out[3]);
++struct Fighter {
++    unsigned kind,costume;
++    unsigned char controls[60];
++};
++struct Setup {
++    unsigned stage,asl;
++    Fighter player[2];
++};
++struct Signals {
++    bool atS,applied,atStart,go;
++    unsigned hash[2];
++};
++struct Offer {
++    bool seeded,configured;
++    unsigned seed;
++    Setup setup;
++    Signals status;
++};
++// No writes to game memory here. Only the caller that actually installed the
++// sync block and task order may confirm application on the joining console.
++struct Barrier {
++    Signals local;
++    bool mismatch,countdown,started,scheduled;
++    unsigned releaseAt;
++    bool enter(unsigned hi,unsigned lo,bool host);
++    bool observe(const Signals& peer,bool host,unsigned now,unsigned rtt,bool gekkoReady);
++};
 +}
 diff --git a/game-code/PPOnline/include/wii/ticket.h b/game-code/PPOnline/include/wii/ticket.h
 new file mode 100644
@@ -421,10 +465,10 @@ index 0000000..a0d8808
 +}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..b020bbc
+index 0000000..2fea523
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,157 @@
+@@ -0,0 +1,248 @@
 +#include "wii/lobby.h"
 +namespace wii {
 +Lobby room;
@@ -440,7 +484,7 @@ index 0000000..b020bbc
 +}
 +namespace {
 +struct Out {
-+    char data[548];
++    char data[1082];
 +    unsigned n;
 +    void put(char c) { if(n<sizeof(data)) data[n++]=c; }
 +    void str(const char* s) { while(*s) put(*s++); }
@@ -448,6 +492,9 @@ index 0000000..b020bbc
 +        char digits[10]; unsigned i=0;
 +        do { digits[i++]=(char)('0'+v%10); v/=10; } while(v);
 +        while(i) put(digits[--i]);
++    }
++    void hex(unsigned v,unsigned digits) {
++        while(digits) put("0123456789abcdef"[(v>>(4*--digits))&15]);
 +    }
 +    void flag(bool b) { str(b?"true":"false"); }
 +    bool send(Transport& net) { return n<sizeof(data) && net.send(data,n); }
@@ -457,7 +504,29 @@ index 0000000..b020bbc
 +    o.n=0;
 +    o.str(R"(C{"t":"st","v":1,"sp":1,"slot":)"); o.num(l.match.localPort-1);
 +    o.str(R"(,"host":)"); o.flag(l.match.host);
-+    o.str(R"(,"game":"RSBE01","match":0,"at_s":false,"applied":false,"at_start":false,"go":false,"lock":{"ready":)");
++    const Signals& sig=l.barrier.local;
++    o.str(R"(,"game":"RSBE01","match":0,"at_s":)"); o.flag(sig.atS);
++    o.str(R"(,"applied":)"); o.flag(sig.applied);
++    o.str(R"(,"at_start":)"); o.flag(sig.atStart);
++    o.str(R"(,"go":)"); o.flag(sig.go);
++    o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
++    if(l.match.host && l.agreed.configured) {
++        const Setup& s=l.agreed.setup;
++        o.str(R"(,"seed":)"); o.num(l.agreed.seed);
++        o.str(R"(,"match_setup":{"game":1,"stage":)"); o.num(s.stage);
++        o.str(R"(,"asl":)"); o.num(s.asl&255);
++        if(s.asl>>8) { o.str(R"(,"aslh":)"); o.num(s.asl>>8); }
++        o.str(R"(,"players":[)");
++        for(unsigned i=0;i<2;++i) {
++            const Fighter& f=s.player[i];
++            if(i) o.put(',');
++            o.put('['); o.num(f.kind); o.put(','); o.num(f.costume); o.str(",\"");
++            for(unsigned char b:f.controls) o.hex(b,2);
++            o.str("\"]");
++        }
++        o.str("]}");
++    }
++    o.str(R"(,"lock":{"ready":)");
 +    const Pick& p=l.local;
 +    o.flag(p.ready);
 +    o.str(R"(,"css":)"); o.num(p.css);
@@ -471,7 +540,20 @@ index 0000000..b020bbc
 +    const char* hex="0123456789abcdef";
 +    for(unsigned char b:p.controls) { o.put(hex[b>>4]); o.put(hex[b&15]); }
 +    o.str("\"}}");
-+    return o.send(*l.net);
++    if(o.n<=548) return o.send(*l.net);
++    if(o.n>=sizeof(o.data)) return false;
++    // Strip C. F headers contain the little-endian message ID, index and count.
++    unsigned id=++l.sequence;
++    unsigned char part[548]={'F'};
++    for(unsigned j=0;j<4;++j) part[1+j]=(unsigned char)(id>>(8*j));
++    part[6]=2;
++    for(unsigned index=0;index<2;++index) {
++        part[5]=(unsigned char)index;
++        unsigned len=index?o.n-542:541;
++        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*541+j];
++        if(!l.net->send(part,len+7)) return false;
++    }
++    return true;
 +}
 +}
 +
@@ -506,6 +588,11 @@ index 0000000..b020bbc
 +    if(!m || udp.state()!=Playing || !m->opponent.same(udp.peer) || pollTicket(now)!=RawReady) return false;
 +    net=&udp;
 +    match=*m;
++    sequence=0;
++    agreed=Offer{};
++    barrier=Barrier{};
++    peerStatus=Signals{};
++    seeds[0]=seeds[1]=seeds[2]=0;
 +    local=Pick{};
 +    local.css=local.kind=255;
 +    local.stage=65535;
@@ -517,7 +604,40 @@ index 0000000..b020bbc
 +    heard=now; sent=now-50; pingAt=now-200;
 +    return true;
 +}
++bool Lobby::agrees(const Setup& s) const {
++    if(!local.ready || !remote.ready || match.localPort>2 || match.remotePort>2 ||
++       !match.localPort || !match.remotePort || s.stage>=65534) return false;
++    for(unsigned i=0;i<2;++i) {
++        const Pick& p=match.localPort==i+1 ? local : remote;
++        const Fighter& f=s.player[i];
++        if(f.kind!=p.kind || f.costume!=p.costume) return false;
++        for(unsigned j=0;j<60;++j) if(p.controls[j]!=f.controls[j]) return false;
++    }
++    Pick verify=local;
++    verify.stage=s.stage; verify.asl=s.asl;
++    return verify.valid();
++}
++// Called with the result of the game's stage decision, never invent a random stage.
++bool Lobby::configure(unsigned seed,unsigned stage,unsigned asl) {
++    if(!match.host || state!=BothLocked || agreed.configured) return false;
++    Setup s={};
++    s.stage=stage; s.asl=asl;
++    for(unsigned i=0;i<2;++i) {
++        const Pick& p=match.localPort==i+1 ? local : remote;
++        Fighter& f=s.player[i];
++        f.kind=p.kind; f.costume=p.costume;
++        for(unsigned j=0;j<60;++j) f.controls[j]=p.controls[j];
++    }
++    if(!agrees(s)) return false;
++    agreed.seeded=agreed.configured=true;
++    agreed.seed=seed;
++    agreed.setup=s;
++    matchSeeds(seed,0,seeds);
++    sent-=50;
++    return true;
++}
 +bool Lobby::select(const Pick& pick) {
++    if(agreed.configured) return false;
 +    if(state==Silent || state==Left || !pick.valid()) return false;
 +    local=pick;
 +    sent-=50;
@@ -551,8 +671,23 @@ index 0000000..b020bbc
 +            bool frag=b[0]=='F';
 +            unsigned size=frag?parts.add(b,n):n-1;
 +            if(size) {
-+                Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,remote);
-+                if(msg==StateMessage) { seen=true; heard=now; }
++                Offer incoming={};
++                Pick candidate={};
++                Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,candidate,&incoming);
++                if(msg==StateMessage) {
++                    Pick previous=remote;
++                    remote=candidate;
++                    bool ok=!agreed.configured || agrees(agreed.setup);
++                    if(incoming.configured) {
++                        ok=ok && !match.host && incoming.seeded && agrees(incoming.setup);
++                        if(agreed.configured)
++                            ok=ok && agreed.seed==incoming.seed && agreed.setup.stage==incoming.setup.stage &&
++                               agreed.setup.asl==incoming.setup.asl;
++                        if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
++                    }
++                    if(ok) { peerStatus=incoming.status; seen=true; heard=now; }
++                    else remote=previous;
++                }
 +                if(msg==LeaveMessage) state=Left;
 +            }
 +        }
@@ -683,10 +818,10 @@ index 0000000..311d654
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..8b42b8b
+index 0000000..88c7154
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
-@@ -0,0 +1,305 @@
+@@ -0,0 +1,372 @@
 +#include "wii/ticket.h"
 +
 +namespace wii {
@@ -783,7 +918,9 @@ index 0000000..8b42b8b
 +        if(p==end || !digit(*p)) return false;
 +        if(eat('0')) return true;
 +        while(p<end && digit(*p)) {
-+            value=value*10+(*p++-'0');
++            unsigned d=*p++-'0';
++            if(value>429496729u || (value==429496729u && d>5)) return false;
++            value=value*10+d;
 +            if(value>limit) return false;
 +        }
 +        return true;
@@ -955,7 +1092,48 @@ index 0000000..8b42b8b
 +}
 +}
 +
-+Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result) {
++namespace {
++bool readSetup(Cursor& c,Setup& s) {
++    if(!c.take('{')) return false;
++    unsigned mask=0,game=0,high=0;
++    do {
++        Text key;
++        if(!c.string(key) || !key.token() || !c.take(':')) return false;
++        c.ws();
++        if(key.eq("game")) {
++            if(!once(mask,1) || !c.number(game,1) || game!=1) return false;
++        } else if(key.eq("stage")) {
++            if(!once(mask,2) || !c.number(s.stage,127)) return false;
++        } else if(key.eq("asl")) {
++            if(!once(mask,4) || !c.number(s.asl,255)) return false;
++        } else if(key.eq("aslh")) {
++            if(!once(mask,16) || !c.number(high,31)) return false;
++        } else if(key.eq("players")) {
++            if(!once(mask,8) || !c.take('[')) return false;
++            for(unsigned i=0;i<2;++i) {
++                Fighter& f=s.player[i];
++                Text pv;
++                if((i && !c.take(',')) || !c.take('[')) return false;
++                c.ws();
++                if(!c.number(f.kind,255) || !c.take(',')) return false;
++                c.ws();
++                if(!c.number(f.costume,255) || !c.take(',') || !c.string(pv) ||
++                   pv.n!=120 || !c.take(']')) return false;
++                for(unsigned j=0;j<60;++j) {
++                    int a=nibble(pv.p[2*j]),b=nibble(pv.p[2*j+1]);
++                    if(a<0 || b<0) return false;
++                    f.controls[j]=(unsigned char)(a*16+b);
++                }
++            }
++            if(!c.take(']')) return false;
++        } else return false; // no team, special or restore payloads
++    } while(c.take(','));
++    if(!(s.asl&128)) s.asl|=high<<8;
++    return (mask&15)==15 && c.take('}');
++}
++}
++Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Offer* offer) {
++    Offer extra={};
 +    if(!data || !size || size>16384) return Ignore;
 +    Cursor c={data,data+size};
 +    Text type={},game={};
@@ -979,6 +1157,29 @@ index 0000000..8b42b8b
 +            if(!once(flags,16) || !c.string(game) || !game.eq("RSBE01")) return Ignore;
 +        } else if(k.eq("match")) {
 +            if(!once(flags,32) || !c.number(index,0)) return Ignore;
++        } else if(k.eq("seed")) {
++            if(m.host || !once(flags,128) || !c.number(extra.seed,0xffffffffu)) return Ignore;
++            extra.seeded=true;
++        } else if(k.eq("match_setup")) {
++            if(m.host || !once(flags,256) || !readSetup(c,extra.setup)) return Ignore;
++            extra.configured=true;
++        } else if(k.eq("at_s")) {
++            if(!once(flags,512) || !c.boolean(extra.status.atS)) return Ignore;
++        } else if(k.eq("applied")) {
++            if(!once(flags,1024) || !c.boolean(extra.status.applied)) return Ignore;
++        } else if(k.eq("at_start")) {
++            if(!once(flags,2048) || !c.boolean(extra.status.atStart)) return Ignore;
++        } else if(k.eq("go")) {
++            if(!once(flags,4096) || !c.boolean(extra.status.go)) return Ignore;
++        } else if(k.eq("setup")) {
++            Text hash;
++            if(!once(flags,8192) || !c.string(hash) || hash.n!=16) return Ignore;
++            for(unsigned i=0;i<16;++i) {
++                int v=nibble(hash.p[i]);
++                if(v<0) return Ignore;
++                unsigned& word=extra.status.hash[i/8];
++                word=word*16+v;
++            }
 +        } else if(k.eq("lock")) {
 +            if(!once(flags,64) || !readPick(c,pick)) return Ignore;
 +        } else if(!c.skip()) return Ignore;
@@ -987,9 +1188,65 @@ index 0000000..8b42b8b
 +    c.ws();
 +    if(c.p!=c.end || (flags&7)!=7) return Ignore;
 +    if(type.eq("leave")) return LeaveMessage;
-+    if(!type.eq("st") || flags!=127) return Ignore;
++    if(!type.eq("st") || (flags&127)!=127) return Ignore;
++    if(offer) *offer=extra;
 +    result=pick;
 +    return StateMessage;
++}
++}
+diff --git a/game-code/PPOnline/source/wii/setup.cpp b/game-code/PPOnline/source/wii/setup.cpp
+new file mode 100644
+index 0000000..c86a3e5
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/setup.cpp
+@@ -0,0 +1,49 @@
++#include "wii/setup.h"
++namespace wii {
++// std::seed_seq::generate specialized for three input and three output words.
++// All arithmetic wraps at 32 bits. The match index starts at zero.
++void matchSeeds(unsigned session,unsigned index,unsigned out[3]) {
++    static_assert(sizeof(unsigned)==4,"32-bit words required");
++    unsigned keys[3]={session,index,0x50502b31u};
++    for(unsigned i=0;i<3;++i) out[i]=0x8b8b8b8bu;
++    for(unsigned k=0;k<7;++k) {
++        unsigned a=k%3,b=(k+1)%3,c=(k+2)%3;
++        if(k<4) {
++            unsigned x=out[a]^out[b]^out[c];
++            unsigned r=1664525u*(x^(x>>27));
++            unsigned s=r+(k ? a+keys[k-1] : 3u);
++            out[b]+=r; out[c]+=s; out[a]=s;
++        } else {
++            unsigned x=out[a]+out[b]+out[c];
++            unsigned r=1566083941u*(x^(x>>27)),s=r-a;
++            out[b]^=r; out[c]^=s; out[a]=s;
++        }
++    }
++    out[0]&=0x7fffffffu;
++    out[1]&=0x7fffffffu;
++}
++bool Barrier::enter(unsigned hi,unsigned lo,bool host) {
++    if(!(hi|lo) || local.atS || mismatch) return false;
++    local.hash[0]=hi; local.hash[1]=lo;
++    local.atS=true; local.applied=host;
++    return true;
++}
++bool Barrier::observe(const Signals& peer,bool host,unsigned now,unsigned rtt,bool gekkoReady) {
++    if(mismatch || !local.atS || !peer.atS || !(peer.hash[0]|peer.hash[1])) return false;
++    if(local.hash[0]!=peer.hash[0] || local.hash[1]!=peer.hash[1]) {
++        mismatch=true;
++        local.go=false;
++        return false;
++    }
++    if(!local.applied || !peer.applied) return false;
++    if(!countdown) {
++        if(!host && !scheduled) { releaseAt=now+rtt/2; scheduled=true; }
++        if(!host && int(now-releaseAt)<0) return false;
++        countdown=true; scheduled=false;
++    }
++    if(!local.atStart || !peer.atStart || !gekkoReady) return false;
++    if(host && !local.go) { local.go=true; releaseAt=now+rtt/2; }
++    started=host ? int(now-releaseAt)>=0 : peer.go;
++    return started;
 +}
 +}
 diff --git a/game-code/PPOnline/source/wii/ticket.cpp b/game-code/PPOnline/source/wii/ticket.cpp
@@ -1325,6 +1582,55 @@ index 0000000..7ba9687
 +            assert not run(buf,size,k) and not buf.value and buf[size]==b'!'
 +    assert not run(buf,1024,3)
 +    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
+diff --git a/game-code/PPOnline/tests/test_wii_setup.py b/game-code/PPOnline/tests/test_wii_setup.py
+new file mode 100644
+index 0000000..5cfacd5
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_setup.py
+@@ -0,0 +1,43 @@
++"""Compare with the exact MatchSeeds function in the upstream checkout."""
++from pathlib import Path
++import subprocess,tempfile
++core=Path("../../core/src/Rollback/GameplaySession.cpp").read_text(encoding="utf8")
++start=core.index("std::array<u32, 3> MatchSeeds(")
++with tempfile.TemporaryDirectory() as tmp:
++    src=Path(tmp)/"reference.cpp"
++    src.write_text("""
++#include <array>
++#include <random>
++#include <cassert>
++#include "wii/setup.h"
++using u32=unsigned;
++"""+core[start:core.index("\n}",start)+2]+"""
++int main() {
++    std::mt19937 prng(42);
++    for(unsigned i=0;i<10000;i++) {
++        unsigned s=i==0?0:i==1?~0u:prng(), n=i<3?0:prng(), out[3];
++        wii::matchSeeds(s,n,out);
++        auto pc=MatchSeeds(s,n);
++        for(int j=0;j<3;j++) assert(out[j]==pc[j]);
++    }
++    wii::Barrier h={},j={},bad={};
++    assert(!h.enter(0,0,true));
++    assert(h.enter(42,1,true) && j.enter(42,1,false) && bad.enter(42,2,false));
++    assert(!bad.observe(h.local,false,0,20,true) && bad.mismatch);
++    assert(!h.observe(j.local,true,0,20,true) && !h.countdown);
++    j.local.applied=true;
++    assert(!j.observe(h.local,false,0xfffffffbu,20,false) && !j.countdown);
++    assert(!j.observe(h.local,false,5,20,false) && j.countdown);
++    assert(!h.observe(j.local,true,5,20,false) && h.countdown);
++    j.local.atStart=h.local.atStart=true;
++    assert(!h.observe(j.local,true,10,20,false) && !h.local.go);
++    assert(!h.observe(j.local,true,11,20,true) && h.local.go);
++    assert(!j.observe(h.local,false,12,20,false));
++    assert(j.observe(h.local,false,21,20,true));
++    assert(h.observe(j.local,true,21,20,true));
++}
++""")
++    exe=src.with_suffix(".exe")
++    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",src,"source/wii/setup.cpp","-o",exe],check=True)
++    subprocess.run([exe],check=True)
++print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
 index 0000000..2d16522
@@ -1412,10 +1718,10 @@ index 0000000..2d16522
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..e359f28
+index 0000000..953553e
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,367 @@
+@@ -0,0 +1,388 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -1448,6 +1754,22 @@ index 0000000..e359f28
 +    m.host=true;
 +    Pick parsed={};
 +    return parseRoom(buf,n,m,parsed);
++}
++// Synthetic hook confirmations, never compiled into the REL.
++API int gate(unsigned now) {
++    Barrier& b=lobby.barrier;
++    bool host=lobby.match.host;
++    if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
++    if(!host && lobby.peerStatus.atS) b.local.applied=true;
++    if(b.countdown) b.local.atStart=true;
++    return b.observe(lobby.peerStatus,host,now,10,true);
++}
++API int isHost() { return lobby.match.host; }
++API int configure() { return lobby.configure(0xfedcba98u,65,0x104); }
++API unsigned seed(unsigned i) { return lobby.agreed.configured?lobby.seeds[i]:0; }
++API int configured() {
++    return lobby.agreed.configured && lobby.agreed.setup.stage==65 &&
++        lobby.agreed.setup.asl==0x104 && lobby.agreed.seed==0xfedcba98u;
 +}
 +API int startRoom(unsigned now) { return lobby.start(net,now); }
 +API int room(unsigned now) { return lobby.step(now); }
@@ -1529,7 +1851,7 @@ index 0000000..e359f28
 +}
 +""")
 +units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby"))
++units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup"))
 +objs=[]
 +for f in [wrapper,runtime,*units]:
 +    obj=p/(f.stem+".obj")
@@ -1773,6 +2095,11 @@ index 0000000..e359f28
 +            if room==[2,2] and not leaving:
 +                assert [cl.remoteKind() for cl in clients]==[7,3]
 +                assert all(x>=3 for x in messages)
++                host=clients[0] if clients[0].isHost() else clients[1]
++                if not host.configured(): assert host.configure()
++                if not all(cl.configured() for cl in clients): continue
++                assert all(clients[0].seed(i)==clients[1].seed(i) for i in range(3))
++                if not all([cl.gate(now) for cl in clients]): continue
 +                clients[0].leave()
 +                leaving=True
 +            if leaving and room==[3,3]: break
@@ -1782,7 +2109,7 @@ index 0000000..e359f28
 +        clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
 +        assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
 +        for cl in clients: cl.cancel()
-+        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, leave")
++        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, leave")
 diff --git a/game-code/PPOnline/tests/test_wii_udp.py b/game-code/PPOnline/tests/test_wii_udp.py
 new file mode 100644
 index 0000000..7a47980

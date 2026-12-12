@@ -13,7 +13,7 @@ bool Pick::valid() const {
 }
 namespace {
 struct Out {
-    char data[548];
+    char data[1082];
     unsigned n;
     void put(char c) { if(n<sizeof(data)) data[n++]=c; }
     void str(const char* s) { while(*s) put(*s++); }
@@ -21,6 +21,9 @@ struct Out {
         char digits[10]; unsigned i=0;
         do { digits[i++]=(char)('0'+v%10); v/=10; } while(v);
         while(i) put(digits[--i]);
+    }
+    void hex(unsigned v,unsigned digits) {
+        while(digits) put("0123456789abcdef"[(v>>(4*--digits))&15]);
     }
     void flag(bool b) { str(b?"true":"false"); }
     bool send(Transport& net) { return n<sizeof(data) && net.send(data,n); }
@@ -30,7 +33,29 @@ bool announce(Lobby& l) {
     o.n=0;
     o.str(R"(C{"t":"st","v":1,"sp":1,"slot":)"); o.num(l.match.localPort-1);
     o.str(R"(,"host":)"); o.flag(l.match.host);
-    o.str(R"(,"game":"RSBE01","match":0,"at_s":false,"applied":false,"at_start":false,"go":false,"lock":{"ready":)");
+    const Signals& sig=l.barrier.local;
+    o.str(R"(,"game":"RSBE01","match":0,"at_s":)"); o.flag(sig.atS);
+    o.str(R"(,"applied":)"); o.flag(sig.applied);
+    o.str(R"(,"at_start":)"); o.flag(sig.atStart);
+    o.str(R"(,"go":)"); o.flag(sig.go);
+    o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
+    if(l.match.host && l.agreed.configured) {
+        const Setup& s=l.agreed.setup;
+        o.str(R"(,"seed":)"); o.num(l.agreed.seed);
+        o.str(R"(,"match_setup":{"game":1,"stage":)"); o.num(s.stage);
+        o.str(R"(,"asl":)"); o.num(s.asl&255);
+        if(s.asl>>8) { o.str(R"(,"aslh":)"); o.num(s.asl>>8); }
+        o.str(R"(,"players":[)");
+        for(unsigned i=0;i<2;++i) {
+            const Fighter& f=s.player[i];
+            if(i) o.put(',');
+            o.put('['); o.num(f.kind); o.put(','); o.num(f.costume); o.str(",\"");
+            for(unsigned char b:f.controls) o.hex(b,2);
+            o.str("\"]");
+        }
+        o.str("]}");
+    }
+    o.str(R"(,"lock":{"ready":)");
     const Pick& p=l.local;
     o.flag(p.ready);
     o.str(R"(,"css":)"); o.num(p.css);
@@ -44,7 +69,20 @@ bool announce(Lobby& l) {
     const char* hex="0123456789abcdef";
     for(unsigned char b:p.controls) { o.put(hex[b>>4]); o.put(hex[b&15]); }
     o.str("\"}}");
-    return o.send(*l.net);
+    if(o.n<=548) return o.send(*l.net);
+    if(o.n>=sizeof(o.data)) return false;
+    // Strip C. F headers contain the little-endian message ID, index and count.
+    unsigned id=++l.sequence;
+    unsigned char part[548]={'F'};
+    for(unsigned j=0;j<4;++j) part[1+j]=(unsigned char)(id>>(8*j));
+    part[6]=2;
+    for(unsigned index=0;index<2;++index) {
+        part[5]=(unsigned char)index;
+        unsigned len=index?o.n-542:541;
+        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*541+j];
+        if(!l.net->send(part,len+7)) return false;
+    }
+    return true;
 }
 }
 
@@ -79,6 +117,11 @@ bool Lobby::start(Transport& udp,unsigned now) {
     if(!m || udp.state()!=Playing || !m->opponent.same(udp.peer) || pollTicket(now)!=RawReady) return false;
     net=&udp;
     match=*m;
+    sequence=0;
+    agreed=Offer{};
+    barrier=Barrier{};
+    peerStatus=Signals{};
+    seeds[0]=seeds[1]=seeds[2]=0;
     local=Pick{};
     local.css=local.kind=255;
     local.stage=65535;
@@ -90,7 +133,40 @@ bool Lobby::start(Transport& udp,unsigned now) {
     heard=now; sent=now-50; pingAt=now-200;
     return true;
 }
+bool Lobby::agrees(const Setup& s) const {
+    if(!local.ready || !remote.ready || match.localPort>2 || match.remotePort>2 ||
+       !match.localPort || !match.remotePort || s.stage>=65534) return false;
+    for(unsigned i=0;i<2;++i) {
+        const Pick& p=match.localPort==i+1 ? local : remote;
+        const Fighter& f=s.player[i];
+        if(f.kind!=p.kind || f.costume!=p.costume) return false;
+        for(unsigned j=0;j<60;++j) if(p.controls[j]!=f.controls[j]) return false;
+    }
+    Pick verify=local;
+    verify.stage=s.stage; verify.asl=s.asl;
+    return verify.valid();
+}
+// Called with the result of the game's stage decision, never invent a random stage.
+bool Lobby::configure(unsigned seed,unsigned stage,unsigned asl) {
+    if(!match.host || state!=BothLocked || agreed.configured) return false;
+    Setup s={};
+    s.stage=stage; s.asl=asl;
+    for(unsigned i=0;i<2;++i) {
+        const Pick& p=match.localPort==i+1 ? local : remote;
+        Fighter& f=s.player[i];
+        f.kind=p.kind; f.costume=p.costume;
+        for(unsigned j=0;j<60;++j) f.controls[j]=p.controls[j];
+    }
+    if(!agrees(s)) return false;
+    agreed.seeded=agreed.configured=true;
+    agreed.seed=seed;
+    agreed.setup=s;
+    matchSeeds(seed,0,seeds);
+    sent-=50;
+    return true;
+}
 bool Lobby::select(const Pick& pick) {
+    if(agreed.configured) return false;
     if(state==Silent || state==Left || !pick.valid()) return false;
     local=pick;
     sent-=50;
@@ -124,8 +200,23 @@ RoomState Lobby::step(unsigned now) {
             bool frag=b[0]=='F';
             unsigned size=frag?parts.add(b,n):n-1;
             if(size) {
-                Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,remote);
-                if(msg==StateMessage) { seen=true; heard=now; }
+                Offer incoming={};
+                Pick candidate={};
+                Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,candidate,&incoming);
+                if(msg==StateMessage) {
+                    Pick previous=remote;
+                    remote=candidate;
+                    bool ok=!agreed.configured || agrees(agreed.setup);
+                    if(incoming.configured) {
+                        ok=ok && !match.host && incoming.seeded && agrees(incoming.setup);
+                        if(agreed.configured)
+                            ok=ok && agreed.seed==incoming.seed && agreed.setup.stage==incoming.setup.stage &&
+                               agreed.setup.asl==incoming.setup.asl;
+                        if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
+                    }
+                    if(ok) { peerStatus=incoming.status; seen=true; heard=now; }
+                    else remote=previous;
+                }
                 if(msg==LeaveMessage) state=Left;
             }
         }

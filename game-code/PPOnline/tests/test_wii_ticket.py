@@ -31,6 +31,22 @@ API int inspectRoom(char* buf,unsigned n) {
     Pick parsed={};
     return parseRoom(buf,n,m,parsed);
 }
+// Synthetic hook confirmations, never compiled into the REL.
+API int gate(unsigned now) {
+    Barrier& b=lobby.barrier;
+    bool host=lobby.match.host;
+    if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
+    if(!host && lobby.peerStatus.atS) b.local.applied=true;
+    if(b.countdown) b.local.atStart=true;
+    return b.observe(lobby.peerStatus,host,now,10,true);
+}
+API int isHost() { return lobby.match.host; }
+API int configure() { return lobby.configure(0xfedcba98u,65,0x104); }
+API unsigned seed(unsigned i) { return lobby.agreed.configured?lobby.seeds[i]:0; }
+API int configured() {
+    return lobby.agreed.configured && lobby.agreed.setup.stage==65 &&
+        lobby.agreed.setup.asl==0x104 && lobby.agreed.seed==0xfedcba98u;
+}
 API int startRoom(unsigned now) { return lobby.start(net,now); }
 API int room(unsigned now) { return lobby.step(now); }
 API int pick(unsigned kind) {
@@ -111,7 +127,7 @@ void* memset(void* d,int value,size_t n) {
 }
 """)
 units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby"))
+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup"))
 objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")
@@ -355,6 +371,11 @@ def two_peers(red,blue,mm_port):
             if room==[2,2] and not leaving:
                 assert [cl.remoteKind() for cl in clients]==[7,3]
                 assert all(x>=3 for x in messages)
+                host=clients[0] if clients[0].isHost() else clients[1]
+                if not host.configured(): assert host.configure()
+                if not all(cl.configured() for cl in clients): continue
+                assert all(clients[0].seed(i)==clients[1].seed(i) for i in range(3))
+                if not all([cl.gate(now) for cl in clients]): continue
                 clients[0].leave()
                 leaving=True
             if leaving and room==[3,3]: break
@@ -364,4 +385,4 @@ def two_peers(red,blue,mm_port):
         clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
         assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
         for cl in clients: cl.cancel()
-        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, leave")
+        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, leave")

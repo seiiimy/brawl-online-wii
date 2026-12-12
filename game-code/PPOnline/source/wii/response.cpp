@@ -94,7 +94,9 @@ struct Cursor {
         if(p==end || !digit(*p)) return false;
         if(eat('0')) return true;
         while(p<end && digit(*p)) {
-            value=value*10+(*p++-'0');
+            unsigned d=*p++-'0';
+            if(value>429496729u || (value==429496729u && d>5)) return false;
+            value=value*10+d;
             if(value>limit) return false;
         }
         return true;
@@ -266,7 +268,48 @@ bool readPick(Cursor& c,Pick& out) {
 }
 }
 
-Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result) {
+namespace {
+bool readSetup(Cursor& c,Setup& s) {
+    if(!c.take('{')) return false;
+    unsigned mask=0,game=0,high=0;
+    do {
+        Text key;
+        if(!c.string(key) || !key.token() || !c.take(':')) return false;
+        c.ws();
+        if(key.eq("game")) {
+            if(!once(mask,1) || !c.number(game,1) || game!=1) return false;
+        } else if(key.eq("stage")) {
+            if(!once(mask,2) || !c.number(s.stage,127)) return false;
+        } else if(key.eq("asl")) {
+            if(!once(mask,4) || !c.number(s.asl,255)) return false;
+        } else if(key.eq("aslh")) {
+            if(!once(mask,16) || !c.number(high,31)) return false;
+        } else if(key.eq("players")) {
+            if(!once(mask,8) || !c.take('[')) return false;
+            for(unsigned i=0;i<2;++i) {
+                Fighter& f=s.player[i];
+                Text pv;
+                if((i && !c.take(',')) || !c.take('[')) return false;
+                c.ws();
+                if(!c.number(f.kind,255) || !c.take(',')) return false;
+                c.ws();
+                if(!c.number(f.costume,255) || !c.take(',') || !c.string(pv) ||
+                   pv.n!=120 || !c.take(']')) return false;
+                for(unsigned j=0;j<60;++j) {
+                    int a=nibble(pv.p[2*j]),b=nibble(pv.p[2*j+1]);
+                    if(a<0 || b<0) return false;
+                    f.controls[j]=(unsigned char)(a*16+b);
+                }
+            }
+            if(!c.take(']')) return false;
+        } else return false; // no team, special or restore payloads
+    } while(c.take(','));
+    if(!(s.asl&128)) s.asl|=high<<8;
+    return (mask&15)==15 && c.take('}');
+}
+}
+Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Offer* offer) {
+    Offer extra={};
     if(!data || !size || size>16384) return Ignore;
     Cursor c={data,data+size};
     Text type={},game={};
@@ -290,6 +333,29 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result) {
             if(!once(flags,16) || !c.string(game) || !game.eq("RSBE01")) return Ignore;
         } else if(k.eq("match")) {
             if(!once(flags,32) || !c.number(index,0)) return Ignore;
+        } else if(k.eq("seed")) {
+            if(m.host || !once(flags,128) || !c.number(extra.seed,0xffffffffu)) return Ignore;
+            extra.seeded=true;
+        } else if(k.eq("match_setup")) {
+            if(m.host || !once(flags,256) || !readSetup(c,extra.setup)) return Ignore;
+            extra.configured=true;
+        } else if(k.eq("at_s")) {
+            if(!once(flags,512) || !c.boolean(extra.status.atS)) return Ignore;
+        } else if(k.eq("applied")) {
+            if(!once(flags,1024) || !c.boolean(extra.status.applied)) return Ignore;
+        } else if(k.eq("at_start")) {
+            if(!once(flags,2048) || !c.boolean(extra.status.atStart)) return Ignore;
+        } else if(k.eq("go")) {
+            if(!once(flags,4096) || !c.boolean(extra.status.go)) return Ignore;
+        } else if(k.eq("setup")) {
+            Text hash;
+            if(!once(flags,8192) || !c.string(hash) || hash.n!=16) return Ignore;
+            for(unsigned i=0;i<16;++i) {
+                int v=nibble(hash.p[i]);
+                if(v<0) return Ignore;
+                unsigned& word=extra.status.hash[i/8];
+                word=word*16+v;
+            }
         } else if(k.eq("lock")) {
             if(!once(flags,64) || !readPick(c,pick)) return Ignore;
         } else if(!c.skip()) return Ignore;
@@ -298,7 +364,8 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result) {
     c.ws();
     if(c.p!=c.end || (flags&7)!=7) return Ignore;
     if(type.eq("leave")) return LeaveMessage;
-    if(!type.eq("st") || flags!=127) return Ignore;
+    if(!type.eq("st") || (flags&127)!=127) return Ignore;
+    if(offer) *offer=extra;
     result=pick;
     return StateMessage;
 }

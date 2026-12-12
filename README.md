@@ -61,7 +61,7 @@ Resultados en PC con el código de Wii compilado para x64 y un adaptador de sock
 
 - Direct y Unranked aceptados por el servidor original local. Coincidieron el matchId y ambos puertos UDP.
 - El servidor simulado cubre pérdida inicial, fragmentación, cancelación, rechazos y tiempos de espera.
-- REL nativo experimental de 380160 bytes. Solicitud de memoria de 396644 bytes según plugin_asks.py. reltool.py check pasó y el REL de escritorio conservó el SHA-256 original.
+- REL nativo experimental de 385280 bytes. Solicitud de memoria de 401628 bytes según plugin_asks.py. reltool.py check pasó y el REL de escritorio conservó el SHA-256 original.
 
 Estas pruebas usan una clave de compilación sintética para Project+ y no ejecutan el juego, la interfaz de la Wii ni el cliente Dolphin. No prueban el servidor público o la compatibilidad entre tarjetas.
 
@@ -77,4 +77,10 @@ Pruebas en PC con test_wii_staging.py
 - Direct entre dos copias del cliente x64. Ambas pasan de ENet a UDP, reciben ping y respuesta, recuperan el primer estado perdido, intercambian selecciones y detectan la salida. Se comprueba también el tiempo de espera por silencio.
 - Pruebas independientes de reensamblaje con datagramas de 548 y 1200 bytes en orden inverso, duplicados y límites de tamaño. Validaciones de jugador, personaje, escenario y controles.
 
-Faltan la integración en el menú y el cargador, la configuración compartida de partida, las semillas, las barreras de inicio y el bucle de juego. Los mensajes de sala se validaron entre dos implementaciones del mismo cliente, sin una partida contra Dolphin.
+## Configuración de la primera partida
+
+El anfitrión llama a room.configure con la semilla de sesión, el escenario y el modificador ya decididos por el juego. El invitado valida la configuración contra las selecciones de los dos jugadores. El estado viaja en fragmentos y ambos calculan las tres semillas con índice 0. Solo se admite el formato corto 1v1, puertos 1 y 2.
+
+Desde game-code/PPOnline, con g++ en PATH, ejecutar `python tests/test_wii_setup.py`. La prueba compila la función MatchSeeds de GameplaySession.cpp y compara 10 000 casos. También comprueba discrepancias, esperas y preparación de inicio. test_wii_staging.py prueba dos clientes locales con configuración fragmentada y señales de barrera simuladas usando un hash de prueba.
+
+Pendiente en consola y Dolphin: integrar menú y carga, obtener el hash real y el bloque de sincronización, aplicar RNG, contadores, botones y orden de tareas, conectar GekkoNet y verificar el inicio real. Las señales simuladas solo están en las pruebas.

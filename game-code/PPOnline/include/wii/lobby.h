@@ -1,5 +1,6 @@
 #pragma once
 #include "wii/ticket.h"
+#include "wii/setup.h"
 
 namespace wii {
 // Ordinary 1v1 only. No teams, special modes or rematches.
@@ -11,11 +12,17 @@ struct Pick {
 };
 enum RoomState { Waiting, Present, BothLocked, Left, Silent };
 enum Control { Ignore, StateMessage, LeaveMessage };
-Control parseRoom(const char*,unsigned,const Match&,Pick&);
+Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr);
 struct Lobby {
     Transport* net;
     Match match;
     Pick local,remote;
+    Offer agreed;
+    Signals peerStatus;
+    Barrier barrier;
+    unsigned seeds[3],sequence;
+    bool configure(unsigned seed,unsigned stage,unsigned asl);
+    bool agrees(const Setup&) const;
     RoomState state;
     unsigned heard,sent,pingAt,rtt,pongs;
     bool seen;
