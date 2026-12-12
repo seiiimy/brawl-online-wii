@@ -35,6 +35,29 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 08:42 Phoenix
+
+Code aad5457. The latest six games used the same staging REL in stock
+Dolphin vs Sarahkittyy's installed desktop client on private loopback
+services with fresh disposable accounts. 83 Direct, 84 friend request
+and copied codes into Direct, 85 Unranked stages 4 then 1. See
+desktop-host-results.json. Across all six games, 18,314 fighter checks,
+9,169 controller records and RNG agreed through the deciding inputs.
+The relay dropped 1,542 datagrams. Both histories, Wii badge, result
+deduplication and PC survival after game logout passed. The independent
+desktop replay of 83 game two matched all 1,611 frames with 27 rollbacks.
+512 checksum scenarios per capture also passed. These 3,072 checks
+exercise input recovery only. They do not resimulate Brawl fighters.
+
+The overall test still fails for every pair due to desktop memory
+warnings. See also the two-PC controls and upstream docs/game-code.md.
+Peak recorded Wii input wait in the interval logs reached 64 ms. Only
+desktop rolled back fighters. Do not enable an online SD install.
+The production work below remains open, including native rollback, the
+console account flow, actual lobby and controller UI, authenticated
+updates and diagnostics. Preview 4 is the offline base installer.
+No physical Wii, wireless link, tether, public account or Ranked testing.
+
 ### December 12 at 08:38 Phoenix
 
 The repeated move discrepancy reproduced in run 82 has a staging fix.
