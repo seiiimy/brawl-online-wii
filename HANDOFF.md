@@ -1,20 +1,33 @@
 ﻿# Wii crossplay handoff, 12 December 2026
 
-Read [CONTINUATION.md](CONTINUATION.md) first for the latest status, including
-the pad thread fix and earlier fighter position divergence in stock-results.json. Earlier milestones below
-describe the first fixture runs. The latest signup test passed in isolation.
+**Development checkpoint only. Do not install the test plugin on a console.**
+Brawl Online and the original launcher are by Sarahkittyy. Seimy leads
+the Wii port. See [CONTINUATION.md](CONTINUATION.md) for the latest commands
+and [input-timing-results.json](input-timing-results.json) for sanitized
+results, including the failed starts.
 
-**No instalar en consola.** La prueba en Dolphin llega al menu Online.
-Dos instancias de Dolphin sin modificar se conectaron por Direct y Unranked
-con cuentas temporales locales. La simulacion de prueba no es una partida.
-Las dos partidas terminadas y el cambio de escenario se verificaron entre dos clientes de PC.
+**No instalar el complemento de prueba en una Wii.** En Dolphin ya se
+completaron partidas de Direct y Unranked contra el cliente de PC con
+cuentas temporales y rivales controlados. La Wii emulada espera los
+controles confirmados. Solo el cliente de PC vuelve a simular la partida.
+La prueba de memoria restaura copias privadas. Aun falta comprobar el
+juego en consola, el enlace de la cuenta y las actualizaciones en la Wii.
+
+The Windows [setup preview](companion/README.md) installs Project+ 3.2.1
+Lite or Full. It supports sign-in, registration and friend codes on PC.
+It cannot provision online access on the card. Use isolated test accounts,
+loopback services and a disposable Dolphin card. Keep retail profiles out
+of testing. Ranked is excluded. Desktop memory warnings still fail the
+strict check even when both games and the history checks agree.
+
+The following sections record earlier milestones and test procedures.
 
 ## What to test
 
 Use the README build steps on Sarah's 8a80bbbc37117056c940709a917b05b4c3c7bb7d.
 Build in a path without spaces with Python 3.12, GNU Make and Bash.
 The native loader uses the existing Network heap and fails if absent.
-The staging REL is 406208 bytes and requests 435820 of 600000.
+At 33e21c8 the staging REL is 447,928 bytes and requests 517,996 of 600,000.
 This budget does not establish safe runtime headroom for costumes or snapshots.
 
 From the patched upstream root on Windows, with the launcher already installed,

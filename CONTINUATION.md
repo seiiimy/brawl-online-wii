@@ -35,6 +35,24 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 09:08 Phoenix
+
+Run 95 used 33e21c8, run 88 plus --heap-audit. The GameCube Smooth
+pair on Smashville matched 6,882 fighter checks, 3,445 inputs, RNG and
+history. Desktop memory warnings failed the strict check. Eleven windows
+verified 77 private restores. Max 172 of 192 blocks. Emulated peak capture
+3.16 ms and all seven restores together up to 1.01 ms. With checksum
+verification the diagnostic peaked at 48.51 ms. No physical Wii timing.
+Through tick 1200 post-start waits peaked at 46 and 43 ms in these games.
+At least 17 ms in 133 and 50 ticks respectively. Do not promise no lag.
+
+In input-timing-results.json capacity rows give tick, largest contiguous
+Network block, fighter 1 size and fighter 2 size in bytes. fullHeapAudit
+rows give tick, combined size, max blocks, peak ticks and restore count.
+heapCosts gives tick, peak capture and sum of restores in 60.75 MHz ticks.
+postStart gives tick, initial wait ms, later peak ms, counts at 17 and 34 ms.
+These are measurements from staging. Do not distribute the staging REL.
+
 ### December 12 at 09:06 Phoenix
 
 The earlier 239 ms wait occurred at tick zero on the Wii-hosted rematch.
