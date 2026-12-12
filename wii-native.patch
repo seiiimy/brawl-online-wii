@@ -5834,10 +5834,10 @@ index 0000000..ecf6dd8
 +print("PASS 100000 pad comparisons, 8192 variant cases, 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..7cc877b
+index 0000000..74e9324
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,168 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -5908,15 +5908,24 @@ index 0000000..7cc877b
 +        s.ensure_database(cfg)
 +        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
 +        launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
++        if "--companion-test" in sys.argv or "--check-companion" in sys.argv:
++            import os
++            sys.path.insert(0,str(Path(os.environ["BO_COMPANION_DIR"]).resolve(strict=True)))
++            from test_account_window import exercise,check_history
++        if "--companion-test" in sys.argv:
++            exercise(s.STAGE/"mail.jsonl")
++            raise SystemExit(0)
 +        if "--signup" in sys.argv:
 +            from signup_flow import test_signup
 +            test_signup(s.STAGE/"mail.jsonl")
 +            if "--signup-only" in sys.argv: raise SystemExit(0)
 +        paired=[]
++        companion_test_users=[]
 +        if "--stock" in sys.argv and "--new-accounts" in sys.argv:
 +            from signup_flow import register, request
 +            for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
 +                auth,pc=register(s.STAGE/"mail.jsonl",name,prefix)
++                if "--check-companion" in sys.argv: companion_test_users.append(auth)
 +                console=request("auth/login",auth)["sessionToken"]
 +                assert pc!=console
 +                profile=request("me/user-json",token=console)
@@ -5936,6 +5945,9 @@ index 0000000..7cc877b
 +                reports=s.psql(cfg,"SELECT match_id,reporter,winner,stage_id FROM game_reports WHERE game_index=1")
 +                report(evidence,ids,paired,"unranked" if "--unranked" in sys.argv else "direct",
 +                       native_uid=native_uid,desktop_reports=reports)
++                if "--check-companion" in sys.argv:
++                    who,=[p["displayName"] for _,_,p in paired if p["uid"]==native_uid]
++                    check_history(companion_test_users,"unranked" if "--unranked" in sys.argv else "direct",who)
 +            elif paired and result:
 +                from stock_stats import report
 +                report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")

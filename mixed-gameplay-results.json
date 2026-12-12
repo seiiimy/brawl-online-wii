@@ -499,5 +499,80 @@
       "native": 8878,
       "dropped": 284
     }
+  },
+  {
+    "run": 52,
+    "mode": "Unranked",
+    "host": "desktop",
+    "controller": "Classic",
+    "stage": 33,
+    "variant": 6,
+    "error": "scheduler list 3 differed after matching setup"
+  },
+  {
+    "run": 53,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "Classic",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 1697,
+      "fighterChecks": 3154,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 1579,
+      "firstMismatch": null,
+      "resimulated": 150
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc",
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true,
+    "independentDesktopReport": true,
+    "historySessions": 4,
+    "nativeBadgeCount": 1,
+    "gameLogout": true,
+    "controllerChecks": [
+      {
+        "tick": 600,
+        "repeatMiss": 54,
+        "helped": 45,
+        "hurt": 0,
+        "waited": 99,
+        "waitMs": 836,
+        "peakMs": 69,
+        "earlyUsed": 481,
+        "earlyQueued": 481
+      },
+      {
+        "tick": 1200,
+        "repeatMiss": 104,
+        "helped": 80,
+        "hurt": 0,
+        "waited": 240,
+        "waitMs": 1605,
+        "peakMs": 69,
+        "earlyUsed": 1081,
+        "earlyQueued": 1082
+      }
+    ],
+    "relay": {
+      "desktop": 5177,
+      "native": 7238,
+      "dropped": 244
+    },
+    "companionHistoryViews": 2
   }
 ]

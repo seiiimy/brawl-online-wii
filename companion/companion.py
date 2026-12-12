@@ -5,6 +5,7 @@ import queue
 import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
+from account_window import AccountWindow
 from card import inspect, prepare, download, PACKS
 
 def main():
@@ -106,7 +107,7 @@ def main():
         if write and not messagebox.askokcancel("Prepare Project+",
             f"Install missing {kind} files for {mode} in {target}?\nNo formatting or game copying."):
             return
-        for item in buttons+combos:
+        for item in buttons+combos+[account]:
             item.configure(state="disabled")
         def run():
             try:
@@ -132,7 +133,7 @@ def main():
             status.configure(text=msg)
             bar["value"]=pct
             if event!="progress":
-                for item in buttons:
+                for item in buttons+[account]:
                     item.configure(state="normal")
                 for item in combos:
                     item.configure(state="readonly")
@@ -141,6 +142,8 @@ def main():
                     messagebox.showerror("Setup stopped",msg)
                 return
         root.after(100,poll)
+    account=ttk.Button(actions,text="Account",command=lambda:AccountWindow(root))
+    account.pack(side="left")
     buttons=[browse,local]
     for name,write in [("Verify files",False),("Install missing files",True)]:
         b=ttk.Button(actions,text=name,style="Primary.TButton" if write else "TButton",command=lambda w=write:start(w),state="disabled")
@@ -152,6 +155,11 @@ def main():
             root.update_idletasks()
             if (root.winfo_ismapped() and edition.get()=="Lite" and method.get()=="Disc"
                     and all("disabled" in b.state() for b in buttons[2:])):
+                view=AccountWindow(root)
+                view.withdraw()
+                if "Sign in" not in view.actions:
+                    os._exit(2)
+                view.destroy()
                 root.destroy()
             else:
                 os._exit(1)

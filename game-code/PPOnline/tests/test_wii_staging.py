@@ -68,15 +68,24 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         s.ensure_database(cfg)
         launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
         launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
+        if "--companion-test" in sys.argv or "--check-companion" in sys.argv:
+            import os
+            sys.path.insert(0,str(Path(os.environ["BO_COMPANION_DIR"]).resolve(strict=True)))
+            from test_account_window import exercise,check_history
+        if "--companion-test" in sys.argv:
+            exercise(s.STAGE/"mail.jsonl")
+            raise SystemExit(0)
         if "--signup" in sys.argv:
             from signup_flow import test_signup
             test_signup(s.STAGE/"mail.jsonl")
             if "--signup-only" in sys.argv: raise SystemExit(0)
         paired=[]
+        companion_test_users=[]
         if "--stock" in sys.argv and "--new-accounts" in sys.argv:
             from signup_flow import register, request
             for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
                 auth,pc=register(s.STAGE/"mail.jsonl",name,prefix)
+                if "--check-companion" in sys.argv: companion_test_users.append(auth)
                 console=request("auth/login",auth)["sessionToken"]
                 assert pc!=console
                 profile=request("me/user-json",token=console)
@@ -96,6 +105,9 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
                 reports=s.psql(cfg,"SELECT match_id,reporter,winner,stage_id FROM game_reports WHERE game_index=1")
                 report(evidence,ids,paired,"unranked" if "--unranked" in sys.argv else "direct",
                        native_uid=native_uid,desktop_reports=reports)
+                if "--check-companion" in sys.argv:
+                    who,=[p["displayName"] for _,_,p in paired if p["uid"]==native_uid]
+                    check_history(companion_test_users,"unranked" if "--unranked" in sys.argv else "direct",who)
             elif paired and result:
                 from stock_stats import report
                 report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")

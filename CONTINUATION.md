@@ -35,6 +35,23 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 06:51 Phoenix
+
+The Windows source preview now has Account. See companion/README.md.
+The new packaged preview was smoke-tested locally. Preview 2 does not
+include Account. Two UI tests passed against local staging accounts with
+file email delivery, including failed and valid sign-in, verification,
+activation and independent logout. The app keeps the session only in the
+account window. No SD credentials, console pairing or live accounts tested.
+
+In run 52 a desktop host selected stage 33 variant 6. Both hashes
+matched after applying the variant, but task list 3 differed. The Wii
+refused to proceed. Keep this regression. In run 53 a Wii host used
+stage 1. The impaired mixed Classic game matched through Game Set
+with 244 drops and 150 desktop replay frames. Both companion windows
+showed the completed game with the correct Wii badge in fresh sessions.
+The desktop warning check still failed as in desktop-only run 50.
+
 ### December 12 at 06:43 Phoenix
 
 Use --classic --stream --both-pads with the desktop fixture for Wii

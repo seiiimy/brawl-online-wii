@@ -25,6 +25,33 @@ is still under test and is excluded. This download contains no game data.
    For alternate launch requirements see [Project+](https://projectplusgame.com/).
    Setup never formats media, installs system software or configures a USB drive.
 
+## Account preview in this branch
+
+The linked preview 2 predates the account screen. Run the source or build
+from this branch to try it. The app is a community port of Sarahkittyy's
+Brawl Online, with Wii development by Seimy. The Account window uses
+brawlonline.net over HTTPS. Local testing used only the temporary server.
+
+1. Choose Account. Sign in or create an account. New accounts need an
+   email link. Follow it and choose Refresh.
+2. If prompted, pick two to four letters for your connect code. The
+   service assigns a number. Existing codes stay unchanged.
+3. Choose Refresh to see recent Direct and Unranked games from the latest
+   history page. The Wii badge requires the history patch on the server.
+4. Sign out to end this session. Closing the window tries to sign out.
+   If the server is unavailable, closing locally leaves the server session
+   active until it expires. The companion never writes account data to
+   the card. This preview cannot pair or sign the console into a game.
+
+The account screen does not use an existing launcher session or read a
+user profile from disk. To test the UI against staging, set BO_COMPANION_DIR
+to this directory's absolute path and run the patched upstream PPOnline
+tests/test_wii_staging.py with --companion-test. Add --check-companion to
+a mixed --new-accounts --full-set --stream run to verify both history views.
+Keep test accounts isolated from the live service.
+
+## Command line
+
 CLI from this directory uses a separate cache by default. Omit --install
 for verification only. Use --hackless to include the optional private files.
 
