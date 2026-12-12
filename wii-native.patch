@@ -3211,10 +3211,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..83ee4f8
+index 0000000..5dd0734
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1102 @@
+@@ -0,0 +1,1114 @@
 +#include "wii/substage.h"
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
@@ -3425,13 +3425,16 @@ index 0000000..83ee4f8
 +    if(heapCopy) free(heapCopy);
 +    heapCopy=nullptr;
 +}
++static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames;
++static unsigned firstWait,activePeak,overField,overTwo,playedTicks;
++static void reportInputTotals();
 +void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
 +    releaseAudit();
 +    if(simulationFailed || (cfg.version>=19 && (!room.barrier.started || desktopFinished))) return;
 +    if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
 +    // Desktop confirms the deciding frame before ending its rollback
 +    // window. Keep sending neutral pads while the Game Set banner runs.
-+    if(cfg.version>=19 && room.barrier.started) { pendingEnd=32; desktopFinished=true; }
++    if(cfg.version>=19 && room.barrier.started) { pendingEnd=32; desktopFinished=true; reportInputTotals(); }
 +    OSReport("[BO-Result] id=%s port=%u\n",room.match.id,room.match.localPort);
 +    OSReport("[BO-Wii] final frame=%u stage=%u stocks=%d,%d damage=%08x,%08x\n",
 +             frame,stage,a,b,da,db);
@@ -3670,6 +3673,15 @@ index 0000000..83ee4f8
 +static unsigned passSent;
 +static EarlyPass early;
 +static unsigned earlyQueued,earlyTaken;
++// Full round totals at Game Set, before the neutral end-banner pads.
++// Hints affect pad prediction only. No fighter state is resimulated.
++static void reportInputTotals() {
++    OSReport("[BO-Wii] totals ticks=%u startup=%u peak=%u over16=%u over33=%u waited=%u ms=%u\n",
++             playedTicks,firstWait,activePeak,overField,overTwo,waitFrames,waitMs);
++    OSReport("[BO-Wii] prediction repeat=%u misses=%u helped=%u hurt=%u hints=%u sent=%u taken=%u queued=%u\n",
++             repeatMiss,misses,helped,hurt,gameplayHints,__atomic_load_n(&passSent,__ATOMIC_ACQUIRE),
++             earlyTaken,__atomic_load_n(&earlyQueued,__ATOMIC_ACQUIRE));
++}
 +static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
 +static bool usingClassic() {
 +    return (cfg.version>=25 && cfg.version<=26) || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
@@ -3994,7 +4006,7 @@ index 0000000..83ee4f8
 +    static unsigned tick,last=~0u,hash=2166136261u,waits;
 +    bool& failed=simulationFailed;
 +    static Sample latest;
-+    static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames,round;
++    static unsigned round;
 +    if(round!=room.index) {
 +        round=room.index;
 +        tick=waits=0; last=~0u; hash=2166136261u; failed=false;
@@ -4156,7 +4168,7 @@ index 0000000..83ee4f8
 +        if(!repeatWrong && correction>=0) ++hurt;
 +        if(elapsed) { ++waitFrames; waitMs+=elapsed; }
 +        if(elapsed>peakMs) peakMs=elapsed;
-+        static unsigned firstWait,activePeak,overField,overTwo;
++        playedTicks=tick+1;
 +        if(!tick) {
 +            firstWait=elapsed;
 +            activePeak=overField=overTwo=0;
@@ -5422,10 +5434,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..338decf
+index 0000000..80625c1
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,232 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -5442,6 +5454,41 @@ index 0000000..338decf
 +from mixed_trace import audit, pad_checks, check_journal, OutcomeMismatch
 +
 +STAGES = (1, 2, 3, 4, 5, 6, 9, 12, 13, 28, 31, 33, 35, 45, 46)
++
++
++def round_totals(log):
++    """Check final timing totals against all confirmed ticks, including the tail."""
++    def one(pattern):
++        matches=re.findall(pattern,log)
++        if len(matches)!=1:
++            raise ValueError("expected one timing record per completed game")
++        return tuple(map(int,matches[0]))
++    ticks,start,peak,slow,very,waited,ms=one(
++        r"totals ticks=(\d+) startup=(\d+) peak=(\d+) over16=(\d+) over33=(\d+) waited=(\d+) ms=(\d+)")
++    repeat,miss,helped,hurt,hints,sent,taken,queued=one(
++        r"prediction repeat=(\d+) misses=(\d+) helped=(\d+) hurt=(\d+) hints=(\d+) sent=(\d+) taken=(\d+) queued=(\d+)")
++    setting,ping,frames,lead,early=one(
++        r"delay setting=(-?\d+) ping=(\d+) frames=(\d+) lead=(\d+) early=(\d+)")
++    confirmed=[int(x) for x in re.findall(r"confirmed frame=(\d+) hash=",log)]
++    if not ticks or len(confirmed)!=ticks or any(i!=f for i,f in enumerate(confirmed)):
++        raise ValueError("incomplete input trace")
++    active=waited-int(start>0)
++    if not (very<=slow<=active<ticks and (peak>0)==bool(active)
++            and (peak>=17)==bool(slow) and (peak>=34)==bool(very)
++            and start+max(peak,active+16*slow+17*very)<=ms<=start+peak*active):
++        raise ValueError("inconsistent wait totals")
++    if (repeat-helped+hurt!=miss or helped>repeat or hurt>miss or repeat+hurt>ticks
++            or helped+hurt>hints or taken>ticks):
++        raise ValueError("inconsistent prediction totals")
++    if (early>1 or frames>9 or lead!=max(0,frames-early)
++            or (setting==-3)!=(frames==0) or (setting>0 and setting!=frames)
++            or (not early and (taken or queued))):
++        raise ValueError("inconsistent input profile")
++    return dict(ticks=ticks,setting=setting,pingMs=ping,frames=frames,lead=lead,
++                early=early,earlyTaken=taken,earlyQueued=queued,hints=hints,sent=sent,
++                repeatMisses=repeat,misses=miss,helped=helped,hurt=hurt,
++                startupMs=start,peakAfterStartMs=peak,waitedAfterStart=active,
++                waitAfterStartMs=ms-start,atLeast17=slow,atLeast34=very)
 +
 +
 +def summarize(code, raw):
@@ -5508,6 +5555,10 @@ index 0000000..338decf
 +            pads=pad_checks(path,both=True)
 +            part=(path/"0/network.log").read_text()
 +            segment=dict(trace=trace,pads=pads)
++            if "totals ticks=" in part or "prediction repeat=" in part:
++                segment["timing"]=round_totals(part)
++                if pads["compared"]!=segment["timing"]["ticks"]:
++                    raise ValueError("desktop trace ended before the last confirmed input")
 +            rec["games"].append(segment)
 +            if count==1:
 +                rec.update(segment)
@@ -5543,11 +5594,14 @@ index 0000000..338decf
 +                        help="Play two full games on each stage with one connection")
 +    parser.add_argument("--desktop-test-rel", type=Path,
 +                        help="Use this local build on the disposable desktop card only")
++    parser.add_argument("--wii-delay",type=int,choices=range(-3,10))
 +    parser.add_argument("--approach", action="store_true")
 +    parser.add_argument("--check-companion", action="store_true")
 +    parser.add_argument("--friends", action="store_true")
 +    parser.add_argument("--lose-sync", action="store_true")
 +    args = parser.parse_args()
++    if args.lose_sync and not args.jitter:
++        parser.error("withholding sync replies requires --jitter")
 +    if args.friends and not args.desktop_host:
 +        parser.error("Friends requires Direct with --desktop-host")
 +    env=dict(os.environ, PYTHONUTF8="1")
@@ -5572,6 +5626,8 @@ index 0000000..338decf
 +        for extra in ("approach","check-companion","friends","lose-sync"):
 +            if getattr(args,extra.replace("-","_")):
 +                flags.append("--"+extra)
++        if args.wii_delay is not None:
++            flags.append(f"--wii-delay={args.wii_delay}")
 +        if args.heap_audit:
 +            flags.append("--heap-audit")
 +        if args.classic or i & 1:
@@ -5594,6 +5650,12 @@ index 0000000..338decf
 +        if (not row["construction"] or any(game[0]!=stage for game in row["construction"])
 +                or len(row["games"])!=(2 if args.rematch else 1)):
 +            row["passed"] = False
++        if args.wii_delay is not None and (args.full_set or args.rematch):
++            for game in row["games"]:
++                timing=game.get("timing",{})
++                if (timing.get("setting")!=args.wii_delay
++                        or timing.get("early")!=int("--classic" in flags)):
++                    row["passed"]=False
 +        results.append(row)
 +        path = args.out / "matrix.json"
 +        path.with_suffix(".tmp").write_text(json.dumps(dict(rel=digest, results=results), indent=2)+"\n")
@@ -7378,10 +7440,10 @@ index 0000000..56906e8
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..fc197bc
+index 0000000..e781318
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,81 @@
+@@ -0,0 +1,95 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -7391,6 +7453,20 @@ index 0000000..fc197bc
 +
 +
 +class MixedGate(unittest.TestCase):
++    def test_round_totals(self):
++        sample=("delay setting=-1 ping=80 frames=1 lead=0 early=1\n"
++                "totals ticks=4 startup=50 peak=35 over16=2 over33=1 waited=3 ms=105\n"
++                "prediction repeat=2 misses=1 helped=2 hurt=1 hints=3 sent=4 taken=2 queued=2\n"
++                + "".join(f"confirmed frame={i} hash=01\n" for i in range(4)))
++        totals=matrix.round_totals(sample)
++        self.assertEqual(totals["waitAfterStartMs"],55)
++        self.assertEqual(totals["misses"],1)
++        for a,b in (("ticks=4","ticks=3"),("frame=2","frame=1"),("over33=1","over33=0"),
++                    ("early=1","early=0"),("lead=0","lead=1"),("hints=3","hints=0"),
++                    ("misses=1","misses=2"),("ms=105","ms=100"),("totals","partial")):
++            with self.subTest(a=a),self.assertRaises(ValueError):
++                matrix.round_totals(sample.replace(a,b))
++
 +    def test_refresh(self):
 +        import json
 +        from desktop_peer import refresh_sample

@@ -208,13 +208,16 @@ static void releaseAudit() {
     if(heapCopy) free(heapCopy);
     heapCopy=nullptr;
 }
+static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames;
+static unsigned firstWait,activePeak,overField,overTwo,playedTicks;
+static void reportInputTotals();
 void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
     releaseAudit();
     if(simulationFailed || (cfg.version>=19 && (!room.barrier.started || desktopFinished))) return;
     if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
     // Desktop confirms the deciding frame before ending its rollback
     // window. Keep sending neutral pads while the Game Set banner runs.
-    if(cfg.version>=19 && room.barrier.started) { pendingEnd=32; desktopFinished=true; }
+    if(cfg.version>=19 && room.barrier.started) { pendingEnd=32; desktopFinished=true; reportInputTotals(); }
     OSReport("[BO-Result] id=%s port=%u\n",room.match.id,room.match.localPort);
     OSReport("[BO-Wii] final frame=%u stage=%u stocks=%d,%d damage=%08x,%08x\n",
              frame,stage,a,b,da,db);
@@ -453,6 +456,15 @@ static unsigned hintTarget;
 static unsigned passSent;
 static EarlyPass early;
 static unsigned earlyQueued,earlyTaken;
+// Full round totals at Game Set, before the neutral end-banner pads.
+// Hints affect pad prediction only. No fighter state is resimulated.
+static void reportInputTotals() {
+    OSReport("[BO-Wii] totals ticks=%u startup=%u peak=%u over16=%u over33=%u waited=%u ms=%u\n",
+             playedTicks,firstWait,activePeak,overField,overTwo,waitFrames,waitMs);
+    OSReport("[BO-Wii] prediction repeat=%u misses=%u helped=%u hurt=%u hints=%u sent=%u taken=%u queued=%u\n",
+             repeatMiss,misses,helped,hurt,gameplayHints,__atomic_load_n(&passSent,__ATOMIC_ACQUIRE),
+             earlyTaken,__atomic_load_n(&earlyQueued,__ATOMIC_ACQUIRE));
+}
 static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
 static bool usingClassic() {
     return (cfg.version>=25 && cfg.version<=26) || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
@@ -777,7 +789,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     static unsigned tick,last=~0u,hash=2166136261u,waits;
     bool& failed=simulationFailed;
     static Sample latest;
-    static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames,round;
+    static unsigned round;
     if(round!=room.index) {
         round=room.index;
         tick=waits=0; last=~0u; hash=2166136261u; failed=false;
@@ -939,7 +951,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         if(!repeatWrong && correction>=0) ++hurt;
         if(elapsed) { ++waitFrames; waitMs+=elapsed; }
         if(elapsed>peakMs) peakMs=elapsed;
-        static unsigned firstWait,activePeak,overField,overTwo;
+        playedTicks=tick+1;
         if(!tick) {
             firstWait=elapsed;
             activePeak=overField=overTwo=0;

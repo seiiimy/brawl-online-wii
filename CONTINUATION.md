@@ -35,6 +35,33 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 10:21 Phoenix
+
+Full-round timing evidence is in round-timing-results.json. Reproduce
+with the desktop-wifi.patch build and the Friends command in
+DESKTOP-WIFI.md plus --wii-delay=-1 (Aggressive) or --wii-delay=-2
+(Smooth). Each setting ran one Direct connection with a rematch. Both
+pairs passed with zero warnings. The same relay policy dropped 551 and
+627 packets respectively. Neither service nor emulator represents Wi-Fi
+or Ethernet performance on a physical console.
+
+At Game Set the Wii now records startup and post-start waits, hints,
+early inputs and prediction errors. Compare the same confirmed ticks
+against a last-input baseline. Across 6,535 ticks, early Classic input
+was consumed 5,657 times. Midpoint suggestions fixed 255 guesses and
+spoiled one, reducing mismatches from 516 to 262. This measures controller
+prediction only. Aggressive had 177 waits of at least 34 ms in 2,901 ticks.
+Smooth had 90 in 3,634 ticks. Peaks were 60 and 61 ms. Different ping,
+input lead and game lengths prevent a causal comparison. Keep the
+default unchanged. Do not infer stall-free gameplay or live rollback.
+
+The first matrix process started before the final timing validator was
+added. Both raw result sets passed when rechecked with the current code.
+The reader verifies the final counters, continuous tick sequence and
+desktop controller coverage. Older traces without round totals remain
+readable. Use an explicit --wii-delay with --full-set or --rematch to
+require totals on a new run. No active game tests remain.
+
 ### December 12 at 10:15 Phoenix
 
 Strict mixed tests passed for four complete games with the local

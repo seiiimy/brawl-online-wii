@@ -7,6 +7,20 @@ import mixed_matrix as matrix
 
 
 class MixedGate(unittest.TestCase):
+    def test_round_totals(self):
+        sample=("delay setting=-1 ping=80 frames=1 lead=0 early=1\n"
+                "totals ticks=4 startup=50 peak=35 over16=2 over33=1 waited=3 ms=105\n"
+                "prediction repeat=2 misses=1 helped=2 hurt=1 hints=3 sent=4 taken=2 queued=2\n"
+                + "".join(f"confirmed frame={i} hash=01\n" for i in range(4)))
+        totals=matrix.round_totals(sample)
+        self.assertEqual(totals["waitAfterStartMs"],55)
+        self.assertEqual(totals["misses"],1)
+        for a,b in (("ticks=4","ticks=3"),("frame=2","frame=1"),("over33=1","over33=0"),
+                    ("early=1","early=0"),("lead=0","lead=1"),("hints=3","hints=0"),
+                    ("misses=1","misses=2"),("ms=105","ms=100"),("totals","partial")):
+            with self.subTest(a=a),self.assertRaises(ValueError):
+                matrix.round_totals(sample.replace(a,b))
+
     def test_refresh(self):
         import json
         from desktop_peer import refresh_sample

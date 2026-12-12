@@ -16,6 +16,41 @@ from mixed_trace import audit, pad_checks, check_journal, OutcomeMismatch
 STAGES = (1, 2, 3, 4, 5, 6, 9, 12, 13, 28, 31, 33, 35, 45, 46)
 
 
+def round_totals(log):
+    """Check final timing totals against all confirmed ticks, including the tail."""
+    def one(pattern):
+        matches=re.findall(pattern,log)
+        if len(matches)!=1:
+            raise ValueError("expected one timing record per completed game")
+        return tuple(map(int,matches[0]))
+    ticks,start,peak,slow,very,waited,ms=one(
+        r"totals ticks=(\d+) startup=(\d+) peak=(\d+) over16=(\d+) over33=(\d+) waited=(\d+) ms=(\d+)")
+    repeat,miss,helped,hurt,hints,sent,taken,queued=one(
+        r"prediction repeat=(\d+) misses=(\d+) helped=(\d+) hurt=(\d+) hints=(\d+) sent=(\d+) taken=(\d+) queued=(\d+)")
+    setting,ping,frames,lead,early=one(
+        r"delay setting=(-?\d+) ping=(\d+) frames=(\d+) lead=(\d+) early=(\d+)")
+    confirmed=[int(x) for x in re.findall(r"confirmed frame=(\d+) hash=",log)]
+    if not ticks or len(confirmed)!=ticks or any(i!=f for i,f in enumerate(confirmed)):
+        raise ValueError("incomplete input trace")
+    active=waited-int(start>0)
+    if not (very<=slow<=active<ticks and (peak>0)==bool(active)
+            and (peak>=17)==bool(slow) and (peak>=34)==bool(very)
+            and start+max(peak,active+16*slow+17*very)<=ms<=start+peak*active):
+        raise ValueError("inconsistent wait totals")
+    if (repeat-helped+hurt!=miss or helped>repeat or hurt>miss or repeat+hurt>ticks
+            or helped+hurt>hints or taken>ticks):
+        raise ValueError("inconsistent prediction totals")
+    if (early>1 or frames>9 or lead!=max(0,frames-early)
+            or (setting==-3)!=(frames==0) or (setting>0 and setting!=frames)
+            or (not early and (taken or queued))):
+        raise ValueError("inconsistent input profile")
+    return dict(ticks=ticks,setting=setting,pingMs=ping,frames=frames,lead=lead,
+                early=early,earlyTaken=taken,earlyQueued=queued,hints=hints,sent=sent,
+                repeatMisses=repeat,misses=miss,helped=helped,hurt=hurt,
+                startupMs=start,peakAfterStartMs=peak,waitedAfterStart=active,
+                waitAfterStartMs=ms-start,atLeast17=slow,atLeast34=very)
+
+
 def summarize(code, raw):
     rec = dict(exitCode=code, passed=False)
     found = re.search(r"^Evidence (.+)$", raw, re.M)
@@ -80,6 +115,10 @@ def summarize(code, raw):
             pads=pad_checks(path,both=True)
             part=(path/"0/network.log").read_text()
             segment=dict(trace=trace,pads=pads)
+            if "totals ticks=" in part or "prediction repeat=" in part:
+                segment["timing"]=round_totals(part)
+                if pads["compared"]!=segment["timing"]["ticks"]:
+                    raise ValueError("desktop trace ended before the last confirmed input")
             rec["games"].append(segment)
             if count==1:
                 rec.update(segment)
@@ -115,11 +154,14 @@ def main():
                         help="Play two full games on each stage with one connection")
     parser.add_argument("--desktop-test-rel", type=Path,
                         help="Use this local build on the disposable desktop card only")
+    parser.add_argument("--wii-delay",type=int,choices=range(-3,10))
     parser.add_argument("--approach", action="store_true")
     parser.add_argument("--check-companion", action="store_true")
     parser.add_argument("--friends", action="store_true")
     parser.add_argument("--lose-sync", action="store_true")
     args = parser.parse_args()
+    if args.lose_sync and not args.jitter:
+        parser.error("withholding sync replies requires --jitter")
     if args.friends and not args.desktop_host:
         parser.error("Friends requires Direct with --desktop-host")
     env=dict(os.environ, PYTHONUTF8="1")
@@ -144,6 +186,8 @@ def main():
         for extra in ("approach","check-companion","friends","lose-sync"):
             if getattr(args,extra.replace("-","_")):
                 flags.append("--"+extra)
+        if args.wii_delay is not None:
+            flags.append(f"--wii-delay={args.wii_delay}")
         if args.heap_audit:
             flags.append("--heap-audit")
         if args.classic or i & 1:
@@ -166,6 +210,12 @@ def main():
         if (not row["construction"] or any(game[0]!=stage for game in row["construction"])
                 or len(row["games"])!=(2 if args.rematch else 1)):
             row["passed"] = False
+        if args.wii_delay is not None and (args.full_set or args.rematch):
+            for game in row["games"]:
+                timing=game.get("timing",{})
+                if (timing.get("setting")!=args.wii_delay
+                        or timing.get("early")!=int("--classic" in flags)):
+                    row["passed"]=False
         results.append(row)
         path = args.out / "matrix.json"
         path.with_suffix(".tmp").write_text(json.dumps(dict(rel=digest, results=results), indent=2)+"\n")
