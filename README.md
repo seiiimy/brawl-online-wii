@@ -61,7 +61,7 @@ Resultados en PC con el código de Wii compilado para x64 y un adaptador de sock
 
 - Direct y Unranked aceptados por el servidor original local. Coincidieron el matchId y ambos puertos UDP.
 - El servidor simulado cubre pérdida inicial, fragmentación, cancelación, rechazos y tiempos de espera.
-- REL nativo experimental de 385280 bytes. Solicitud de memoria de 401628 bytes según plugin_asks.py. reltool.py check pasó y el REL de escritorio conservó el SHA-256 original.
+- REL nativo experimental de 390352 bytes. Solicitud de memoria de 416404 bytes según plugin_asks.py. reltool.py check pasó y el REL de escritorio conservó el SHA-256 original.
 
 Estas pruebas usan una clave de compilación sintética para Project+ y no ejecutan el juego, la interfaz de la Wii ni el cliente Dolphin. No prueban el servidor público o la compatibilidad entre tarjetas.
 
@@ -83,13 +83,13 @@ El anfitrión llama a room.configure con la semilla de sesión, el escenario y e
 
 Desde game-code/PPOnline, con g++ en PATH, ejecutar `python tests/test_wii_setup.py`. La prueba compila la función MatchSeeds de GameplaySession.cpp y compara 10 000 casos. También comprueba discrepancias, esperas y preparación de inicio. test_wii_staging.py prueba dos clientes locales con configuración fragmentada y señales de barrera simuladas usando un hash de prueba.
 
-Pendiente en consola y Dolphin: integrar menú y carga, obtener el hash real y el bloque de sincronización, aplicar RNG, contadores, botones y orden de tareas, conectar GekkoNet y verificar el inicio real. Las señales simuladas solo están en las pruebas.
+Pendiente en consola y Dolphin: integrar menú y carga, obtener el hash real y el bloque de sincronización, aplicar RNG, contadores, botones y orden de tareas, conectar el adaptador de GekkoNet al bucle de juego y verificar el inicio real. Las señales simuladas solo están en las pruebas.
 ## Crossplay checkpoint (2026-12-12)
 
 No instalar en Wii. La prueba de sala usa clientes x64 y barreras simuladas.
 El inicio del juego y el rollback en consola siguen pendientes.
 
-Run all six tests from upstream/game-code/PPOnline after applying the patch.
+Run all seven tests from upstream/game-code/PPOnline after applying the patch.
 Use tests/test_wii_inputs.py for 100,000 randomized round trips against
 Dolphin InputSuggest.cpp and early read window boundaries. The staging
 test now exercises both directions of the S packet after the synthetic
@@ -107,5 +107,8 @@ Use a signed-in idle state on the inactive device. Opening a second game
 presence or search replaces the first on upstream. Keep device takeover
 explicit. Do not open two live games for one account.
 
-Native build measured 387040 bytes, request 403372 of 600000. The loader
-still targets desktop. Do not use for hardware or distribute as playable.
+## Datos de mando confirmados
+
+Desde game-code/PPOnline, ejecutar `python tests/test_wii_gekko.py` con g++ y C++20. La prueba en memoria compara 240 fotogramas sintéticos contra GekkoLib de Dolphin. Comprueba el orden, duplicados, conflictos y paquetes truncados. La prueba de staging intercambia sugerencias en ambos sentidos y valida PPOM y 120 fotogramas confirmados entre dos clientes locales, descartando el primer paquete de entradas de cada lado.
+
+Ver [GEKKO.md](GEKKO.md) para la interfaz y los límites. El cargador sigue siendo el de escritorio.

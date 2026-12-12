@@ -31,7 +31,8 @@ struct Lobby {
     bool agrees(const Setup&) const;
     RoomState state;
     unsigned heard,sent,pingAt,rtt,pongs;
-    bool seen;
+    bool seen,inputsActive;
+    bool connectInputs(unsigned magic,unsigned now);
     struct Probe { unsigned when; bool pending; unsigned char bytes[9]; } probes[8];
     unsigned cursor;
     // Accept either 1200-byte or 548-byte control datagrams, including tail first.

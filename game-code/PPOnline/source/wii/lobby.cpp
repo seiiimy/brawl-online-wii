@@ -1,4 +1,5 @@
 #include "wii/lobby.h"
+#include "wii/link.h"
 namespace wii {
 Lobby room;
 bool Pick::valid() const {
@@ -129,7 +130,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     local.stage=65535;
     remote=local;
     state=Waiting;
-    seen=false; cursor=0;
+    inputsActive=false; seen=false; cursor=0;
     for(auto& probe:probes) probe.pending=false;
     parts.mask=pongs=rtt=0;
     heard=now; sent=now-50; pingAt=now-200;
@@ -174,6 +175,11 @@ bool Lobby::select(const Pick& pick) {
     sent-=50;
     return true;
 }
+bool Lobby::connectInputs(unsigned magic,unsigned now) {
+    if(inputsActive || state!=BothLocked || !agreed.configured || barrier.mismatch) return false;
+    inputsActive=link1v1.begin(magic,now);
+    return inputsActive;
+}
 RoomState Lobby::step(unsigned now) {
     if(state==Left || state==Silent) return state;
     if(net->state()!=Playing) return state=Silent;
@@ -182,7 +188,9 @@ RoomState Lobby::step(unsigned now) {
         if(!q) break;
         const unsigned char* b=q->bytes;
         unsigned n=q->size;
-        if(n && b[0]=='S') {
+        if(inputsActive && n && b[0]=='G') {
+            link1v1.accept(b,n,*net);
+        } else if(n && b[0]=='S') {
             if(state==BothLocked && barrier.started && !barrier.mismatch)
                 inputs.receive(b,n);
         } else if(n==9 && b[0]=='P') {
@@ -229,6 +237,10 @@ RoomState Lobby::step(unsigned now) {
         if(state==Left) return state;
     }
     if(now-heard>=7200) return state=Silent;
+    if(inputsActive) {
+        if(link1v1.stopped || link1v1.conflict) return state=Silent;
+        link1v1.pump(*net,now);
+    }
     if(now-sent>=50 && announce(*this)) sent=now;
     if(now-pingAt>=200) {
         Probe& probe=probes[cursor++%8];

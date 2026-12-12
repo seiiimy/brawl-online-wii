@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..642247a 100644
+index 3b0d43e..096fd09 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -32,7 +32,7 @@ index 3b0d43e..642247a 100644
 +	$(CC) $(CCFLAGS) $(ENET_FLAGS) -MMD -MP -MF $(DEPSDIR)/wii_enet_$*.d -c $< -o $@
 +endif
 +ticket.o: CXXFLAGS += $(ENET_FLAGS)
-+udp.o dwc_udp.o response.o mm.o lobby.o setup.o: CXXFLAGS += -Oz
++udp.o dwc_udp.o response.o mm.o lobby.o setup.o link.o stage_session.o: CXXFLAGS += -Oz
 +endif
  
  #---------------------------------------------------------------------------------
@@ -168,12 +168,40 @@ index 0000000..0524c4d
 +// host-decoded pads and paused sessions. A missed sample falls back at loop top.
 +int earlyTarget(int loopFrame,int last,int delay,int sinceWindowStart,unsigned fieldTicks);
 +}
+diff --git a/game-code/PPOnline/include/wii/link.h b/game-code/PPOnline/include/wii/link.h
+new file mode 100644
+index 0000000..76e12d0
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/link.h
+@@ -0,0 +1,22 @@
++#pragma once
++#include "wii/udp.h"
++namespace wii {
++// Game thread only. A committed frame needs one confirmed pad from each side.
++struct Link {
++    using Byte=unsigned char;
++    struct Pad { Byte data[64]; };
++    enum { Window=64 };
++    struct Cell { Pad pad; unsigned tag; };
++    Cell own[Window],other[Window];
++    unsigned magic,peer,syncs,lastSync,lastInput,next,submitted,acked,received;
++    bool sendSync,ackPending,stopped,conflict;
++    Byte scratch[1024];
++    bool begin(unsigned sessionMagic,unsigned now);
++    bool ready() const { return magic && syncs==4 && !stopped && !conflict; }
++    bool submit(unsigned frame,const Pad& pad);
++    bool consume(unsigned frame,Pad& local,Pad& remote);
++    bool accept(const Byte* wire,unsigned n,Transport& net);
++    void pump(Transport& net,unsigned now);
++};
++extern Link link1v1;
++}
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..92831e7
+index 0000000..5faea12
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,51 @@
 +#pragma once
 +#include "wii/ticket.h"
 +#include "wii/setup.h"
@@ -207,7 +235,8 @@ index 0000000..92831e7
 +    bool agrees(const Setup&) const;
 +    RoomState state;
 +    unsigned heard,sent,pingAt,rtt,pongs;
-+    bool seen;
++    bool seen,inputsActive;
++    bool connectInputs(unsigned magic,unsigned now);
 +    struct Probe { unsigned when; bool pending; unsigned char bytes[9]; } probes[8];
 +    unsigned cursor;
 +    // Accept either 1200-byte or 548-byte control datagrams, including tail first.
@@ -368,6 +397,20 @@ index 0000000..8db6567
 +    bool enter(unsigned hi,unsigned lo,bool host);
 +    bool observe(const Signals& peer,bool host,unsigned now,unsigned rtt,bool gekkoReady);
 +};
++}
+diff --git a/game-code/PPOnline/include/wii/stage_session.h b/game-code/PPOnline/include/wii/stage_session.h
+new file mode 100644
+index 0000000..0617597
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/stage_session.h
+@@ -0,0 +1,8 @@
++#pragma once
++#include "wii/lobby.h"
++#include "ppom.h"
++namespace wii {
++// Call only after filling a fresh SS_LOBBY session with the ticket's validated
++// rules and accounts. The caller owns PPOM and the scene transition.
++bool stageSession(const Lobby& lobby, PPOM::Session& session);
 +}
 diff --git a/game-code/PPOnline/include/wii/ticket.h b/game-code/PPOnline/include/wii/ticket.h
 new file mode 100644
@@ -666,13 +709,154 @@ index 0000000..590a033
 +    return target<=0x7fffffffu && target==unsigned(last)+1 ? int(target) : -1;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/link.cpp b/game-code/PPOnline/source/wii/link.cpp
+new file mode 100644
+index 0000000..5fa8827
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/link.cpp
+@@ -0,0 +1,134 @@
++#include "wii/link.h"
++namespace wii {
++Link link1v1;
++namespace {
++using Byte=Link::Byte;
++unsigned read16(const Byte* p) { return p[0]|unsigned(p[1])<<8; }
++unsigned read32(const Byte* p) { return read16(p)|(read16(p+2)<<16); }
++void put16(Byte* p,unsigned x) { p[0]=Byte(x); p[1]=Byte(x>>8); }
++void put32(Byte* p,unsigned x) { put16(p,x); put16(p+2,x>>16); }
++// zpp::bits little endian header followed by the MsgBody variant index.
++void header(Byte* p,unsigned type,unsigned magic,unsigned variant) {
++    p[0]='G'; p[1]=Byte(type); put16(p+2,magic); p[4]=Byte(variant);
++}
++}
++bool Link::begin(unsigned id,unsigned now) {
++    if(!id || id>65535) return false;
++    magic=id;
++    peer=syncs=next=submitted=acked=received=0;
++    stopped=conflict=sendSync=ackPending=false;
++    lastSync=now-200; lastInput=now-16;
++    for(unsigned i=0;i<Window;++i) own[i].tag=other[i].tag=0;
++    return true;
++}
++bool Link::submit(unsigned frame,const Pad& pad) {
++    if(!ready() || frame!=submitted || frame>=0x40000000 ||
++       frame-acked>=Window || frame-next>=Window) return false;
++    Cell& s=own[frame%Window];
++    s.pad=pad; s.tag=++submitted;
++    return true;
++}
++bool Link::consume(unsigned frame,Pad& local,Pad& remote) {
++    if(!ready() || frame!=next || frame>=received || frame>=submitted) return false;
++    local=own[frame%Window].pad;
++    remote=other[frame%Window].pad;
++    ++next;
++    return true;
++}
++bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
++    if(!magic || stopped || conflict || !wire || n<5 || n>1200 || wire[0]!='G') return false;
++    const unsigned type=wire[1],dest=read16(wire+2),variant=wire[4];
++    const Byte* p=wire+5;
++    if(type==4 || type==5) {
++        if(n!=7 || variant!=2 || dest!=(type==4?0:magic)) return false;
++        unsigned id=read16(p);
++        if(!id || (peer && peer!=id)) return false;
++        peer=id;
++        if(type==4 || syncs<4) sendSync=true;
++        if(type==5 && syncs<4) ++syncs;
++        return true;
++    }
++    if(dest!=magic || !peer) return false;
++    if(type==8 && variant==5 && n==5) { stopped=true; return true; }
++    if(type==7 && variant==4 && n==14 && p[8]<=1) {
++        if(!p[8]) {
++            Byte reply[14];
++            header(reply,7,peer,4);
++            for(unsigned i=0;i<8;++i) reply[5+i]=p[i];
++            reply[13]=1;
++            net.send(reply,sizeof(reply));
++        }
++        return true;
++    }
++    if(type==3 && variant==1 && n==10) {
++        unsigned end=read32(p)+1;
++        if(end>submitted) return false;
++        if(end>acked) acked=end;
++        return true;
++    }
++    if(type!=1 || variant!=0 || n<18) return false;
++    unsigned frame=read32(p),count=read16(p+4),bytes=read16(p+6);
++    if(!count || count>16 || bytes!=n-18 || bytes!=read32(p+9) || p[8]>1 ||
++       frame>next+Window-count) return false;
++    const Byte* raw=p+13;
++    if(p[8]) {
++        if(bytes&1) return false;
++        unsigned used=0;
++        for(unsigned i=0;i<bytes;i+=2) {
++            unsigned run=raw[i];
++            if(!run || used+run>count*64) return false;
++            while(run--) {
++                scratch[used]=raw[i+1]^(used>=64?scratch[used-64]:0);
++                ++used;
++            }
++        }
++        if(used!=count*64) return false;
++        raw=scratch;
++    } else if(bytes!=count*64) return false;
++    for(unsigned i=0;i<count;++i) {
++        unsigned f=frame+i;
++        Cell& cell=other[f%Window];
++        if(cell.tag==f+1) {
++            for(unsigned j=0;j<64;++j)
++                if(cell.pad.data[j]!=raw[i*64+j]) { conflict=true; return false; }
++        } else if(f>=next) {
++            for(unsigned j=0;j<64;++j) cell.pad.data[j]=raw[i*64+j];
++            cell.tag=f+1;
++        }
++    }
++    while(other[received%Window].tag==received+1) ++received;
++    ackPending=true;
++    return true;
++}
++void Link::pump(Transport& net,unsigned now) {
++    if(!magic || stopped || conflict) return;
++    Byte small[10];
++    if(sendSync || (!ready() && now-lastSync>=200)) {
++        // Retry an unanswered handshake as a request even if we know the peer.
++        header(small,sendSync?5:4,sendSync?peer:0,2);
++        put16(small+5,magic);
++        if(net.send(small,7)) { sendSync=false; lastSync=now; }
++    }
++    if(!ready()) return;
++    if(ackPending) {
++        header(small,3,peer,1);
++        put32(small+5,received-1);
++        small[9]=0;
++        if(net.send(small,10)) ackPending=false;
++    }
++    if(acked==submitted || now-lastInput<8) return;
++    Packet* q=net.tx.reserve();
++    if(!q || net.state()!=Playing) return;
++    Byte* p=q->bytes;
++    unsigned count=submitted-acked;
++    if(count>16) count=16;
++    header(p,1,peer,0);
++    put32(p+5,acked); put16(p+9,count); put16(p+11,count*64);
++    p[13]=0; put32(p+14,count*64);
++    for(unsigned i=0;i<count;++i)
++        for(unsigned j=0;j<64;++j) p[18+i*64+j]=own[(acked+i)%Window].pad.data[j];
++    q->size=18+count*64;
++    net.tx.publish();
++    lastInput=now;
++}
++}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..6ea2dbb
+index 0000000..adeae44
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,253 @@
+@@ -0,0 +1,265 @@
 +#include "wii/lobby.h"
++#include "wii/link.h"
 +namespace wii {
 +Lobby room;
 +bool Pick::valid() const {
@@ -803,7 +987,7 @@ index 0000000..6ea2dbb
 +    local.stage=65535;
 +    remote=local;
 +    state=Waiting;
-+    seen=false; cursor=0;
++    inputsActive=false; seen=false; cursor=0;
 +    for(auto& probe:probes) probe.pending=false;
 +    parts.mask=pongs=rtt=0;
 +    heard=now; sent=now-50; pingAt=now-200;
@@ -848,6 +1032,11 @@ index 0000000..6ea2dbb
 +    sent-=50;
 +    return true;
 +}
++bool Lobby::connectInputs(unsigned magic,unsigned now) {
++    if(inputsActive || state!=BothLocked || !agreed.configured || barrier.mismatch) return false;
++    inputsActive=link1v1.begin(magic,now);
++    return inputsActive;
++}
 +RoomState Lobby::step(unsigned now) {
 +    if(state==Left || state==Silent) return state;
 +    if(net->state()!=Playing) return state=Silent;
@@ -856,7 +1045,9 @@ index 0000000..6ea2dbb
 +        if(!q) break;
 +        const unsigned char* b=q->bytes;
 +        unsigned n=q->size;
-+        if(n && b[0]=='S') {
++        if(inputsActive && n && b[0]=='G') {
++            link1v1.accept(b,n,*net);
++        } else if(n && b[0]=='S') {
 +            if(state==BothLocked && barrier.started && !barrier.mismatch)
 +                inputs.receive(b,n);
 +        } else if(n==9 && b[0]=='P') {
@@ -903,6 +1094,10 @@ index 0000000..6ea2dbb
 +        if(state==Left) return state;
 +    }
 +    if(now-heard>=7200) return state=Silent;
++    if(inputsActive) {
++        if(link1v1.stopped || link1v1.conflict) return state=Silent;
++        link1v1.pump(*net,now);
++    }
 +    if(now-sent>=50 && announce(*this)) sent=now;
 +    if(now-pingAt>=200) {
 +        Probe& probe=probes[cursor++%8];
@@ -1688,6 +1883,42 @@ index 0000000..c86a3e5
 +    return started;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/stage_session.cpp b/game-code/PPOnline/source/wii/stage_session.cpp
+new file mode 100644
+index 0000000..cebc639
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/stage_session.cpp
+@@ -0,0 +1,30 @@
++#include "wii/stage_session.h"
++namespace wii {
++bool stageSession(const Lobby& lobby, PPOM::Session& session) {
++    static_assert(sizeof(PPOM::PortValues)==60,"Port layout changed");
++    static_assert(sizeof(PPOM::Session)==0x640,"Session layout changed");
++    if(lobby.state!=BothLocked || !lobby.agreed.configured || !lobby.agreed.seeded ||
++       lobby.barrier.mismatch || !lobby.agrees(lobby.agreed.setup) ||
++       session.state!=PPOM::SS_LOBBY || session.game!=1 || session.numPlayers!=2 ||
++       (session.mode!=PPOM::MODE_DIRECT && session.mode!=PPOM::MODE_UNRANKED) ||
++       session.teams || session.restore || session.setupError ||
++       !session.players[0].present || !session.players[1].present ||
++       session.players[2].present || session.players[3].present) return false;
++    const Setup& s=lobby.agreed.setup;
++    session.stageKind=s.stage;
++    session.asl=s.asl&255;
++    session.special.aslHigh=s.asl>>8;
++    for(unsigned i=0;i<2;++i) {
++        PPOM::SessionPlayer& player=session.players[i];
++        const Fighter& f=s.player[i];
++        player.charKind=f.kind;
++        player.costume=f.costume;
++        player.team=255;
++        unsigned char* bytes=(unsigned char*)&player.pv;
++        for(unsigned j=0;j<60;++j) bytes[j]=f.controls[j];
++    }
++    session.state=PPOM::SS_MATCH_READY;
++    ++session.seq;
++    return true;
++}
++}
 diff --git a/game-code/PPOnline/source/wii/ticket.cpp b/game-code/PPOnline/source/wii/ticket.cpp
 new file mode 100644
 index 0000000..361a625
@@ -1970,6 +2201,131 @@ index 0000000..3fb0b43
 +    return nullptr;
 +}
 +}
+diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
+new file mode 100644
+index 0000000..3c19877
+--- /dev/null
++++ b/game-code/PPOnline/tests/gekko_main.cpp
+@@ -0,0 +1,119 @@
++#include "gekkonet.h"
++#include "wii/link.h"
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++#include <chrono>
++#include <thread>
++#include <cstdlib>
++using namespace wii;
++static Transport net;
++static Link& wi=link1v1;
++static char remote[]="p1";
++static int compressed,plain;
++static void pcSend(GekkoNetAddress*,const char* bytes,int n) {
++    assert(n>0 && n<=1199);
++    unsigned char buf[1200]={'G'};
++    memcpy(buf+1,bytes,n);
++    if(buf[1]==1) (buf[13]?compressed:plain)++;
++    if(!wi.accept(buf,n+1,net)) {
++        fprintf(stderr,"packet rejected type=%d len=%d\n",buf[1],n);
++        abort();
++    }
++}
++static GekkoNetResult** pcReceive(int* count) {
++    static GekkoNetResult data[4],*ptr[4];
++    static unsigned char buffers[4][1200];
++    *count=0;
++    while(auto q=net.tx.front()) {
++        int i=(*count)++;
++        assert(i<4 && q->bytes[0]=='G');
++        memcpy(buffers[i],q->bytes+1,q->size-1);
++        data[i]={{remote,2},q->size-1,buffers[i]};
++        ptr[i]=data+i;
++        net.tx.pop();
++    }
++    return ptr;
++}
++static Link::Pad sample(unsigned f,unsigned side) {
++    Link::Pad p={};
++    for(unsigned i=0;i<(f%2?64:3);++i) p.data[i]=(unsigned char)(f*11+i*7+side);
++    return p;
++}
++static void checkPackets() {
++    Link trial={};
++    assert(trial.begin(12,0));
++    unsigned char response[]={'G',5,12,0,2,9,0};
++    for(int i=0;i<4;++i) assert(trial.accept(response,sizeof response,net));
++    assert(trial.ready());
++    unsigned char packet[]={'G',1,12,0,0,1,0,0,0,1,0,2,0,1,2,0,0,0,64,7};
++    for(unsigned n=0;n<sizeof packet;++n) assert(!trial.accept(packet,n,net));
++    packet[18]=65;
++    assert(!trial.accept(packet,sizeof packet,net));
++    packet[18]=64;
++    assert(trial.accept(packet,sizeof packet,net) && !trial.received);
++    assert(trial.accept(packet,sizeof packet,net) && !trial.conflict);
++    packet[5]=0;
++    assert(trial.accept(packet,sizeof packet,net) && trial.received==2);
++    packet[19]=8;
++    assert(!trial.accept(packet,sizeof packet,net) && trial.conflict && !trial.ready());
++}
++int main() {
++    checkPackets();
++    net.set(Playing);
++    assert(wi.begin(12345,0));
++    GekkoSession* pc=nullptr;
++    assert(gekko_create(&pc,GekkoGameSession));
++    GekkoConfig cfg={};
++    cfg.num_players=2; cfg.input_prediction_window=8; cfg.input_size=64; cfg.state_size=4;
++    gekko_start(pc,&cfg);
++    GekkoNetAdapter adapter{pcSend,pcReceive,[](void*){}};
++    gekko_net_adapter_set(pc,&adapter);
++    GekkoNetAddress addr{remote,2};
++    int me=gekko_add_actor(pc,GekkoLocalPlayer,nullptr);
++    gekko_add_actor(pc,GekkoRemotePlayer,&addr);
++    bool started=false;
++    int frames=0;
++    for(unsigned tick=0;tick<500 && frames<240;++tick) {
++        wi.pump(net,tick*10);
++        gekko_network_poll(pc);
++        int n=0;
++        if(!started) gekko_update_session(pc,&n);
++        auto events=gekko_session_events(pc,&n);
++        for(int i=0;i<n;++i) if(events[i]->type==GekkoSessionStarted) started=true;
++        if(!started || !wi.ready()) {
++            std::this_thread::sleep_for(std::chrono::milliseconds(1));
++            continue;
++        }
++        auto local=sample(frames,0),other=sample(frames,1);
++        if(wi.submitted==(unsigned)frames) {
++            assert(wi.submit(frames,other));
++            gekko_add_local_input(pc,me,local.data);
++        }
++        wi.pump(net,tick*10+9);
++        gekko_network_poll(pc);
++        if(wi.received<=(unsigned)frames || wi.acked<=(unsigned)frames) continue;
++        auto batch=gekko_update_session(pc,&n);
++        for(int i=0;i<n;++i) {
++            auto& ev=*batch[i];
++            if(ev.type==GekkoSaveEvent) {
++                *ev.data.save.state_len=4;
++                *ev.data.save.checksum=0;
++                memset(ev.data.save.state,0,4);
++            } else if(ev.type==GekkoAdvanceEvent) {
++                auto& a=ev.data.adv;
++                assert(a.frame==frames && a.input_len==128);
++                Link::Pad x,y;
++                assert(wi.consume(frames,x,y));
++                assert(!memcmp(a.inputs,y.data,64) && !memcmp(a.inputs+64,x.data,64));
++                assert(!memcmp(x.data,other.data,64) && !memcmp(y.data,local.data,64));
++                ++frames;
++            }
++        }
++    }
++    printf("PC started=%d sync=%u submitted=%u received=%u acked=%u frames=%d compressed=%d plain=%d\n",
++           started,wi.syncs,wi.submitted,wi.received,wi.acked,frames,compressed,plain);
++    fflush(stdout);
++    assert(frames==240 && compressed && plain);
++    gekko_destroy(&pc);
++}
 diff --git a/game-code/PPOnline/tests/prepare_dolphin_wii.py b/game-code/PPOnline/tests/prepare_dolphin_wii.py
 new file mode 100644
 index 0000000..e236472
@@ -2040,6 +2396,33 @@ index 0000000..e236472
 +        parser.add_argument(key,type=Path)
 +    a=parser.parse_args()
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
+diff --git a/game-code/PPOnline/tests/test_wii_gekko.py b/game-code/PPOnline/tests/test_wii_gekko.py
+new file mode 100644
+index 0000000..536ff12
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_gekko.py
+@@ -0,0 +1,21 @@
++"""Build the vendored PC library with only Dolphin logging stubbed out."""
++import concurrent.futures, pathlib, subprocess, tempfile
++P=pathlib.Path
++lib=P("../../dolphin/Source/Core/Core/Brawlback/include/gekkonet/GekkoLib").resolve()
++with tempfile.TemporaryDirectory() as tmp:
++    tmp=P(tmp)
++    header=tmp/"Common/Logging/Log.h"
++    header.parent.mkdir(parents=True)
++    header.write_text("#define INFO_LOG_FMT(...)\n#define WARN_LOG_FMT(...)\n")
++    flags=["g++","-std=c++20","-DGEKKONET_STATIC","-DGEKKONET_NO_ASIO","-Iinclude",
++           "-I"+str(tmp),"-I"+str(lib/"include"),"-I"+str(lib/"include/private"),"-I"+str(lib/"thirdparty")]
++    def compile_unit(src):
++        obj=tmp/(src.stem+".o")
++        subprocess.run([*flags,"-c",src,"-o",obj],check=True)
++        return obj
++    sources=[*sorted((lib/"src").glob("*.cpp")),P("tests/gekko_main.cpp"),P("source/wii/link.cpp"),P("source/wii/udp.cpp")]
++    with concurrent.futures.ThreadPoolExecutor(4) as pool:
++        objs=list(pool.map(compile_unit,sources))
++    exe=tmp/"verify.exe"
++    subprocess.run(["g++",*objs,"-o",exe],check=True)
++    subprocess.run([exe],check=True,timeout=20)
 diff --git a/game-code/PPOnline/tests/test_wii_inputs.py b/game-code/PPOnline/tests/test_wii_inputs.py
 new file mode 100644
 index 0000000..3b36285
@@ -2492,10 +2875,10 @@ index 0000000..decfba7
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..98b9f9a
+index 0000000..74c4efb
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,444 @@
+@@ -0,0 +1,484 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -2513,10 +2896,14 @@ index 0000000..98b9f9a
 +lib=root/"dolphin/Externals/enet/enet"
 +temp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 +p=Path(temp.name)
-+(p/"types.h").write_text("#define NULL 0\ntypedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32; typedef short s16; typedef float f32;")
++(p/"types.h").write_text("#define NULL 0\ntypedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; "
++                         "typedef signed char s8; typedef short s16; typedef int s32; typedef float f32; "
++                         "typedef unsigned long long u64; typedef long long s64; typedef double f64;")
 +wrapper=p/"driver.cpp"
 +wrapper.write_text(r"""
 +#include "wii/menu.h"
++#include "wii/link.h"
++#include "wii/stage_session.h"
 +using namespace wii;
 +static Transport net;
 +static Lobby& lobby=wii::room;
@@ -2532,12 +2919,34 @@ index 0000000..98b9f9a
 +}
 +// Synthetic hook confirmations, never compiled into the REL.
 +API int gate(unsigned now) {
++    if(!lobby.inputsActive && !lobby.connectInputs(blue?55:99,now)) return 0;
 +    Barrier& b=lobby.barrier;
 +    bool host=lobby.match.host;
 +    if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
 +    if(!host && lobby.peerStatus.atS) b.local.applied=true;
 +    if(b.countdown) b.local.atStart=true;
-+    return b.observe(lobby.peerStatus,host,now,10,true);
++    return b.observe(lobby.peerStatus,host,now,10,link1v1.ready());
++}
++API int stage() {
++    static PPOM::Session s;
++    s.state=PPOM::SS_LOBBY; s.mode=PPOM::MODE_DIRECT; s.game=1; s.numPlayers=2;
++    s.players[0].present=true;
++    if(stageSession(lobby,s) || s.seq) return 0;
++    s.players[1].present=true;
++    if(!stageSession(lobby,s) || stageSession(lobby,s)) return 0;
++    return s.seq==1 && s.state==PPOM::SS_MATCH_READY && s.stageKind==65 &&
++           s.asl==4 && s.special.aslHigh==1 &&
++           s.players[lobby.match.localPort-1].charKind==(blue?7:3) &&
++           ((unsigned char*)&s.players[lobby.match.remotePort-1].pv)[59]==!blue;
++}
++API int frame(unsigned f) {
++    Link& link=link1v1;
++    if(link.next>f) return 1;
++    Link::Pad pad={},own,other;
++    pad.data[0]=f; pad.data[63]=blue;
++    if(link.submitted==f && !link.submit(f,pad)) return -1;
++    if(!link.consume(f,own,other)) return 0;
++    return own.data[0]==f && other.data[0]==f && own.data[63]==blue && other.data[63]==!blue ? 1:-1;
 +}
 +API int isHost() { return lobby.match.host; }
 +API int configure() { return lobby.configure(0xfedcba98u,65,0x104); }
@@ -2682,7 +3091,7 @@ index 0000000..98b9f9a
 +}
 +""")
 +units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","inputs","menu"))
++units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","link","stage_session","inputs","menu"))
 +objs=[]
 +for f in [wrapper,runtime,*units]:
 +    obj=p/(f.stem+".obj")
@@ -2885,6 +3294,9 @@ index 0000000..98b9f9a
 +        start=time.monotonic()
 +        selected=leaving=False
 +        lost=[False,False]
++        dropped=[False,False]
++        frame=0
++        staged=False
 +        messages=[0,0]
 +        while time.monotonic()-start<14:
 +            now=100+int((time.monotonic()-start)*1000)
@@ -2900,6 +3312,9 @@ index 0000000..98b9f9a
 +                    size=cl.readTx(buf)
 +                    if not size: break
 +                    wire=buf.raw[:size]
++                    if wire[:2]==bytes([71,1]) and not dropped[i]:
++                        dropped[i]=True
++                        continue
 +                    if room[i] is not None and wire.startswith(b'C{'):
 +                        obj=json.loads(wire[1:])
 +                        if obj["t"]=="st":
@@ -2930,6 +3345,14 @@ index 0000000..98b9f9a
 +                hints=[cl.exchange() for cl in clients]
 +                assert -1 not in hints
 +                if hints!=[1,1]: continue
++                if not staged:
++                    assert all(cl.stage() for cl in clients)
++                    staged=True
++                progress=[cl.frame(frame) for cl in clients]
++                assert -1 not in progress, (frame,progress)
++                if all(progress): frame+=1
++                if frame<120: continue
++                assert all(dropped)
 +                clients[0].leave()
 +                leaving=True
 +            if leaving and room==[3,3]: break
@@ -2939,7 +3362,7 @@ index 0000000..98b9f9a
 +        clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
 +        assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
 +        for cl in clients: cl.cancel()
-+        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, leave")
++        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, PPOM, 120 frames with packet loss, leave")
 diff --git a/game-code/PPOnline/tests/test_wii_udp.py b/game-code/PPOnline/tests/test_wii_udp.py
 new file mode 100644
 index 0000000..7a47980
