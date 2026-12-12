@@ -35,6 +35,43 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 09:48 Phoenix
+
+Latest code 733b170. Run 98 used --desktop --desktop-menu --new-accounts
+--pc-host --stream --both-pads --full-set --rematch --stage-5
+--check-companion --classic --jitter --save-countdown --approach
+--lose-sync --friends. The friend request, acceptance and both Direct codes
+passed. After three withheld synchronization replies and 603 relay drops,
+two games completed with 6,820 matching fighter checks and 3,414 inputs.
+Both histories and the concurrent PC sign-in checks passed. The first
+game peaked at 48 ms after startup through tick 1200. The second game
+peaked at 53 ms through tick 1800 with 59 waits at least 34 ms. Two more
+512-case checksum runs passed. Both games still failed desktop warnings.
+
+Across runs 96-98 the six games matched 20,644 fighter checks and 10,334
+inputs, with 3,072 controller recovery simulations. These totals exclude
+short samples. The native client still waits instead of resimulating the
+game. Keep the current build off real SD cards. The next engineering work
+is live state coverage outside the two fighter heaps, deterministic replay,
+desktop CSS diagnostics and console provisioning. The offline Project+
+installer, Windows account flow, launcher integration patch and badge
+patch can be reviewed separately. No public deployment was performed.
+
+### December 12 at 09:45 Phoenix
+
+733b170, Wii host with --desktop --desktop-menu --new-accounts --wii-host
+--unranked --stream --both-pads --full-set --rematch --check-companion
+--classic --save-countdown --approach. Run 96 used --stage-45 and run
+97 used --stage-33. No injected loss. Both pairs finished and returned
+for the rematch. All 13,824 fighter checks and 6,920 input comparisons
+agreed, including RNG. Both desktop result submissions matched in each
+run. History, badges, deduplication and independent logout passed. The
+peak wait after the first input in the sampled intervals was 19 ms, with
+89 to 218 ms at startup. At the last reported interval the cumulative
+early ACK counts were 167, 8, 774 and 37 respectively. replay_captures.py
+passed 512 checksum schedules per game. All strict runs failed for
+desktop memory warnings. See input-timing-results.json.
+
 ### December 12 at 09:41 Phoenix
 
 Sweep 4 in heap-matrix-results.json used the smaller build before the ACK
