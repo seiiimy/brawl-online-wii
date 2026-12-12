@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..e7a8a55 100644
+index 3b0d43e..d0f0cc3 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -19,8 +19,11 @@ include $(TOPDIR)/lib/base_rules
@@ -15,7 +15,26 @@ index 3b0d43e..e7a8a55 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -134,6 +137,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -37,6 +40,9 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+ # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
+ # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
+ CXXFLAGS	:= $(CCFLAGS)
++ifeq ($(WII_NATIVE),1)
++dol_calls.o: CXXFLAGS += -DWII_NATIVE=1
++endif
+ LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
+ 
+ #---------------------------------------------------------------------------------
+@@ -77,7 +83,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+ export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
+ # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
+ # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
+-export DOL_NAMES	:= $(patsubst DOL(%),%,$(filter-out DOL(name),$(filter DOL(%),$(shell cat $(CURDIR)/source/dol_calls.cpp))))
++export DOL_NAMES	:= $(patsubst DOL(%),%,$(filter-out DOL(name),$(filter DOL(%),$(shell cat $(CURDIR)/source/dol_calls.cpp $(if $(filter 1,$(WII_NATIVE)),$(CURDIR)/include/wii/dol.inc)))))
+ export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
+ export LCF			:= $(TOPDIR)/rel.lcf
+ 
+@@ -134,6 +140,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -29,6 +48,22 @@ index 3b0d43e..e7a8a55 100644
  FLAGS_STAMP := $(DEPSDIR)/flags.stamp
  FLAGS_NOW := $(strip $(CC) $(CXXFLAGS) $(LDFLAGS) $(LDFILES) $(DOL_NAMES))
  ifneq ($(strip $(shell cat '$(FLAGS_STAMP)' 2>/dev/null)),$(FLAGS_NOW))
+diff --git a/game-code/PPOnline/include/wii/dol.inc b/game-code/PPOnline/include/wii/dol.inc
+new file mode 100644
+index 0000000..37145b5
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/dol.inc
+@@ -0,0 +1,10 @@
++DOL(socket)
++DOL(bind)
++DOL(sendto)
++DOL(recvfrom)
++DOL(closesocket)
++DOL(CanReceiveOnSocket)
++DOL(OSCreateThread)
++DOL(OSResumeThread)
++DOL(OSSleepTicks)
++DOL(OSJoinThread)
 diff --git a/game-code/PPOnline/include/wii/mm.h b/game-code/PPOnline/include/wii/mm.h
 new file mode 100644
 index 0000000..c34cadd
@@ -46,6 +81,185 @@ index 0000000..c34cadd
 +// Returns JSON length excluding NUL, or zero. Discard the buffer on failure.
 +unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
 +                const char* lan, const unsigned char* code, unsigned count);
++}
+diff --git a/game-code/PPOnline/include/wii/udp.h b/game-code/PPOnline/include/wii/udp.h
+new file mode 100644
+index 0000000..0da63a9
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/udp.h
+@@ -0,0 +1,86 @@
++#pragma once
++
++namespace wii {
++// IPv4 in host order (0x7f000001 for loopback). Gekko is big-endian.
++struct Endpoint {
++    unsigned ip;
++    unsigned short port;
++    bool valid() const { return ip && ip < 0xe0000000u && port; }
++    bool same(Endpoint b) const { return ip == b.ip && port == b.port; }
++};
++
++enum { MaxUdp = 1472, Slots = 4 };
++struct Packet {
++    Endpoint source;
++    unsigned size;
++    unsigned char bytes[MaxUdp + 1]; // one spare byte detects truncated input
++};
++
++// Single producer / single consumer. Only the owner of a slot touches its data.
++struct Ring {
++    unsigned head, tail;
++    Packet data[Slots];
++    Packet* reserve() {
++        return head - __atomic_load_n(&tail, __ATOMIC_ACQUIRE) == Slots ?
++            nullptr : &data[head % Slots];
++    }
++    void publish() { __atomic_store_n(&head, head + 1, __ATOMIC_RELEASE); }
++    Packet* front() {
++        return tail == __atomic_load_n(&head, __ATOMIC_ACQUIRE) ?
++            nullptr : &data[tail % Slots];
++    }
++    void pop() { __atomic_store_n(&tail, tail + 1, __ATOMIC_RELEASE); }
++};
++
++enum Phase { Idle, Opening, Searching, Switching, Playing, Failed, Closing, Closed };
++struct Transport {
++    Ring tx, rx;
++    Endpoint server, peer;
++    unsigned short port;
++    unsigned phase, stop;
++    unsigned dropped, sendErrors; // worker-owned counters, read after join
++    Phase state() const { return (Phase)__atomic_load_n(&phase, __ATOMIC_ACQUIRE); }
++    void set(Phase p) { __atomic_store_n(&phase, (unsigned)p, __ATOMIC_RELEASE); }
++    // Below: one caller on the game side. Never calls IOS.
++    bool send(const void* bytes, unsigned size);
++    bool handoff(Endpoint opponent);
++    const Packet* receive(); // valid until release or handoff
++    void release() { rx.pop(); }
++    // Network worker only. Backend provides bindPort, write, read and closePort.
++    template<class Backend> bool step(Backend& io) {
++        if (__atomic_load_n(&stop, __ATOMIC_ACQUIRE)) {
++            set(Closing);
++            io.closePort();
++            set(Closed);
++            return false;
++        }
++        Phase p = state();
++        if (p == Opening) {
++            if (!io.bindPort(port)) { io.closePort(); set(Failed); return false; }
++            set(Searching);
++            return true;
++        }
++        if (p == Switching) {
++            // Finish any reliable acknowledgements before changing destination.
++            if (!tx.front()) { set(Playing); return true; }
++        } else if (p != Searching && p != Playing) return false;
++        Endpoint remote = p == Playing ? peer : server;
++        if (Packet* out = tx.front()) {
++            int n = io.write(remote, out->bytes, out->size);
++            if (n < 0 || (unsigned)n != out->size) ++sendErrors;
++            tx.pop();
++        }
++        Packet* in = rx.reserve();
++        if (!in || p == Switching) return true;
++        int n = io.read(in->source, in->bytes, MaxUdp + 1);
++        if (n > 0 && n <= MaxUdp && remote.same(in->source)) {
++            in->size = (unsigned)n;
++            rx.publish();
++        } else if (n != 0) ++dropped;
++        return true;
++    }
++};
++// Start only after Brawl networking is available. Join outside the frame loop.
++Transport* startUdp(Endpoint server, unsigned short localPort);
++bool stopUdp();
++}
+diff --git a/game-code/PPOnline/source/dol_calls.cpp b/game-code/PPOnline/source/dol_calls.cpp
+index 6add234..d6cf0cc 100644
+--- a/game-code/PPOnline/source/dol_calls.cpp
++++ b/game-code/PPOnline/source/dol_calls.cpp
+@@ -49,3 +49,7 @@ DOL(strcpy)
+ DOL(strlen)
+ DOL(strncmp)
+ DOL(strncpy)
++
++#ifdef WII_NATIVE
++#include "wii/dol.inc"
++#endif
+diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
+new file mode 100644
+index 0000000..a0d8808
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/dwc_udp.cpp
+@@ -0,0 +1,69 @@
++#include "wii/udp.h"
++#include <revolution/types.h>
++#include <DWC/nonport.h>
++// DWC ABI from BrawlHeaders nt/d_net_connect.h. Avoid the nested SO.h C linkage.
++enum { AF_INET = 2, SOCK_DGRAM = 2, INADDR_ANY = 0, MSG_DONTWAIT = 0x40 };
++struct sockaddr_in { short sin_family; unsigned short sin_port; struct { u32 s_addr; } sin_addr; };
++#include <OS/OSThread.h>
++
++namespace wii {
++namespace {
++static_assert(sizeof(sockaddr_in) == 8, "Brawl DWC address ABI");
++struct Dwc {
++    int fd;
++    bool bindPort(unsigned short port) {
++        fd = socket(AF_INET, SOCK_DGRAM, 0);
++        sockaddr_in local = {AF_INET, port, {INADDR_ANY}};
++        return fd >= 0 && bind(fd, (sockaddr*)&local, sizeof(local)) == 0;
++    }
++    int write(Endpoint to, const void* bytes, unsigned n) {
++        sockaddr_in dst = {AF_INET, to.port, {to.ip}};
++        return (int)sendto(fd, bytes, n, 0, (sockaddr*)&dst, sizeof(dst));
++    }
++    int read(Endpoint& from, void* bytes, unsigned n) {
++        if (!CanReceiveOnSocket(fd)) return 0;
++        sockaddr_in src = {};
++        u32 len = sizeof(src);
++        int got = (int)recvfrom(fd, bytes, n, MSG_DONTWAIT, (sockaddr*)&src, &len);
++        if (got <= 0 || len != sizeof(src) || src.sin_family != AF_INET) return -1;
++        from.ip = src.sin_addr.s_addr;
++        from.port = src.sin_port;
++        return got;
++    }
++    void closePort() { if (fd >= 0) closesocket(fd); fd = -1; }
++};
++alignas(32) unsigned char stack[8192];
++alignas(32) OSThread thread;
++Transport session;
++bool active;
++void* worker(void*) {
++    Dwc io = {-1};
++    while (session.step(io)) OSSleepTicks(60750); // ~1 ms on Wii
++    return nullptr;
++}
++}
++
++Transport* startUdp(Endpoint server, unsigned short port) {
++    if (active || !server.valid() || !port) return nullptr;
++    session.tx.head = session.tx.tail = session.rx.head = session.rx.tail = 0;
++    session.dropped = session.sendErrors = session.stop = 0;
++    session.port = port;
++    session.server = server;
++    session.set(Opening);
++    if (!OSCreateThread(&thread, worker, nullptr, stack + sizeof(stack), sizeof(stack), 18, 0)) {
++        session.set(Failed);
++        return nullptr;
++    }
++    active = true;
++    OSResumeThread(&thread);
++    return &session;
++}
++
++bool stopUdp() {
++    if (!active) return true;
++    __atomic_store_n(&session.stop, 1u, __ATOMIC_RELEASE);
++    if (!OSJoinThread(&thread, nullptr)) return false;
++    active = false;
++    return true;
++}
 +}
 diff --git a/game-code/PPOnline/source/wii/mm.cpp b/game-code/PPOnline/source/wii/mm.cpp
 new file mode 100644
@@ -123,6 +337,44 @@ index 0000000..44505d6
 +    return capacity - w.remaining - 1;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/udp.cpp b/game-code/PPOnline/source/wii/udp.cpp
+new file mode 100644
+index 0000000..3fb0b43
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/udp.cpp
+@@ -0,0 +1,32 @@
++#include "wii/udp.h"
++namespace wii {
++bool Transport::send(const void* bytes, unsigned size) {
++    Phase p = state();
++    if ((p != Searching && p != Playing) || !bytes || !size || size > MaxUdp) return false;
++    Packet* slot = tx.reserve();
++    if (!slot) return false;
++    slot->size = size;
++    for (unsigned i = 0; i < size; ++i) slot->bytes[i] = ((const unsigned char*)bytes)[i];
++    tx.publish();
++    return true;
++}
++
++bool Transport::handoff(Endpoint opponent) {
++    if (state() != Searching || !opponent.valid() || server.same(opponent)) return false;
++    peer = opponent;
++    while (rx.front()) rx.pop();
++    set(Switching);
++    return true;
++}
++
++const Packet* Transport::receive() {
++    Phase p = state();
++    if (p != Playing && p != Searching) return nullptr;
++    Endpoint expected = p == Playing ? peer : server;
++    while (Packet* slot = rx.front()) {
++        if (slot->source.same(expected)) return slot;
++        rx.pop(); // server reply published concurrently with handoff
++    }
++    return nullptr;
++}
++}
 diff --git a/game-code/PPOnline/tests/test_wii_mm.py b/game-code/PPOnline/tests/test_wii_mm.py
 new file mode 100644
 index 0000000..7ba9687
@@ -174,6 +426,118 @@ index 0000000..7ba9687
 +            assert not run(buf,size,k) and not buf.value and buf[size]==b'!'
 +    assert not run(buf,1024,3)
 +    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
+diff --git a/game-code/PPOnline/tests/test_wii_udp.py b/game-code/PPOnline/tests/test_wii_udp.py
+new file mode 100644
+index 0000000..7a47980
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_udp.py
+@@ -0,0 +1,106 @@
++"""Windows host test. The C++ transport calls Python-backed IPv4 sockets on loopback."""
++import ctypes as c
++import socket
++import subprocess
++import tempfile
++from pathlib import Path
++
++bin_dir = next(Path("../../toolchains").glob("kuribo-llvm-*/bin")).resolve()
++with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
++    p = Path(d)
++    src = p/"driver.cpp"
++    src.write_text(r"""
++#include "wii/udp.h"
++using namespace wii;
++static Transport transport;
++struct Host {
++    int (*open)(unsigned);
++    int (*send)(unsigned,unsigned,const void*,unsigned);
++    int (*recv)(Endpoint*,void*,unsigned);
++    void (*close)();
++    bool bindPort(unsigned short port) { return open(port); }
++    int write(Endpoint e,const void* b,unsigned n){return send(e.ip,e.port,b,n);}
++    int read(Endpoint& e,void* b,unsigned n){return recv(&e,b,n);}
++    void closePort(){close();}
++};
++extern "C" __declspec(dllexport) int drive(Host* h,unsigned op,unsigned port,void* buf,unsigned n) {
++    Endpoint addr={0x7f000001,(unsigned short)port};
++    switch(op) {
++    case 0: transport.server=addr; transport.port=(unsigned short)n; transport.set(Opening); break;
++    case 1: return transport.step(*h);
++    case 2: return transport.send(buf,n);
++    case 3: return transport.handoff(addr);
++    case 4: if (auto q=transport.receive()) {
++        if(q->size>n) return -1;
++        for(unsigned i=0;i<q->size;i++) ((char*)buf)[i]=q->bytes[i];
++        int count=q->size; transport.release(); return count;
++    } return 0;
++    case 5: transport.stop=1; break;
++    }
++    return transport.state();
++}
++""")
++    objs = []
++    for f in [src, Path("source/wii/udp.cpp")]:
++        obj=p/(f.stem+".obj")
++        subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-O2","-Iinclude","-c",f,"-o",obj],check=True)
++        objs.append(obj)
++    dll=p/"test.dll"
++    subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib","/out:"+str(dll),*objs],check=True)
++    drive=c.CDLL(str(dll)).drive
++    I,P=c.c_int,c.c_void_p
++    class Address(c.Structure):
++        _fields_=[("ip",c.c_uint),("port",c.c_ushort)]
++    class Backend(c.Structure):
++        _fields_=[("start",c.CFUNCTYPE(I,I)),("send",c.CFUNCTYPE(I,I,I,P,I)),
++                  ("read",c.CFUNCTYPE(I,c.POINTER(Address),P,I)),("close",c.CFUNCTYPE(None))]
++    loop="127.0.0.1"
++    def udp():
++        s=socket.socket(socket.AF_INET,socket.SOCK_DGRAM)
++        s.settimeout(1)
++        s.bind((loop,0))
++        return s
++    with udp() as server, udp() as peer, udp() as stranger, udp() as local:
++        local.setblocking(False)
++        addr=local.getsockname()
++        def read(src,b,n):
++            try: data,(ip,port)=local.recvfrom(n)
++            except BlockingIOError: return 0
++            src[0]=Address(int.from_bytes(socket.inet_aton(ip),"big"),port)
++            c.memmove(b,data,len(data))
++            return len(data)
++        def send(ip,port,b,n):
++            return local.sendto(c.string_at(b,n),(socket.inet_ntoa(ip.to_bytes(4,"big")),port))
++        callbacks=(lambda port: int(port==addr[1]), send, read, local.close)
++        host=Backend(*(kind(fn) for (_,kind),fn in zip(Backend._fields_,callbacks)))
++        def run(op,port=0,data=None,n=0):
++            return drive(c.byref(host),op,port,data,n)
++        def receive():
++            b=c.create_string_buffer(1472)
++            size=run(4,0,b,len(b))
++            return b.raw[:size]
++        mm=server.getsockname()[1]
++        rival=peer.getsockname()[1]
++        run(0,mm,None,addr[1])
++        assert run(1)
++        assert not run(2,0,b"x",1473)
++        for i in range(4): assert run(2,0,bytes([i]),1)
++        assert not run(2,0,b"x",1)
++        server.sendto(b"ticket",addr)
++        assert run(1) and receive()==b"ticket"
++        assert not run(3,mm) and run(3,rival)
++        assert not run(2,0,b"x",1)
++        for i in range(4): assert run(1)
++        for i in range(4): assert server.recvfrom(10)==(bytes([i]),addr)
++        assert run(2,0,b"peer",4) and run(1)
++        assert peer.recvfrom(10)==(b"peer",addr)
++        for sender,data in [(server,b"late"),(stranger,b"wrong"),(peer,b"x"*1473)]:
++            sender.sendto(data,addr)
++            assert run(1) and not receive()
++        for i in range(20):
++            data=bytes([i])*1472
++            peer.sendto(data,addr)
++            assert run(1) and receive()==data
++        run(5)
++        assert not run(1) and local.fileno()==-1
++        print("PASS UDP loopback, queue bounds, handoff, sender filter, MTU, wrap, close")
 diff --git a/game-code/build.sh b/game-code/build.sh
 index bf65f4e..32a2ff2 100644
 --- a/game-code/build.sh

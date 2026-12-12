@@ -40,6 +40,9 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
 # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
 CXXFLAGS	:= $(CCFLAGS)
+ifeq ($(WII_NATIVE),1)
+dol_calls.o: CXXFLAGS += -DWII_NATIVE=1
+endif
 LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
 
 #---------------------------------------------------------------------------------
@@ -80,7 +83,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
 export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
 # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
 # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
-export DOL_NAMES	:= $(patsubst DOL(%),%,$(filter-out DOL(name),$(filter DOL(%),$(shell cat $(CURDIR)/source/dol_calls.cpp))))
+export DOL_NAMES	:= $(patsubst DOL(%),%,$(filter-out DOL(name),$(filter DOL(%),$(shell cat $(CURDIR)/source/dol_calls.cpp $(if $(filter 1,$(WII_NATIVE)),$(CURDIR)/include/wii/dol.inc)))))
 export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
 export LCF			:= $(TOPDIR)/rel.lcf
 
