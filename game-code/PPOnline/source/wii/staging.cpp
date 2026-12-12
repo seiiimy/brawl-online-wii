@@ -16,7 +16,7 @@ namespace {
 struct Fixture {
     unsigned version;
     unsigned seat;
-    char uid[64],key[256],selfCode[9],peerCode[9];
+    char uid[64],key[256],selfCode[9],peerCode[9],gameKey[64];
 };
 Fixture cfg;
 Transport* udp;
@@ -39,6 +39,46 @@ void hint(int f,unsigned seq,const unsigned char* p) {
         ++gameplayHints;
     if(probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
        probe.sim.remote.suggest(f,seq,p)) ++hints;
+}
+void publish(PPOM::Session& shadow) {
+        auto& block=PPOM::g_block;
+        shadow.lastWinner=255;
+        shadow.rules.valid=1;
+        shadow.rules.style=PPOM::STYLE_STOCK;
+        shadow.rules.stocks=4;
+        shadow.rules.timeMinutes=1;
+        shadow.rules.damageRatio=10;
+        if(cfg.version>=19) {
+            shadow.rules.teamAttack=1;
+            shadow.rules.pause=shadow.mode==PPOM::MODE_DIRECT;
+        }
+        block.session=shadow;
+        // Let the CSS construct before asking it to leave (the first tick
+        // has no panel yet on stock Dolphin with the MMU enabled).
+        block.session.state=PPOM::SS_LOBBY;
+        block.local.localPort=room.match.localPort-1;
+        block.local.state=PPOM::LS_CONNECTED;
+        block.local.directNumber=PPOM::QUEUE_PLAYBACK;
+        ++block.local.directJoin;
+        ++block.local.seq;
+}
+// Installed desktop peer uses its own simulation, never the synthetic link.
+void desktopSetup() {
+    if(room.state!=BothLocked) return;
+    if(!room.agreed.configured) {
+        if(room.match.host) room.configure(0xfedcba98u,1,0);
+        return;
+    }
+    static PPOM::Session shadow;
+    if(!shadow.seq) {
+        shadow.state=PPOM::SS_LOBBY;
+        shadow.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
+        shadow.numPlayers=2; shadow.game=1;
+        shadow.players[0].present=shadow.players[1].present=1;
+        if(!stageSession(room,shadow)) return;
+        publish(shadow);
+        OSReport("[BO-Wii] desktop setup stage=%u small=%u hints=%u\n",shadow.stageKind,room.peerSmallPieces,room.inputs.peerAccepts);
+    }
 }
 void exercise(unsigned now) {
     if(room.state==Present && !room.local.ready) {
@@ -99,22 +139,7 @@ void exercise(unsigned now) {
         OSReport("[BO-Wii] mismatch frame=%u\n",frame); frame=601; return;
     }
     if(frame==600 && cfg.version>=5) {
-        auto& block=PPOM::g_block;
-        shadow.lastWinner=255;
-        shadow.rules.valid=1;
-        shadow.rules.style=PPOM::STYLE_STOCK;
-        shadow.rules.stocks=4;
-        shadow.rules.timeMinutes=1;
-        shadow.rules.damageRatio=10;
-        block.session=shadow;
-        // Let the CSS construct before asking it to leave (the first tick
-        // has no panel yet on stock Dolphin with the MMU enabled).
-        block.session.state=PPOM::SS_LOBBY;
-        block.local.localPort=room.match.localPort-1;
-        block.local.state=PPOM::LS_CONNECTED;
-        block.local.directNumber=PPOM::QUEUE_PLAYBACK;
-        ++block.local.directJoin;
-        ++block.local.seq;
+        publish(shadow);
     }
     if(frame==600)
         OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
@@ -128,9 +153,9 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
-    return ok && (cfg.version>=1 && cfg.version<=18) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
+    return ok && (cfg.version>=1 && cfg.version<=20) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
            !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
-           !cfg.selfCode[8] && !cfg.peerCode[8];
+           !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
 }
 }
 void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
@@ -254,9 +279,46 @@ static bool sampleLatest(Sample& out) {
 }
 // Gameplay baseline. Consume only confirmed remote pads. The staging
 // controllers are game-scripted or sampled from independent Dolphin pads.
-void stagingMatch(unsigned game) {
+// First 133 bytes of Sarahkittyy's SetupKey for ordinary GC singles.
+// A diagnostic only. Never acknowledge a barrier using a partial key.
+void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
+    if(!mm || !rules || mm[0x13] || rules[5]==2) return;
+    const unsigned char* pads=(const unsigned char*)0x805b7480;
+    unsigned char key[133];
+    memcpy(key,mm+8,32);
+    // The installed 0.2.26 client records raw flags. Current upstream
+    // masks MM_DAMAGE_HIDDEN, so do not use this as a universal key.
+    for(unsigned i=0;i<4;++i) {
+        const auto* p=mm+0x98+0x5c*i;
+        memcpy(key+32+4*i,p,2);
+        memcpy(key+34+4*i,p+4,2);
+    }
+    memcpy(key+48,pads,48);
+    memcpy(key+96,pads+0xb5,4);
+    memcpy(key+100,rules,16);
+    key[112]=0;
+    key[116]=mm[0x29]&32;
+    memcpy(key+117,mm+0x30,16);
+    char hex[267];
+    for(unsigned i=0;i<266;++i)
+        hex[i]="0123456789abcdef"[(key[i/2]>>(i%2?0:4))&15];
+    hex[266]=0;
+    OSReport("[BO-Wii] setup prefix=%s\n",hex);
+}
+void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
     static unsigned tick,last=~0u,hash=2166136261u,waits;
     static bool failed;
+    if(cfg.version>=19) {
+        if(game==1 && last!=1) inspectSetup(mm,rules);
+        if(room.match.host && !room.haveInit && mm) {
+            memcpy(room.init,mm+8,sizeof room.init);
+            room.haveInit=true;
+            OSReport("[BO-Wii] desktop host init sent\n");
+        }
+        if(last==~0u) OSReport("[BO-Wii] desktop match frame=%u\n",game);
+        last=game;
+        return;
+    }
     if(cfg.version<7 || last==game || failed) return;
     if(!boDriveGame) {
         boDriveGame=1;
@@ -411,7 +473,7 @@ void stagingTick(unsigned ms) {
     if(udp->state()==Failed) { OSReport("[BO-Wii] bind failed\n"); udp=nullptr; return; }
     if(!attached && udp->state()==Searching) {
         id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
-            "0.1.0","dev","Project+:00000000000000000000000000000000"};
+            "0.1.0","dev",cfg.gameKey};
         const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
         attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || (cfg.version>=7 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
         startTime=ms;
@@ -426,7 +488,15 @@ void stagingTick(unsigned ms) {
         PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
         requested=true;
     }
-    if(menu.inRoom) exercise(ms);
+    if(menu.inRoom && cfg.version<19) exercise(ms);
+    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
+        room.inputs.hint=hint;
+        Pick p={};
+        p.ready=true; p.game=1; p.stage=1; p.kind=p.css=3; p.costume=2;
+        room.select(p);
+        OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
+    }
+    if(menu.inRoom && cfg.version>=19) desktopSetup();
     static unsigned lastScreen=~0u;
     auto& block=PPOM::g_block;
     static unsigned cssFrames;

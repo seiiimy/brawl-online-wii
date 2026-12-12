@@ -88,7 +88,7 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
             red,blue=identity("Red"),identity("Blue")
         if "--stock" in sys.argv:
             from stock_pair import run_pair
-            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv)
+            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv,"--desktop" in sys.argv)
             if paired and result:
                 from stock_stats import report
                 report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")
@@ -98,7 +98,7 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
                 request("auth/logout",{},console,204)
                 request("me",token=console,expect=401)
                 assert profile==request("me/user-json",token=pc)
-            if paired: print("PASS both sessions retained through game and PC survives game logout")
+            if paired: print("PASS both sessions retained and PC survives game logout")
             raise SystemExit(0)
         pc=sessions["Red"]
         second=identity("Red")

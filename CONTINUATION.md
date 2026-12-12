@@ -35,6 +35,34 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+## Mixed desktop fixture
+
+Use the private staging build only. With the existing stock prerequisites,
+set up Sarahkittyy's upstream harness template under run/template-user
+and install Brawl Online for Windows with its netplay client and SD image.
+Run from game-code/PPOnline in the patched upstream checkout.
+
+```powershell
+py -3.12 tests/test_wii_staging.py --stock --new-accounts --desktop --desktop-menu
+py -3.12 tests/test_wii_staging.py --stock --new-accounts --desktop --desktop-menu --unranked
+```
+
+Run one at a time. Omitting --desktop-menu tests lobby connectivity only.
+The installed client runs with its own temporary profile, copied plugin
+and a private test login. Its default desktop panic handling allows
+logging the upstream Wi-Fi CSS warnings at 801491e8 and 80145bb8.
+Unexpected desktop warnings and Wii memory faults fail the test.
+The Wii side uses stock Dolphin with MMU enabled and a staging plugin.
+It bypasses the normal Wii menu using a test selection. The desktop side
+uses the actual online menu, including the Direct code keypad. No public
+queue is used. The setup prefix comparison is for ordinary GC singles only.
+
+The desktop can reach its pre-fight barrier while the Wii plugin loads
+the scene independently. Neither side has yet verified a shared start,
+matching tasks, controller history or fighter rollback with the other.
+Never acknowledge the barrier with a peer-supplied hash or prefix.
+
+
 ## Pad thread and early input at 05:22 Phoenix
 
 The controller thread can now publish a suggestion after P+ processing

@@ -1,5 +1,5 @@
 # Isolated Windows Dolphin integration test. Only the child started here is stopped.
-param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0)
+param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "")
 $code = @'
 using System; using System.Runtime.InteropServices;
 public static class HD {
@@ -55,6 +55,7 @@ try {
     $next = $ShotEvery
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
+        if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }
         if ($ShotEvery -gt 0 -and $ShotDir -and $clock.Elapsed.TotalSeconds -ge $next) {
             $target = Join-Path $ShotDir ("shot-{0:D3}s.png" -f $next)
             [HD]::Shot($desk, $pi.pid, $target) | Out-Null

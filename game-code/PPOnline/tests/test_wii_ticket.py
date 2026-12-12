@@ -35,7 +35,9 @@ API int inspectRoom(char* buf,unsigned n) {
     m.remotePort=2;
     m.host=true;
     Pick parsed={};
-    return parseRoom(buf,n,m,parsed);
+    Offer extra={};
+    Control status=parseRoom(buf,n,m,parsed,&extra);
+    return status==StateMessage && extra.smallPieces?3:status;
 }
 // Synthetic hook confirmations, never compiled into the REL.
 API int gate(unsigned now) {
@@ -402,6 +404,10 @@ def check_room():
         raw=data(obj)
         return client.inspectRoom(raw,len(raw))
     assert check(message)==1
+    assert check(dict(message,sp=0))==1
+    assert check(dict(message,sp=1))==3
+    for value in ("1",True,-1,4294967296):
+        assert not check(dict(message,sp=value))
     assert check(dict(t="leave",slot=1,v=1))==2
     for change in (dict(slot=0),dict(host=True),dict(match=1),dict(game="XXXX"),dict(v=2)):
         assert not check(dict(message,**change))

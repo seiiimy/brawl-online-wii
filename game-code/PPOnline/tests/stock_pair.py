@@ -1,4 +1,5 @@
 """Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
+import sys
 import os
 import time
 import re
@@ -61,7 +62,7 @@ def relay(enabled):
         assert min(stats)>0, "test traffic did not cross the impairment relay"
 
 
-from prepare_dolphin_wii import prepare,patch_sd
+from prepare_dolphin_wii import prepare,patch_sd,game_key
 
 @contextmanager
 def profile():
@@ -84,7 +85,8 @@ def profile():
                         raise
                     time.sleep(1)
 
-def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False):
+def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False,desktop=False):
+    if desktop and (classic or game or scene or controllers or jitter): raise ValueError("desktop lobby only")
     controllers=controllers or classic
     if controllers and not game: raise ValueError("controller sampling requires --game")
     scene=scene or game
@@ -97,7 +99,14 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     evidence=Path(tempfile.mkdtemp(prefix="bo-evidence-"))
     print("Evidence",evidence,flush=True)
     identities=[None,None]
+    stop=evidence/"finished"
     def seat(i):
+        if desktop and i:
+            from desktop_peer import search
+            try:
+                return search(netplay,blue,red["connectCode"],runner,evidence,unranked)
+            finally:
+                stop.touch()
         auth=[red,blue][i]
         codes=[player["connectCode"].encode("ascii") for player in (auth,[red,blue][1-i])]
         assert all(0<len(code)<9 for code in codes)
@@ -106,7 +115,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         with profile() as base:
             user=Path(base)/"user"
             prepare(netplay,iso,rel,user)
-            if scene:
+            if scene or desktop:
                 ini=user/"Config/Dolphin.ini"
                 ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
             if controllers:
@@ -124,13 +133,14 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
                         "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
                         encoding="utf8")
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
+            if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64s2x",(19 if desktop else 1)+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode()),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
             subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
                             "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-                            "-Seconds","360" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
+                            "-StopFile",stop,"-Seconds","360" if game else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out],check=True)
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
             if game:
@@ -152,6 +162,14 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                     if not commits or min(map(int,commits[-1]))<1:
                         raise ValueError("no early Classic Controller input confirmed")
                     print("Classic tick, early used and queued",commits[-1])
+            if desktop:
+                print("Wii states",[line.split("[BO-Wii] ")[-1] for line in relevant
+                     if "[BO-Wii] ticket=" in line or "desktop lobby" in line])
+                if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
+                    raise ValueError("Wii memory fault")
+                if "--desktop-menu" in sys.argv and "desktop match frame=" not in log:
+                    raise ValueError("Wii gameplay entry missing")
+                return any("[BO-Wii] desktop lobby " in l for l in relevant)
             if game and not any("anchor tick=600 " in l for l in relevant):
                 raise ValueError("pad restore diagnostics missing")
             if game and not any("play=600 " in l for l in relevant):
@@ -166,6 +184,22 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         ok=list(pool.map(seat,(0,1)))
     if not all(ok):
         raise RuntimeError(f"Native P2P not confirmed {ok}")
+    if desktop:
+        if "--desktop-menu" in sys.argv:
+            log=(evidence/"0/network.log").read_text()
+            found=re.findall(r"setup prefix=([0-9a-f]{266})",log)
+            # The frame counter may restart at one after scene loading.
+            if len(set(found))!=1:
+                raise ValueError("missing or inconsistent Wii setup prefix")
+            peer=bytes.fromhex((evidence/"desktop-prefix").read_text())
+            local=bytes.fromhex(found[0])
+            if peer!=local:
+                positions=[i for i in range(len(local)) if i>=len(peer) or peer[i]!=local[i]]
+                raise ValueError(f"Desktop and Wii setup prefix differs at offsets {positions}")
+            print("PASS desktop barrier and native setup prefix (133 bytes), gameplay sync untested")
+        else:
+            print("PASS desktop gameplay backend and native Wii lobby connected")
+        return
     if game:
         from check_match import compare
         compare(evidence)

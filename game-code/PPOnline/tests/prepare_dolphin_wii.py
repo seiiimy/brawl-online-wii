@@ -13,6 +13,19 @@ sys.path.insert(0,str(root/"tools/sdcard"))
 import fat32
 import patch_sd
 
+def game_key(boot,raw):
+    """Match Sarahkittyy's GameBuild::MakeKey using the actual staged files."""
+    text="boot="+sha256(boot.read_bytes()).hexdigest()+"\n"
+    with raw.open("rb") as f:
+        card=fat32.Fat32(f)
+        for name in ("NETPLAY.GCT","NETBOOST.GCT","RSBE01.GCT","BOOST.GCT"):
+            try:
+                digest=sha256(card.read_file("/Project+/"+name)).hexdigest()
+            except FileNotFoundError:
+                digest="-"
+            text+=name+"="+digest+"\n"
+    return "Project+:"+sha256(text.encode()).hexdigest()[:32]
+
 def prepare(netplay,iso,plugin,out):
     if out.exists() or out.is_symlink():
         raise SystemExit("Choose a new test folder. Existing profiles are never overwritten.")

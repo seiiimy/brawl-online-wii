@@ -24,6 +24,8 @@ struct Lobby {
     }
     Pick local,remote;
     Offer agreed;
+    bool haveInit,peerSmallPieces;
+    unsigned char init[32];
     Signals peerStatus;
     Barrier barrier;
     unsigned seeds[3],sequence;

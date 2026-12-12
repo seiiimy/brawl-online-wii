@@ -1,0 +1,152 @@
+"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
+from pathlib import Path
+import json
+import os
+import subprocess
+import sys
+import time
+
+def search(netplay,account,opponent,runner,evidence,unranked):
+    root=Path(__file__).resolve().parents[3]
+    sys.path[:0]=[str(root/"harness"),str(root/"harness/tools")]
+    os.environ["PPHARNESS_DOLPHIN"]=str(netplay/"Dolphin.exe")
+    import gameplay_rollback as G
+    from ppharness.client import HarnessClient
+    from ppharness.instance import find_free_port
+    cfg={"Online":{"UseDevServer":True,"MatchmakingPort":43314,"IPv6":False,
+                    "DevAccountsUrl":"http://127.0.0.1:18184","SaveReplays":False,"StreamGames":False}}
+    menu="--desktop-menu" in sys.argv
+    if menu:
+        # Desktop only. Match the Qt default and record the known Wi-Fi
+        # CSS warnings (docs/game-code.md). Never change stock Wii checks.
+        cfg["Interface"]={"UsePanicHandlers":False}
+    inst=G.make_instance("wii-desktop-peer",dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
+    user=inst.user_dir
+    inst.boot="netplay"
+    path=user/"Online/user.json"
+    created=False
+    child=c=None
+    try:
+        if menu:
+            (user/"Config/Logger.ini").write_text(
+                "[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nCOMMON = True\n"
+                "MASTER = True\nPOWERPC = True\nMEMMAP = True\nBRAWLBACK = True\n",
+                encoding="utf8")
+            from prepare_dolphin_wii import fat32,patch_sd,game_key
+            plugin="/Project+/pf/plugins/PPOnline.rel"
+            with (netplay/"pponline-sd/sd.raw").open("rb") as f:
+                data=fat32.Fat32(f).read_file(plugin)
+            if not data or b"bo-test.bin" in data:
+                raise ValueError("expected installed desktop plugin")
+            card=user/"Wii/sd.raw"
+            if card.is_symlink() or card.stat().st_nlink>1:
+                raise ValueError("expected private desktop card")
+            patch_sd.patch_image(card,[(data,plugin)])
+            print("Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
+        if path.exists() or path.parent.is_symlink() or path.parent.is_junction():
+            raise RuntimeError("desktop profile not isolated")
+        path.parent.mkdir(exist_ok=True)
+        with path.open("x",encoding="utf8") as f:
+            created=True
+            json.dump(account,f)
+        inst.port=find_free_port()
+        args=inst.build_args()
+        pos=args.index("-p")
+        args[pos:pos+2]=["-b"]
+        if Path(args[0]).resolve()!=Path(os.environ["PPHARNESS_DOLPHIN"]).resolve():
+            raise RuntimeError("unexpected client executable")
+        shots=evidence/"desktop"
+        shots.mkdir()
+        child=subprocess.Popen(["powershell.exe","-NoProfile","-File",runner,"-Exe",args[0],
+                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","180","-ShotDir",shots,"-ShotEvery","8",
+                    "-StopFile",evidence/"finished"])
+        c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,is_alive=lambda:child.poll() is None,timeout=10)
+        c.wait_state("running",timeout=40)
+        start=time.monotonic()
+        while not c.call("online_status")["logged_in"]:
+            if time.monotonic()-start>25: raise RuntimeError("desktop login timeout")
+            time.sleep(.2)
+        print("Desktop signed in with isolated account")
+        common=dict(session="auto",backend="gameplay",delay=2,region_set="gp-v29")
+        if c.call("online_status").get("uid")!=account["uid"]:
+            raise RuntimeError("unexpected desktop identity")
+        if menu:
+            sys.path.insert(0,str(root/"harness/tests"))
+            from types import SimpleNamespace
+            from test_online_game import Game,ppom
+            from ppharness import brawl as B
+            inst.client=c
+            g=Game(inst,SimpleNamespace(display_name="Blue"),evidence)
+            g.shot=lambda name: print("Desktop menu",name,flush=True)
+            c.online_session_backend("gameplay")
+            g.to_main_menu()
+            g.to_online_page()
+            g.to_css("unranked" if unranked else "direct")
+            B.write_rules(c, stocks=4, minutes=1, items_off=True)
+            ppom.allow_test_rules(c)
+            if unranked:
+                n=g.finds()
+                g.press_until("START",lambda:g.finds()>n,"find opponent")
+            else:
+                g.open_keypad()
+                g.type_code(opponent)
+        elif unranked: c.call("mm_search",mode="unranked",**common)
+        else: c.call("mm_search_direct",code=opponent,**common)
+        locked=False
+        previous=None
+        until=time.monotonic()+50
+        while time.monotonic()<until:
+            mm=c.call("mm_status")
+            gp=c.call("gprb_status")
+            state=(mm["state"],gp.get("phase"),mm.get("match",{}).get("is_host") if mm.get("match") else None)
+            ready=(gp.get("peer") or {}).get("lock",{}).get("ready")
+            state+=(ready,gp.get("setup_hash"))
+            if state!=previous:
+                print("Desktop",state,flush=True)
+                previous=state
+            if menu and ready and state[1]=="connected" and not locked:
+                locked=True
+                print("Desktop locked",flush=True)
+            if locked and state[1]=="idle": return False
+            if menu and locked and state[1] in ("barrier","running","playing"):
+                time.sleep(6)
+                return True
+            if not menu and state[:2]==("connection_success","connected"):
+                time.sleep(4)
+                gp=c.call("gprb_status")
+                print("Desktop peer lock",(gp.get("peer") or {}).get("lock",{}).get("ready"),
+                      "phase",gp.get("phase"))
+                return True
+            time.sleep(.25)
+        return False
+    finally:
+        if c:
+            try: c.quit()
+            except Exception: pass
+            c.close()
+            inst.client=None
+        (evidence/"finished").touch()
+        if child: child.wait(timeout=20)
+        log=user/"Logs/dolphin.log"
+        if log.exists():
+            import re
+            lines=log.read_text(errors="replace").splitlines()
+            for x in lines:
+                if any(key in x for key in ("init block differs","waiting for the host","at the barrier","setup from the host")):
+                    print("Desktop setup",x[:128])
+                prefix=re.search(r"at the barrier .*setup [0-9a-f]{16}: ([0-9a-f]{266})",x)
+                if prefix:
+                    (evidence/"desktop-prefix").write_text(prefix[1])
+            warnings=[x for x in lines
+                      if "Invalid write" in x or "Invalid read" in x or "Unhandled Exception" in x]
+            pcs=sorted(set(re.findall(r"PC = (0x[0-9a-fA-F]+)",chr(10).join(warnings))))
+            for line in warnings[:6]:
+                print("Desktop memory",line[:135])
+            print("Desktop diagnostic",len(warnings),"memory warnings",pcs[:12])
+            if any(not re.search(r"PC = 0x(?:801491e8|80145bb8)",x,re.I) for x in warnings):
+                (evidence/"desktop-unexpected-warning").touch()
+        if created and path.is_file() and not path.is_symlink() and not path.parent.is_junction() and not path.parent.is_symlink():
+            path.unlink(missing_ok=True)
+        inst.cleanup(True)
+        if (evidence/"desktop-unexpected-warning").exists():
+            raise ValueError("unexpected desktop memory warning")

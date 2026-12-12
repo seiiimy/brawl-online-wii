@@ -42,6 +42,11 @@ bool announce(Lobby& l) {
     o.str(R"(,"go":)"); o.flag(sig.go);
     o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
     if(l.match.host && l.agreed.configured) {
+        if(l.haveInit) {
+            o.str(R"(,"init_match":0,"init":")");
+            for(unsigned char b:l.init) o.hex(b,2);
+            o.put('"');
+        }
         const Setup& s=l.agreed.setup;
         o.str(R"(,"seed":)"); o.num(l.agreed.seed);
         o.str(R"(,"match_setup":{"game":1,"stage":)"); o.num(s.stage);
@@ -71,7 +76,8 @@ bool announce(Lobby& l) {
     const char* hex="0123456789abcdef";
     for(unsigned char b:p.controls) { o.put(hex[b>>4]); o.put(hex[b&15]); }
     o.str("\"}}");
-    if(o.n<=548) return o.send(*l.net);
+    // Older desktop builds cannot reassemble 548-byte pieces.
+    if(o.n<=548 || !l.peerSmallPieces) return o.send(*l.net);
     if(o.n>=sizeof(o.data)) return false;
     // Strip C. F headers contain the little-endian message ID, index and count.
     unsigned id=++l.sequence;
@@ -122,6 +128,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     match=*m;
     sequence=0;
     agreed=Offer{};
+    haveInit=peerSmallPieces=false;
     barrier=Barrier{};
     peerStatus=Signals{};
     seeds[0]=seeds[1]=seeds[2]=0;
@@ -230,7 +237,12 @@ RoomState Lobby::step(unsigned now) {
                                agreed.setup.asl==incoming.setup.asl;
                         if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
                     }
-                    if(ok) { inputs.peerAccepts=incoming.suggestions; peerStatus=incoming.status; seen=true; heard=now; }
+                    if(ok) {
+                        peerSmallPieces=incoming.smallPieces;
+                        inputs.peerAccepts=incoming.suggestions;
+                        peerStatus=incoming.status;
+                        seen=true; heard=now;
+                    }
                     else remote=previous;
                 }
                 if(msg==LeaveMessage) state=Left;

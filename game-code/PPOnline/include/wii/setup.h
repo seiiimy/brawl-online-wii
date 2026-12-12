@@ -14,7 +14,7 @@ struct Signals {
     unsigned hash[2];
 };
 struct Offer {
-    bool seeded,configured,suggestions;
+    bool seeded,configured,suggestions,smallPieces;
     unsigned seed;
     Setup setup;
     Signals status;

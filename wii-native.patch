@@ -245,10 +245,10 @@ index 0000000..76e12d0
 +}
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..5faea12
+index 0000000..c8e0b82
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,53 @@
 +#pragma once
 +#include "wii/ticket.h"
 +#include "wii/setup.h"
@@ -275,6 +275,8 @@ index 0000000..5faea12
 +    }
 +    Pick local,remote;
 +    Offer agreed;
++    bool haveInit,peerSmallPieces;
++    unsigned char init[32];
 +    Signals peerStatus;
 +    Barrier barrier;
 +    unsigned seeds[3],sequence;
@@ -431,7 +433,7 @@ index 0000000..db27eaf
 +}
 diff --git a/game-code/PPOnline/include/wii/setup.h b/game-code/PPOnline/include/wii/setup.h
 new file mode 100644
-index 0000000..8db6567
+index 0000000..2a0c324
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/setup.h
 @@ -0,0 +1,31 @@
@@ -451,7 +453,7 @@ index 0000000..8db6567
 +    unsigned hash[2];
 +};
 +struct Offer {
-+    bool seeded,configured,suggestions;
++    bool seeded,configured,suggestions,smallPieces;
 +    unsigned seed;
 +    Setup setup;
 +    Signals status;
@@ -764,7 +766,7 @@ index 132efa7..671b50b 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..7f34c71 100644
+index 63937a7..45acf02 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -773,7 +775,7 @@ index 63937a7..7f34c71 100644
  
 +#ifdef WII_STAGING
 +#include <OS/OSError.h>
-+namespace wii { void stagingMatch(unsigned); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
++namespace wii { void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 +#endif
  namespace OnlineMatch {
  
@@ -812,7 +814,7 @@ index 63937a7..7f34c71 100644
 +            static bool reported;
 +            if(!ended) {
 +                reported=false;
-+                wii::stagingMatch(*(u32*)GAME_FRAME);
++                wii::stagingMatch(*(u32*)GAME_FRAME,gg(8),gg(0x1c));
 +            } else if(!reported) {
 +                reported=true;
 +                // Staging only supports the agreed two-player stock fixture.
@@ -1153,10 +1155,10 @@ index 0000000..414910b
 +}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..002bea1
+index 0000000..c2e8b0f
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,268 @@
+@@ -0,0 +1,280 @@
 +#include "wii/lobby.h"
 +#include "wii/link.h"
 +namespace wii {
@@ -1201,6 +1203,11 @@ index 0000000..002bea1
 +    o.str(R"(,"go":)"); o.flag(sig.go);
 +    o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
 +    if(l.match.host && l.agreed.configured) {
++        if(l.haveInit) {
++            o.str(R"(,"init_match":0,"init":")");
++            for(unsigned char b:l.init) o.hex(b,2);
++            o.put('"');
++        }
 +        const Setup& s=l.agreed.setup;
 +        o.str(R"(,"seed":)"); o.num(l.agreed.seed);
 +        o.str(R"(,"match_setup":{"game":1,"stage":)"); o.num(s.stage);
@@ -1230,7 +1237,8 @@ index 0000000..002bea1
 +    const char* hex="0123456789abcdef";
 +    for(unsigned char b:p.controls) { o.put(hex[b>>4]); o.put(hex[b&15]); }
 +    o.str("\"}}");
-+    if(o.n<=548) return o.send(*l.net);
++    // Older desktop builds cannot reassemble 548-byte pieces.
++    if(o.n<=548 || !l.peerSmallPieces) return o.send(*l.net);
 +    if(o.n>=sizeof(o.data)) return false;
 +    // Strip C. F headers contain the little-endian message ID, index and count.
 +    unsigned id=++l.sequence;
@@ -1281,6 +1289,7 @@ index 0000000..002bea1
 +    match=*m;
 +    sequence=0;
 +    agreed=Offer{};
++    haveInit=peerSmallPieces=false;
 +    barrier=Barrier{};
 +    peerStatus=Signals{};
 +    seeds[0]=seeds[1]=seeds[2]=0;
@@ -1389,7 +1398,12 @@ index 0000000..002bea1
 +                               agreed.setup.asl==incoming.setup.asl;
 +                        if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
 +                    }
-+                    if(ok) { inputs.peerAccepts=incoming.suggestions; peerStatus=incoming.status; seen=true; heard=now; }
++                    if(ok) {
++                        peerSmallPieces=incoming.smallPieces;
++                        inputs.peerAccepts=incoming.suggestions;
++                        peerStatus=incoming.status;
++                        seen=true; heard=now;
++                    }
 +                    else remote=previous;
 +                }
 +                if(msg==LeaveMessage) state=Left;
@@ -1747,10 +1761,10 @@ index 0000000..6ce4ec1
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..a759a4b
+index 0000000..7558311
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
-@@ -0,0 +1,376 @@
+@@ -0,0 +1,387 @@
 +#include "wii/ticket.h"
 +
 +namespace wii {
@@ -1956,6 +1970,13 @@ index 0000000..a759a4b
 +    if(!us.local || them.local || !us.uid.eq(uid) || us.uid.same(them.uid) ||
 +       us.slot==them.slot) return InvalidReply;
 +    result.opponent=(us.external.ip==them.external.ip && them.hasLan)?them.lan:them.external;
++#ifdef WII_STAGING
++    // Both test processes are local. A desktop may advertise a separate LAN
++    // interface despite registering the ticket over loopback.
++    if(them.external.ip==0x7f000001 && result.opponent.ip!=0x7f000001)
++        result.opponent=them.external;
++    if(result.opponent.ip!=0x7f000001) return InvalidReply;
++#endif
 +    result.localPort=us.slot;
 +    result.remotePort=them.slot;
 +    result.localToken=token(id,us.externalText,us.slot);
@@ -2086,6 +2107,10 @@ index 0000000..a759a4b
 +            if(!once(flags,16) || !c.string(game) || !game.eq("RSBE01")) return Ignore;
 +        } else if(k.eq("match")) {
 +            if(!once(flags,32) || !c.number(index,0)) return Ignore;
++        } else if(k.eq("sp")) {
++            unsigned version;
++            if(!once(flags,32768) || !c.number(version,0xffffffffu)) return Ignore;
++            extra.smallPieces=version>=1;
 +        } else if(k.eq("sg")) {
 +            unsigned version;
 +            if(!once(flags,16384) || !c.number(version,0xffffffffu)) return Ignore;
@@ -2296,10 +2321,10 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..3ef1464
+index 0000000..2bdf870
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,451 @@
+@@ -0,0 +1,521 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/early.h"
@@ -2318,7 +2343,7 @@ index 0000000..3ef1464
 +struct Fixture {
 +    unsigned version;
 +    unsigned seat;
-+    char uid[64],key[256],selfCode[9],peerCode[9];
++    char uid[64],key[256],selfCode[9],peerCode[9],gameKey[64];
 +};
 +Fixture cfg;
 +Transport* udp;
@@ -2341,6 +2366,46 @@ index 0000000..3ef1464
 +        ++gameplayHints;
 +    if(probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
 +       probe.sim.remote.suggest(f,seq,p)) ++hints;
++}
++void publish(PPOM::Session& shadow) {
++        auto& block=PPOM::g_block;
++        shadow.lastWinner=255;
++        shadow.rules.valid=1;
++        shadow.rules.style=PPOM::STYLE_STOCK;
++        shadow.rules.stocks=4;
++        shadow.rules.timeMinutes=1;
++        shadow.rules.damageRatio=10;
++        if(cfg.version>=19) {
++            shadow.rules.teamAttack=1;
++            shadow.rules.pause=shadow.mode==PPOM::MODE_DIRECT;
++        }
++        block.session=shadow;
++        // Let the CSS construct before asking it to leave (the first tick
++        // has no panel yet on stock Dolphin with the MMU enabled).
++        block.session.state=PPOM::SS_LOBBY;
++        block.local.localPort=room.match.localPort-1;
++        block.local.state=PPOM::LS_CONNECTED;
++        block.local.directNumber=PPOM::QUEUE_PLAYBACK;
++        ++block.local.directJoin;
++        ++block.local.seq;
++}
++// Installed desktop peer uses its own simulation, never the synthetic link.
++void desktopSetup() {
++    if(room.state!=BothLocked) return;
++    if(!room.agreed.configured) {
++        if(room.match.host) room.configure(0xfedcba98u,1,0);
++        return;
++    }
++    static PPOM::Session shadow;
++    if(!shadow.seq) {
++        shadow.state=PPOM::SS_LOBBY;
++        shadow.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
++        shadow.numPlayers=2; shadow.game=1;
++        shadow.players[0].present=shadow.players[1].present=1;
++        if(!stageSession(room,shadow)) return;
++        publish(shadow);
++        OSReport("[BO-Wii] desktop setup stage=%u small=%u hints=%u\n",shadow.stageKind,room.peerSmallPieces,room.inputs.peerAccepts);
++    }
 +}
 +void exercise(unsigned now) {
 +    if(room.state==Present && !room.local.ready) {
@@ -2401,22 +2466,7 @@ index 0000000..3ef1464
 +        OSReport("[BO-Wii] mismatch frame=%u\n",frame); frame=601; return;
 +    }
 +    if(frame==600 && cfg.version>=5) {
-+        auto& block=PPOM::g_block;
-+        shadow.lastWinner=255;
-+        shadow.rules.valid=1;
-+        shadow.rules.style=PPOM::STYLE_STOCK;
-+        shadow.rules.stocks=4;
-+        shadow.rules.timeMinutes=1;
-+        shadow.rules.damageRatio=10;
-+        block.session=shadow;
-+        // Let the CSS construct before asking it to leave (the first tick
-+        // has no panel yet on stock Dolphin with the MMU enabled).
-+        block.session.state=PPOM::SS_LOBBY;
-+        block.local.localPort=room.match.localPort-1;
-+        block.local.state=PPOM::LS_CONNECTED;
-+        block.local.directNumber=PPOM::QUEUE_PLAYBACK;
-+        ++block.local.directJoin;
-+        ++block.local.seq;
++        publish(shadow);
 +    }
 +    if(frame==600)
 +        OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
@@ -2430,9 +2480,9 @@ index 0000000..3ef1464
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
-+    return ok && (cfg.version>=1 && cfg.version<=18) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
++    return ok && (cfg.version>=1 && cfg.version<=20) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
 +           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
-+           !cfg.selfCode[8] && !cfg.peerCode[8];
++           !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
 +}
 +}
 +void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
@@ -2556,9 +2606,46 @@ index 0000000..3ef1464
 +}
 +// Gameplay baseline. Consume only confirmed remote pads. The staging
 +// controllers are game-scripted or sampled from independent Dolphin pads.
-+void stagingMatch(unsigned game) {
++// First 133 bytes of Sarahkittyy's SetupKey for ordinary GC singles.
++// A diagnostic only. Never acknowledge a barrier using a partial key.
++void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
++    if(!mm || !rules || mm[0x13] || rules[5]==2) return;
++    const unsigned char* pads=(const unsigned char*)0x805b7480;
++    unsigned char key[133];
++    memcpy(key,mm+8,32);
++    // The installed 0.2.26 client records raw flags. Current upstream
++    // masks MM_DAMAGE_HIDDEN, so do not use this as a universal key.
++    for(unsigned i=0;i<4;++i) {
++        const auto* p=mm+0x98+0x5c*i;
++        memcpy(key+32+4*i,p,2);
++        memcpy(key+34+4*i,p+4,2);
++    }
++    memcpy(key+48,pads,48);
++    memcpy(key+96,pads+0xb5,4);
++    memcpy(key+100,rules,16);
++    key[112]=0;
++    key[116]=mm[0x29]&32;
++    memcpy(key+117,mm+0x30,16);
++    char hex[267];
++    for(unsigned i=0;i<266;++i)
++        hex[i]="0123456789abcdef"[(key[i/2]>>(i%2?0:4))&15];
++    hex[266]=0;
++    OSReport("[BO-Wii] setup prefix=%s\n",hex);
++}
++void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
 +    static unsigned tick,last=~0u,hash=2166136261u,waits;
 +    static bool failed;
++    if(cfg.version>=19) {
++        if(game==1 && last!=1) inspectSetup(mm,rules);
++        if(room.match.host && !room.haveInit && mm) {
++            memcpy(room.init,mm+8,sizeof room.init);
++            room.haveInit=true;
++            OSReport("[BO-Wii] desktop host init sent\n");
++        }
++        if(last==~0u) OSReport("[BO-Wii] desktop match frame=%u\n",game);
++        last=game;
++        return;
++    }
 +    if(cfg.version<7 || last==game || failed) return;
 +    if(!boDriveGame) {
 +        boDriveGame=1;
@@ -2713,7 +2800,7 @@ index 0000000..3ef1464
 +    if(udp->state()==Failed) { OSReport("[BO-Wii] bind failed\n"); udp=nullptr; return; }
 +    if(!attached && udp->state()==Searching) {
 +        id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
-+            "0.1.0","dev","Project+:00000000000000000000000000000000"};
++            "0.1.0","dev",cfg.gameKey};
 +        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
 +        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || (cfg.version>=7 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
 +        startTime=ms;
@@ -2728,7 +2815,15 @@ index 0000000..3ef1464
 +        PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
 +        requested=true;
 +    }
-+    if(menu.inRoom) exercise(ms);
++    if(menu.inRoom && cfg.version<19) exercise(ms);
++    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
++        room.inputs.hint=hint;
++        Pick p={};
++        p.ready=true; p.game=1; p.stage=1; p.kind=p.css=3; p.costume=2;
++        room.select(p);
++        OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
++    }
++    if(menu.inRoom && cfg.version>=19) desktopSetup();
 +    static unsigned lastScreen=~0u;
 +    auto& block=PPOM::g_block;
 +    static unsigned cssFrames;
@@ -3120,6 +3215,164 @@ index 0000000..5fa6083
 +if __name__=="__main__":
 +    import sys
 +    compare(Path(sys.argv[1]))
+diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
+new file mode 100644
+index 0000000..5aaa47f
+--- /dev/null
++++ b/game-code/PPOnline/tests/desktop_peer.py
+@@ -0,0 +1,152 @@
++"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
++from pathlib import Path
++import json
++import os
++import subprocess
++import sys
++import time
++
++def search(netplay,account,opponent,runner,evidence,unranked):
++    root=Path(__file__).resolve().parents[3]
++    sys.path[:0]=[str(root/"harness"),str(root/"harness/tools")]
++    os.environ["PPHARNESS_DOLPHIN"]=str(netplay/"Dolphin.exe")
++    import gameplay_rollback as G
++    from ppharness.client import HarnessClient
++    from ppharness.instance import find_free_port
++    cfg={"Online":{"UseDevServer":True,"MatchmakingPort":43314,"IPv6":False,
++                    "DevAccountsUrl":"http://127.0.0.1:18184","SaveReplays":False,"StreamGames":False}}
++    menu="--desktop-menu" in sys.argv
++    if menu:
++        # Desktop only. Match the Qt default and record the known Wi-Fi
++        # CSS warnings (docs/game-code.md). Never change stock Wii checks.
++        cfg["Interface"]={"UsePanicHandlers":False}
++    inst=G.make_instance("wii-desktop-peer",dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
++    user=inst.user_dir
++    inst.boot="netplay"
++    path=user/"Online/user.json"
++    created=False
++    child=c=None
++    try:
++        if menu:
++            (user/"Config/Logger.ini").write_text(
++                "[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nCOMMON = True\n"
++                "MASTER = True\nPOWERPC = True\nMEMMAP = True\nBRAWLBACK = True\n",
++                encoding="utf8")
++            from prepare_dolphin_wii import fat32,patch_sd,game_key
++            plugin="/Project+/pf/plugins/PPOnline.rel"
++            with (netplay/"pponline-sd/sd.raw").open("rb") as f:
++                data=fat32.Fat32(f).read_file(plugin)
++            if not data or b"bo-test.bin" in data:
++                raise ValueError("expected installed desktop plugin")
++            card=user/"Wii/sd.raw"
++            if card.is_symlink() or card.stat().st_nlink>1:
++                raise ValueError("expected private desktop card")
++            patch_sd.patch_image(card,[(data,plugin)])
++            print("Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
++        if path.exists() or path.parent.is_symlink() or path.parent.is_junction():
++            raise RuntimeError("desktop profile not isolated")
++        path.parent.mkdir(exist_ok=True)
++        with path.open("x",encoding="utf8") as f:
++            created=True
++            json.dump(account,f)
++        inst.port=find_free_port()
++        args=inst.build_args()
++        pos=args.index("-p")
++        args[pos:pos+2]=["-b"]
++        if Path(args[0]).resolve()!=Path(os.environ["PPHARNESS_DOLPHIN"]).resolve():
++            raise RuntimeError("unexpected client executable")
++        shots=evidence/"desktop"
++        shots.mkdir()
++        child=subprocess.Popen(["powershell.exe","-NoProfile","-File",runner,"-Exe",args[0],
++                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","180","-ShotDir",shots,"-ShotEvery","8",
++                    "-StopFile",evidence/"finished"])
++        c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,is_alive=lambda:child.poll() is None,timeout=10)
++        c.wait_state("running",timeout=40)
++        start=time.monotonic()
++        while not c.call("online_status")["logged_in"]:
++            if time.monotonic()-start>25: raise RuntimeError("desktop login timeout")
++            time.sleep(.2)
++        print("Desktop signed in with isolated account")
++        common=dict(session="auto",backend="gameplay",delay=2,region_set="gp-v29")
++        if c.call("online_status").get("uid")!=account["uid"]:
++            raise RuntimeError("unexpected desktop identity")
++        if menu:
++            sys.path.insert(0,str(root/"harness/tests"))
++            from types import SimpleNamespace
++            from test_online_game import Game,ppom
++            from ppharness import brawl as B
++            inst.client=c
++            g=Game(inst,SimpleNamespace(display_name="Blue"),evidence)
++            g.shot=lambda name: print("Desktop menu",name,flush=True)
++            c.online_session_backend("gameplay")
++            g.to_main_menu()
++            g.to_online_page()
++            g.to_css("unranked" if unranked else "direct")
++            B.write_rules(c, stocks=4, minutes=1, items_off=True)
++            ppom.allow_test_rules(c)
++            if unranked:
++                n=g.finds()
++                g.press_until("START",lambda:g.finds()>n,"find opponent")
++            else:
++                g.open_keypad()
++                g.type_code(opponent)
++        elif unranked: c.call("mm_search",mode="unranked",**common)
++        else: c.call("mm_search_direct",code=opponent,**common)
++        locked=False
++        previous=None
++        until=time.monotonic()+50
++        while time.monotonic()<until:
++            mm=c.call("mm_status")
++            gp=c.call("gprb_status")
++            state=(mm["state"],gp.get("phase"),mm.get("match",{}).get("is_host") if mm.get("match") else None)
++            ready=(gp.get("peer") or {}).get("lock",{}).get("ready")
++            state+=(ready,gp.get("setup_hash"))
++            if state!=previous:
++                print("Desktop",state,flush=True)
++                previous=state
++            if menu and ready and state[1]=="connected" and not locked:
++                locked=True
++                print("Desktop locked",flush=True)
++            if locked and state[1]=="idle": return False
++            if menu and locked and state[1] in ("barrier","running","playing"):
++                time.sleep(6)
++                return True
++            if not menu and state[:2]==("connection_success","connected"):
++                time.sleep(4)
++                gp=c.call("gprb_status")
++                print("Desktop peer lock",(gp.get("peer") or {}).get("lock",{}).get("ready"),
++                      "phase",gp.get("phase"))
++                return True
++            time.sleep(.25)
++        return False
++    finally:
++        if c:
++            try: c.quit()
++            except Exception: pass
++            c.close()
++            inst.client=None
++        (evidence/"finished").touch()
++        if child: child.wait(timeout=20)
++        log=user/"Logs/dolphin.log"
++        if log.exists():
++            import re
++            lines=log.read_text(errors="replace").splitlines()
++            for x in lines:
++                if any(key in x for key in ("init block differs","waiting for the host","at the barrier","setup from the host")):
++                    print("Desktop setup",x[:128])
++                prefix=re.search(r"at the barrier .*setup [0-9a-f]{16}: ([0-9a-f]{266})",x)
++                if prefix:
++                    (evidence/"desktop-prefix").write_text(prefix[1])
++            warnings=[x for x in lines
++                      if "Invalid write" in x or "Invalid read" in x or "Unhandled Exception" in x]
++            pcs=sorted(set(re.findall(r"PC = (0x[0-9a-fA-F]+)",chr(10).join(warnings))))
++            for line in warnings[:6]:
++                print("Desktop memory",line[:135])
++            print("Desktop diagnostic",len(warnings),"memory warnings",pcs[:12])
++            if any(not re.search(r"PC = 0x(?:801491e8|80145bb8)",x,re.I) for x in warnings):
++                (evidence/"desktop-unexpected-warning").touch()
++        if created and path.is_file() and not path.is_symlink() and not path.parent.is_junction() and not path.parent.is_symlink():
++            path.unlink(missing_ok=True)
++        inst.cleanup(True)
++        if (evidence/"desktop-unexpected-warning").exists():
++            raise ValueError("unexpected desktop memory warning")
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
 index 0000000..188fa6e
@@ -3282,10 +3535,10 @@ index 0000000..188fa6e
 +}
 diff --git a/game-code/PPOnline/tests/prepare_dolphin_wii.py b/game-code/PPOnline/tests/prepare_dolphin_wii.py
 new file mode 100644
-index 0000000..e236472
+index 0000000..fda2d75
 --- /dev/null
 +++ b/game-code/PPOnline/tests/prepare_dolphin_wii.py
-@@ -0,0 +1,64 @@
+@@ -0,0 +1,77 @@
 +"""Make an isolated stock Dolphin user folder for testing. No profiles or keys."""
 +import argparse
 +from hashlib import sha256
@@ -3300,6 +3553,19 @@ index 0000000..e236472
 +sys.path.insert(0,str(root/"tools/sdcard"))
 +import fat32
 +import patch_sd
++
++def game_key(boot,raw):
++    """Match Sarahkittyy's GameBuild::MakeKey using the actual staged files."""
++    text="boot="+sha256(boot.read_bytes()).hexdigest()+"\n"
++    with raw.open("rb") as f:
++        card=fat32.Fat32(f)
++        for name in ("NETPLAY.GCT","NETBOOST.GCT","RSBE01.GCT","BOOST.GCT"):
++            try:
++                digest=sha256(card.read_file("/Project+/"+name)).hexdigest()
++            except FileNotFoundError:
++                digest="-"
++            text+=name+"="+digest+"\n"
++    return "Project+:"+sha256(text.encode()).hexdigest()[:32]
 +
 +def prepare(netplay,iso,plugin,out):
 +    if out.exists() or out.is_symlink():
@@ -3352,12 +3618,12 @@ index 0000000..e236472
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
 diff --git a/game-code/PPOnline/tests/scene_hidden.ps1 b/game-code/PPOnline/tests/scene_hidden.ps1
 new file mode 100644
-index 0000000..40eacd5
+index 0000000..7b59f82
 --- /dev/null
 +++ b/game-code/PPOnline/tests/scene_hidden.ps1
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,78 @@
 +# Isolated Windows Dolphin integration test. Only the child started here is stopped.
-+param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0)
++param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "")
 +$code = @'
 +using System; using System.Runtime.InteropServices;
 +public static class HD {
@@ -3413,6 +3679,7 @@ index 0000000..40eacd5
 +    $next = $ShotEvery
 +    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
 +        if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
++        if ($StopFile -and (Test-Path -LiteralPath $StopFile)) { break }
 +        if ($ShotEvery -gt 0 -and $ShotDir -and $clock.Elapsed.TotalSeconds -ge $next) {
 +            $target = Join-Path $ShotDir ("shot-{0:D3}s.png" -f $next)
 +            [HD]::Shot($desk, $pi.pid, $target) | Out-Null
@@ -3495,11 +3762,12 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..1429815
+index 0000000..a8e8967
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,175 @@
+@@ -0,0 +1,209 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
++import sys
 +import os
 +import time
 +import re
@@ -3562,7 +3830,7 @@ index 0000000..1429815
 +        assert min(stats)>0, "test traffic did not cross the impairment relay"
 +
 +
-+from prepare_dolphin_wii import prepare,patch_sd
++from prepare_dolphin_wii import prepare,patch_sd,game_key
 +
 +@contextmanager
 +def profile():
@@ -3585,7 +3853,8 @@ index 0000000..1429815
 +                        raise
 +                    time.sleep(1)
 +
-+def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False):
++def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False,desktop=False):
++    if desktop and (classic or game or scene or controllers or jitter): raise ValueError("desktop lobby only")
 +    controllers=controllers or classic
 +    if controllers and not game: raise ValueError("controller sampling requires --game")
 +    scene=scene or game
@@ -3598,7 +3867,14 @@ index 0000000..1429815
 +    evidence=Path(tempfile.mkdtemp(prefix="bo-evidence-"))
 +    print("Evidence",evidence,flush=True)
 +    identities=[None,None]
++    stop=evidence/"finished"
 +    def seat(i):
++        if desktop and i:
++            from desktop_peer import search
++            try:
++                return search(netplay,blue,red["connectCode"],runner,evidence,unranked)
++            finally:
++                stop.touch()
 +        auth=[red,blue][i]
 +        codes=[player["connectCode"].encode("ascii") for player in (auth,[red,blue][1-i])]
 +        assert all(0<len(code)<9 for code in codes)
@@ -3607,7 +3883,7 @@ index 0000000..1429815
 +        with profile() as base:
 +            user=Path(base)/"user"
 +            prepare(netplay,iso,rel,user)
-+            if scene:
++            if scene or desktop:
 +                ini=user/"Config/Dolphin.ini"
 +                ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
 +            if controllers:
@@ -3625,13 +3901,14 @@ index 0000000..1429815
 +                        "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
 +                        "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
 +                        encoding="utf8")
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
++            if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64s2x",(19 if desktop else 1)+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode()),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
 +            subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
 +                            "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-+                            "-Seconds","360" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
++                            "-StopFile",stop,"-Seconds","360" if game else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out],check=True)
 +            time.sleep(2)  # Allow the stopped process to release shader files.
 +            log=(user/"Logs/dolphin.log").read_text(errors="replace")
 +            if game:
@@ -3653,6 +3930,14 @@ index 0000000..1429815
 +                    if not commits or min(map(int,commits[-1]))<1:
 +                        raise ValueError("no early Classic Controller input confirmed")
 +                    print("Classic tick, early used and queued",commits[-1])
++            if desktop:
++                print("Wii states",[line.split("[BO-Wii] ")[-1] for line in relevant
++                     if "[BO-Wii] ticket=" in line or "desktop lobby" in line])
++                if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
++                    raise ValueError("Wii memory fault")
++                if "--desktop-menu" in sys.argv and "desktop match frame=" not in log:
++                    raise ValueError("Wii gameplay entry missing")
++                return any("[BO-Wii] desktop lobby " in l for l in relevant)
 +            if game and not any("anchor tick=600 " in l for l in relevant):
 +                raise ValueError("pad restore diagnostics missing")
 +            if game and not any("play=600 " in l for l in relevant):
@@ -3667,6 +3952,22 @@ index 0000000..1429815
 +        ok=list(pool.map(seat,(0,1)))
 +    if not all(ok):
 +        raise RuntimeError(f"Native P2P not confirmed {ok}")
++    if desktop:
++        if "--desktop-menu" in sys.argv:
++            log=(evidence/"0/network.log").read_text()
++            found=re.findall(r"setup prefix=([0-9a-f]{266})",log)
++            # The frame counter may restart at one after scene loading.
++            if len(set(found))!=1:
++                raise ValueError("missing or inconsistent Wii setup prefix")
++            peer=bytes.fromhex((evidence/"desktop-prefix").read_text())
++            local=bytes.fromhex(found[0])
++            if peer!=local:
++                positions=[i for i in range(len(local)) if i>=len(peer) or peer[i]!=local[i]]
++                raise ValueError(f"Desktop and Wii setup prefix differs at offsets {positions}")
++            print("PASS desktop barrier and native setup prefix (133 bytes), gameplay sync untested")
++        else:
++            print("PASS desktop gameplay backend and native Wii lobby connected")
++        return
 +    if game:
 +        from check_match import compare
 +        compare(evidence)
@@ -4286,7 +4587,7 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..1a08727
+index 0000000..a0df346
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
 @@ -0,0 +1,147 @@
@@ -4380,7 +4681,7 @@ index 0000000..1a08727
 +            red,blue=identity("Red"),identity("Blue")
 +        if "--stock" in sys.argv:
 +            from stock_pair import run_pair
-+            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv)
++            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv,"--desktop" in sys.argv)
 +            if paired and result:
 +                from stock_stats import report
 +                report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")
@@ -4390,7 +4691,7 @@ index 0000000..1a08727
 +                request("auth/logout",{},console,204)
 +                request("me",token=console,expect=401)
 +                assert profile==request("me/user-json",token=pc)
-+            if paired: print("PASS both sessions retained through game and PC survives game logout")
++            if paired: print("PASS both sessions retained and PC survives game logout")
 +            raise SystemExit(0)
 +        pc=sessions["Red"]
 +        second=identity("Red")
@@ -4439,10 +4740,10 @@ index 0000000..1a08727
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..117423e
+index 0000000..921a620
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,506 @@
+@@ -0,0 +1,512 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -4480,7 +4781,9 @@ index 0000000..117423e
 +    m.remotePort=2;
 +    m.host=true;
 +    Pick parsed={};
-+    return parseRoom(buf,n,m,parsed);
++    Offer extra={};
++    Control status=parseRoom(buf,n,m,parsed,&extra);
++    return status==StateMessage && extra.smallPieces?3:status;
 +}
 +// Synthetic hook confirmations, never compiled into the REL.
 +API int gate(unsigned now) {
@@ -4847,6 +5150,10 @@ index 0000000..117423e
 +        raw=data(obj)
 +        return client.inspectRoom(raw,len(raw))
 +    assert check(message)==1
++    assert check(dict(message,sp=0))==1
++    assert check(dict(message,sp=1))==3
++    for value in ("1",True,-1,4294967296):
++        assert not check(dict(message,sp=value))
 +    assert check(dict(t="leave",slot=1,v=1))==2
 +    for change in (dict(slot=0),dict(host=True),dict(match=1),dict(game="XXXX"),dict(v=2)):
 +        assert not check(dict(message,**change))

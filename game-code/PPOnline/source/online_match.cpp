@@ -49,7 +49,7 @@ extern "C" {
 
 #ifdef WII_STAGING
 #include <OS/OSError.h>
-namespace wii { void stagingMatch(unsigned); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
+namespace wii { void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
 
@@ -1147,7 +1147,7 @@ namespace OnlineMatch {
             static bool reported;
             if(!ended) {
                 reported=false;
-                wii::stagingMatch(*(u32*)GAME_FRAME);
+                wii::stagingMatch(*(u32*)GAME_FRAME,gg(8),gg(0x1c));
             } else if(!reported) {
                 reported=true;
                 // Staging only supports the agreed two-player stock fixture.

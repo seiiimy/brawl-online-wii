@@ -203,6 +203,13 @@ TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char
     if(!us.local || them.local || !us.uid.eq(uid) || us.uid.same(them.uid) ||
        us.slot==them.slot) return InvalidReply;
     result.opponent=(us.external.ip==them.external.ip && them.hasLan)?them.lan:them.external;
+#ifdef WII_STAGING
+    // Both test processes are local. A desktop may advertise a separate LAN
+    // interface despite registering the ticket over loopback.
+    if(them.external.ip==0x7f000001 && result.opponent.ip!=0x7f000001)
+        result.opponent=them.external;
+    if(result.opponent.ip!=0x7f000001) return InvalidReply;
+#endif
     result.localPort=us.slot;
     result.remotePort=them.slot;
     result.localToken=token(id,us.externalText,us.slot);
@@ -333,6 +340,10 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             if(!once(flags,16) || !c.string(game) || !game.eq("RSBE01")) return Ignore;
         } else if(k.eq("match")) {
             if(!once(flags,32) || !c.number(index,0)) return Ignore;
+        } else if(k.eq("sp")) {
+            unsigned version;
+            if(!once(flags,32768) || !c.number(version,0xffffffffu)) return Ignore;
+            extra.smallPieces=version>=1;
         } else if(k.eq("sg")) {
             unsigned version;
             if(!once(flags,16384) || !c.number(version,0xffffffffu)) return Ignore;
