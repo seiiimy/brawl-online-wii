@@ -6,6 +6,7 @@ import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from account_window import AccountWindow
+from volumes import cards,verify_volume
 from card import inspect, prepare, download, PACKS
 
 def main():
@@ -52,15 +53,56 @@ def main():
     row=ttk.Frame(panel)
     row.pack(fill="x",pady=6)
     ttk.Entry(row,textvariable=path,state="readonly").pack(side="left",fill="x",expand=True)
+    selected=None
+    def select_target(folder,expected=None):
+        nonlocal selected
+        path.set("")
+        selected=None
+        for button in install_buttons:
+            button.configure(state="disabled")
+        try:
+            folder=Path(folder).resolve(strict=True)
+            selected=verify_volume(folder,expected)
+            detail=inspect(folder)
+            if (folder/"Project+/NETPLAY.GCT").exists():
+                raise ValueError(detail)
+            if folder.name.lower() in ("apps","project+","private"):
+                raise ValueError("Select the card root or an empty staging folder.")
+            path.set(str(folder))
+            status.configure(text=(selected.label()+"   " if selected else "")+detail)
+            for button in install_buttons:
+                button.configure(state="normal")
+        except (OSError,ValueError) as exc:
+            status.configure(text=str(exc))
     def choose():
         folder=filedialog.askdirectory(mustexist=True,title="Choose the card root or a staging folder")
         if folder:
-            path.set(folder)
-            status.configure(text=inspect(Path(folder)))
-            for button in buttons[2:]:
-                button.configure(state="normal")
+            select_target(folder)
+    def detect():
+        choices=cards()
+        if not choices:
+            status.configure(text="No removable cards found. Insert a card and retry or choose a folder.")
+            return
+        if len(choices)==1:
+            item=choices[0][0]
+            select_target(item.root,item)
+            return
+        dialog=tk.Toplevel(root)
+        dialog.title("Select your Wii card")
+        dialog.transient(root)
+        dialog.configure(bg="#1f1f1f")
+        ttk.Label(dialog,text="Check the drive letter and free space before choosing.").pack(padx=16,pady=12)
+        def pick(item):
+            dialog.destroy()
+            select_target(item.root,item)
+        for item,caption in choices:
+            ttk.Button(dialog,text=caption,command=lambda v=item:pick(v)).pack(fill="x",padx=16,pady=4)
+        ttk.Button(dialog,text="Cancel",command=dialog.destroy).pack(pady=12)
+        dialog.grab_set()
     browse=ttk.Button(row,text="Choose folder...",command=choose)
     browse.pack(side="right")
+    find=ttk.Button(row,text="Find SD card",command=detect)
+    find.pack(side="right",padx=4)
     opts=tk.Frame(panel,bg="#1f1f1f")
     opts.pack(fill="x")
     combos=[]
@@ -104,6 +146,12 @@ def main():
     def start(write):
         target=Path(path.get())
         kind,mode=edition.get(),method.get()
+        expected=selected
+        try:
+            verify_volume(target,expected)
+        except (OSError,ValueError) as exc:
+            status.configure(text=str(exc))
+            return
         if write and not messagebox.askokcancel("Prepare Project+",
             f"Install missing {kind} files for {mode} in {target}?\nNo formatting or game copying."):
             return
@@ -114,13 +162,19 @@ def main():
                 cache=Path(os.getenv("LOCALAPPDATA",Path.home()))/"BrawlWii"/"downloads"
                 progress("Opening official release",0,1)
                 archive=available.get(kind) or download(cache,kind,lambda n,t:progress("Downloading Project+ "+kind,n,t))
-                count=prepare(target,archive,kind,mode.startswith("Hackless"),write,progress)
+                count=prepare(target,archive,kind,mode.startswith("Hackless"),write,progress,expected)
                 if not write and count:
                     msg=f"{count} files missing. Choose Install to add them."
                 elif mode.startswith("Hackless"):
                     msg="Base verified. Use the Project+ hackless disc instructions."
                 else:
                     msg="Base verified. Open Project+ Launcher in the Homebrew Channel with your "+mode+" game available."
+                verify_volume(target,expected)
+                if not count or write:
+                    if expected and expected.root==target:
+                        msg="Safely eject the card. "+msg
+                    else:
+                        msg="Copy this folder's contents to the root of a FAT32 card. "+msg
                 events.put(("done",msg,100))
             except Exception as exc:
                 events.put(("error",str(exc),0))
@@ -144,17 +198,29 @@ def main():
         root.after(100,poll)
     account=ttk.Button(actions,text="Account",command=lambda:AccountWindow(root))
     account.pack(side="left")
-    buttons=[browse,local]
+    buttons=[browse,local,find]
+    install_buttons=[]
     for name,write in [("Verify files",False),("Install missing files",True)]:
         b=ttk.Button(actions,text=name,style="Primary.TButton" if write else "TButton",command=lambda w=write:start(w),state="disabled")
         b.pack(side="right",padx=4)
         buttons.append(b)
+        install_buttons.append(b)
     import sys
     if "--smoke" in sys.argv:
         def smoke():
             root.update_idletasks()
             if (root.winfo_ismapped() and edition.get()=="Lite" and method.get()=="Disc"
-                    and all("disabled" in b.state() for b in buttons[2:])):
+                    and all("disabled" in b.state() for b in install_buttons)):
+                import tempfile
+                with tempfile.TemporaryDirectory() as folder:
+                    select_target(folder)
+                    if not path.get() or any("disabled" in b.state() for b in install_buttons):
+                        os._exit(3)
+                    (Path(folder)/"Project+").mkdir()
+                    (Path(folder)/"Project+/NETPLAY.GCT").touch()
+                    select_target(folder)
+                    if path.get() or not all("disabled" in b.state() for b in install_buttons):
+                        os._exit(4)
                 view=AccountWindow(root)
                 view.withdraw()
                 if "Sign in" not in view.actions:

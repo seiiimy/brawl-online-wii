@@ -35,6 +35,18 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 09:13 Phoenix
+
+Windows setup preview 5 adds Find SD card, Windows drive and filesystem
+checks, volume changes and write flushing. Verified both 3.2.1 archives
+in separate disposable staging folders. Each installed 3,713 base files,
+then three additional Hackless files, with zero missing on both rechecks.
+Nine card and Friends tests passed, including simulated media swaps.
+The packaged UI smoke test exercised a staging folder, rejected desktop
+Netplay media and opened the Account window. No physical card was attached.
+SHA-256 cec6f3d5790e585d82b793411bec65d2507ed8614ca2709241202f2add6a1875.
+This preview does not install online play, pair a Wii or auto-update.
+
 ### December 12 at 09:08 Phoenix
 
 Run 95 used 33e21c8, run 88 plus --heap-audit. The GameCube Smooth

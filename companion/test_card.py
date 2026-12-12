@@ -4,6 +4,7 @@ import tempfile
 import unittest
 import zipfile
 from unittest.mock import patch
+from volumes import Volume,verify_volume
 import card
 
 class Setup(unittest.TestCase):
@@ -23,6 +24,30 @@ class Setup(unittest.TestCase):
         self.addCleanup(p.stop)
     def install(self,write=True,hackless=False):
         return card.prepare(self.root,self.archive,"Test",hackless,write)
+    def test_media(self):
+        item=Volume(self.root,"FAT32",17,True)
+        item.check(self.root)
+        with self.assertRaises(ValueError):
+            item.check(self.root/"apps")
+        for fs in ("NTFS","exFAT","FAT",""):
+            with self.assertRaises(ValueError):
+                Volume(self.root,fs,17,True).check(self.root)
+        other=Volume(self.root,"FAT32",18,True)
+        with patch("volumes.volume",return_value=other):
+            with self.assertRaisesRegex(ValueError,"drive changed"):
+                verify_volume(self.root,item)
+        with patch("volumes.volume",side_effect=[item,other]):
+            with self.assertRaisesRegex(ValueError,"drive changed"):
+                self.install()
+        self.assertFalse(list(self.root.iterdir()))
+    def test_swap_before_boot(self):
+        item=Volume(self.root,"FAT32",17,True)
+        other=Volume(self.root,"FAT32",18,True)
+        with patch("volumes.volume",side_effect=[item,item,other]):
+            with self.assertRaisesRegex(ValueError,"drive changed"):
+                self.install()
+        self.assertTrue((self.root/"Project+/RSBE01.GCT").exists())
+        self.assertFalse((self.root/"apps/project+/boot.dol").exists())
     def test_resume(self):
         self.assertEqual(self.install(False),2)
         self.assertFalse(list(self.root.iterdir()))

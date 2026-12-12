@@ -2,11 +2,14 @@
 
 Brawl Online by Sarahkittyy. Wii development by Seimy.
 
-Use [BrawlWiiSetupPreview.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-4) on Windows or run `py -3.12 companion.py`.
+Use [BrawlWiiSetupPreview.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-5) on Windows or run `py -3.12 companion.py`.
 The app installs the official Project+ 3.2.1 Wii base. The network plugin
 is still under test and is excluded. This download contains no game data.
 
-1. Choose the root of a FAT32 SD card or a clean folder for staging.
+1. Insert the FAT32 SD card and choose Find SD card. Check the drive
+   letter and free space. Windows may also list other removable drives.
+   When more than one is available, select the correct one. If your reader
+   is missing, use Choose folder to pick the root or a clean staging folder.
    Copy the contents of a staging folder to the card root when ready.
    Keep the desktop Netplay image separate.
 2. Pick Lite or Full. If you already downloaded the official 3.2.1 Wii
@@ -20,7 +23,10 @@ is still under test and is excluded. This download contains no game data.
 4. Choose Verify files after copying. A conflict stops installation.
    Use a fresh folder if switching editions. The checker verifies release
    files only. Extra custom files may affect compatibility.
-5. Safely eject. For Homebrew Channel, insert your US Brawl disc or connect
+5. If the drive changes, reselect the card. The app checks the Windows
+   volume before starting, periodically while copying and before writing
+   boot.dol. Keep the card connected until verification finishes.
+6. Safely eject. For Homebrew Channel, insert your US Brawl disc or connect
    your already configured USB game drive and start Project+ Launcher.
    For alternate launch requirements see [Project+](https://projectplusgame.com/).
    Setup never formats media, installs system software or configures a USB drive.
@@ -36,7 +42,7 @@ client or test fixture still handles the Direct match.
 
 ## Account preview in this branch
 
-Preview 4 includes the desktop account and Friends screens. The app is a community port of Sarahkittyy's
+Preview 5 includes the desktop account and Friends screens. The app is a community port of Sarahkittyy's
 Brawl Online, with Wii development by Seimy. The Account window uses
 brawlonline.net over HTTPS. Local testing used only the temporary server.
 

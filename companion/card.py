@@ -4,6 +4,7 @@ from pathlib import Path
 import shutil
 import tempfile
 import zipfile
+from volumes import verify_volume
 from releases import verify, download, PACKS
 
 def inspect(root):
@@ -25,8 +26,9 @@ def check_file(path,entry):
             crc=zipfile.crc32(block,crc)
         return crc==entry.CRC
 
-def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *args: None):
+def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *args: None,expected=None):
     root=root.resolve(strict=True)
+    selected=verify_volume(root,expected)
     if not root.is_dir() or root.name.lower() in ("project+","apps","private"):
         raise ValueError("Select the card root or an empty staging folder.")
     if (root/"Project+/NETPLAY.GCT").exists():
@@ -64,6 +66,8 @@ def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *arg
         # Publish the executable last. A retry resumes at missing files.
         missing.sort(key=lambda pair: pair[0].name=="boot.dol")
         for i,(path,m) in enumerate(missing):
+            if selected and (i%20==0 or path.name=="boot.dol"):
+                verify_volume(root,selected)
             if i%20==0:
                 progress("Installing and checking files",i,len(missing))
             path.parent.mkdir(parents=True,exist_ok=True)
@@ -72,6 +76,8 @@ def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *arg
                 try:
                     with z.open(m) as source:
                         shutil.copyfileobj(source,tmp,1024*1024)
+                    tmp.flush()
+                    os.fsync(tmp.fileno())
                     tmp.close()
                     if not check_file(part,m):
                         raise IOError(f"Read-back failed for {path}")
