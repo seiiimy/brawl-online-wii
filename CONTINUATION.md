@@ -35,6 +35,23 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 11:51 Phoenix
+
+See COMPACT-REPLAY.md and converted-pad-results.json. The converted
+game pad check now sees the stale A press on Marth one tick before the
+action and RNG differ. Reproduce with the second-port four-tick command.
+A six-tick branch with two release ticks passes on both ports under
+736 KiB using --small-journal. The seven-tick Battlefield attack passed
+again with both pad checks. These are offline controls. Never silently
+insert releases or treat the six-tick case as fixing the held-input case.
+
+Next trace the input conversion at gfPadSystem::updateGamePads and
+ipSwitch before fighter consumption. Paused post-frame restoration of
+the game pads is too late. Additional private tests restored the queue,
+WiiPad, P+ per-port records and pad scratch, replay buffers and global
+heaps without fixing the issue. Keep experiments isolated. No change
+to the network plugin or Windows preview in this commit.
+
 ### December 12 at 11:30 Phoenix
 
 Windows setup preview 6 adds automatic Direct and Unranked history

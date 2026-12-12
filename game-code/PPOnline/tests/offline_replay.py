@@ -4,7 +4,7 @@ import re
 import subprocess
 
 
-def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False):
+def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False,small=False):
     c.pause()
     for p in range(2):
         c.pad_set(p)
@@ -43,6 +43,13 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         if len(players)!=2 or any(p.x is None or p.action is None for p in players):
             raise RuntimeError("expected two active fighters")
         row={f"p{i}.{k}":v for i,p in enumerate(players) for k,v in vars(p).items()}
+        # Compare converted in-game GC pads, not just the pad-thread
+        # samples. A held button can survive one poll after a rewind.
+        game_pads=c.read_mem(0x805bacc0+0x444,128)
+        if len(game_pads)!=128:
+            raise RuntimeError("incomplete game pads")
+        for p in range(2):
+            row[f"p{p}.gamePad"]=game_pads[p*64:(p+1)*64]
         counters=brawl.read_frame_counters(c.read_mem)
         for k in ("game_frame","persistent"):
             row[k]=counters[k]
@@ -136,7 +143,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
             raise RuntimeError("fixture reload failed")
 
     exe=Path(tmp)/"replay.exe"
-    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",
+    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",*(["-DBO_SPARSE_SMALL"] if small else []),
                     Path(__file__).with_name("sparse_probe.cpp"),"-o",exe],check=True)
     def attempt():
         reset()
@@ -149,7 +156,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         captures=[snapshot()]
         wrong=advance(False,depth,captures)
         changes=compare(clean,wrong)
-        if not any(k.startswith(f"p{port}.") for fields in changes for k in fields):
+        if not any(k.startswith(f"p{port}.") and not k.endswith(".gamePad") for fields in changes for k in fields):
             raise RuntimeError("wrong pad did not change the observed fighter state")
         if spans()!=ranges:
             raise RuntimeError("game allocations changed")
@@ -167,10 +174,10 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         if len(restored)!=extent:
             raise RuntimeError("truncated rewind")
         timings=None
-        if powerpc and depth==7:
+        if powerpc and depth==max_depth:
             import sparse_timing
             ppc,timings=sparse_timing.main(list(map(project,[warm]+captures)),
-                                             [j-i for i,j in plan]+([len(pad)] if pad else []))
+                                             [j-i for i,j in plan]+([len(pad)] if pad else []),small)
             if timings["storageBytes"]>limit:
                 raise RuntimeError("PowerPC storage over budget")
             if ppc!=restored:
@@ -202,6 +209,8 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
                     wrongTicks=sum(bool(d) for d in changes),initial=initial,
                     different=[dict(tick=i+1,fields=d) for i,d in enumerate(differences) if d],
                     matched=not initial and not any(differences))
+        result["gamePadChecks"]=len(clean)*2
+        result["releaseTicks"]=2 if depth>=5 else 0
         if timings:
             result["powerpc"]=timings
         print(result,flush=True)

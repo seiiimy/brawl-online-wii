@@ -88,3 +88,40 @@ of duplicate presentation and safe recovery on overflow are still open.
 This code is isolated from matchmaking. The network plugin still waits
 for confirmed controls. The earlier WordUndo baseline is reproducible
 from commit 9c26170.
+
+## Converted controller checks and a second matchup
+
+The earlier 24 cases in compact-replay-results.json measured fighter
+and RNG agreement. They predate the converted controller checks. The
+current harness also compares each entire 64-byte game pad after
+conversion, for both players on every tick. Read converted-pad-results.json
+for the new runs, including the failing case. Do not count a clean memory
+restore as success when any later field differs.
+
+Run these as separate commands. The third is a regression reproducer
+and should currently exit with a mismatch. A sweep uses PowerPC only
+at the largest requested depth. The optional smaller journal uses one
+parity bank of 66 pages and rebuilds parity during a second scan. This
+trades time and tolerance for simultaneous changes for more log space.
+
+```sh
+python tests/snapshot_pressure.py --versus mario marth final_destination --small-journal --powerpc --trim-resources --attack --offline-replay 6 fd1.json
+python tests/snapshot_pressure.py --versus mario marth final_destination --small-journal --powerpc --trim-resources --attack --second-port --offline-replay 6 fd2.json
+python tests/snapshot_pressure.py --versus mario marth final_destination --small-journal --powerpc --trim-resources --attack --second-port --offline-replay 4 held.json
+python tests/snapshot_pressure.py --powerpc --trim-resources --attack --offline-replay 7 bf.json
+```
+
+The six-tick attack script holds the wrong buttons for four ticks and
+releases for two. Both ports passed, including eight subsequent ticks.
+Peak storage was 749,969 bytes, leaving 3,695 bytes. The original two-bank
+journal ran out of capacity during the fifth capture in a seven-tick test
+of this matchup. The six-tick tests took 13.79 to 14.13 emulated ms per
+capture and 11.31 to 11.37 ms to restore. No online use is enabled.
+
+The four-tick test holds attack through the rewind. On the second
+port the raw pad samples matched, but the game saw a stale A press on
+the first tick. Action, motion and RNG diverged on tick two. Changing
+the order of release changes the outcome. Neither the queue nor extra
+P+ input regions alone fixed it. A future in-game resimulation needs
+control of the converted inputs at consumption time. Adding neutral
+ticks to an actual match would change the game and add delay.

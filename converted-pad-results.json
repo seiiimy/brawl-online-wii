@@ -1,0 +1,331 @@
+{
+  "scope": "Offline temporary profiles. Includes failing tests. No network or console measurements.",
+  "runs": [
+    {
+      "cases": [
+        {
+          "port": 0,
+          "depth": 6,
+          "action": true,
+          "frames": 14,
+          "imageBytes": 14603264,
+          "captureBytes": 1356800,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 116,
+          "undoBytes": 474393,
+          "totalBytes": 725157,
+          "writes": 88,
+          "writtenBytes": 296720,
+          "wrongTicks": 5,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "gamePadChecks": 28,
+          "releaseTicks": 2,
+          "powerpc": {
+            "spans": 53,
+            "edgeCopies": 68,
+            "layoutBytes": 24836,
+            "captureTicks": [
+              838021,
+              858013,
+              856009,
+              854263,
+              853376,
+              855465
+            ],
+            "restoreTicks": 690717,
+            "storageBytes": 749969,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 6,
+          "action": true,
+          "frames": 14,
+          "imageBytes": 14603264,
+          "captureBytes": 1356800,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 79,
+          "undoBytes": 471718,
+          "totalBytes": 722482,
+          "writes": 81,
+          "writtenBytes": 283792,
+          "wrongTicks": 5,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "gamePadChecks": 28,
+          "releaseTicks": 2,
+          "powerpc": {
+            "spans": 53,
+            "edgeCopies": 68,
+            "layoutBytes": 24836,
+            "captureTicks": [
+              837624,
+              849290,
+              844355,
+              851176,
+              844083,
+              856317
+            ],
+            "restoreTicks": 686929,
+            "storageBytes": 747294,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 4,
+          "action": true,
+          "frames": 12,
+          "imageBytes": 14603264,
+          "captureBytes": 1356800,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 46,
+          "undoBytes": 312627,
+          "totalBytes": 563391,
+          "writes": 84,
+          "writtenBytes": 292496,
+          "wrongTicks": 3,
+          "initial": [],
+          "different": [
+            {
+              "tick": 1,
+              "fields": [
+                "p1.gamePad"
+              ]
+            },
+            {
+              "tick": 2,
+              "fields": [
+                "p1.action",
+                "p1.gamePad",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 3,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.gamePad",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 4,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 5,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 6,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 7,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 8,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 9,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 10,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 11,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 12,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            }
+          ],
+          "matched": false,
+          "gamePadChecks": 24,
+          "releaseTicks": 0,
+          "powerpc": {
+            "spans": 53,
+            "edgeCopies": 68,
+            "layoutBytes": 24836,
+            "captureTicks": [
+              837553,
+              849645,
+              844485,
+              850961
+            ],
+            "restoreTicks": 532631,
+            "storageBytes": 588203,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": false,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    },
+    {
+      "cases": [
+        {
+          "port": 0,
+          "depth": 7,
+          "action": true,
+          "frames": 15,
+          "imageBytes": 14603264,
+          "captureBytes": 1315840,
+          "limitBytes": 753664,
+          "hotPages": 134,
+          "coldChanges": 139,
+          "undoBytes": 380033,
+          "totalBytes": 719965,
+          "writes": 88,
+          "writtenBytes": 297424,
+          "wrongTicks": 6,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "gamePadChecks": 30,
+          "releaseTicks": 2,
+          "powerpc": {
+            "spans": 53,
+            "edgeCopies": 68,
+            "layoutBytes": 24836,
+            "captureTicks": [
+              472614,
+              492810,
+              486939,
+              484465,
+              493980,
+              485388,
+              500373
+            ],
+            "restoreTicks": 615625,
+            "storageBytes": 744777,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "fox",
+        "samus",
+        "battlefield"
+      ],
+      "smallJournal": false
+    }
+  ]
+}

@@ -87,12 +87,15 @@ def measure(c, brawl, spec, chunk, samples):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("output", type=Path)
+    parser.add_argument("--versus", nargs=3, metavar=("P1","P2","STAGE"),
+                        help="alternate offline replay fixture using harness names")
     parser.add_argument("--chunk", type=int, choices=(64,128,256,512,1024,4096), default=256)
     parser.add_argument("--samples", type=int, default=24)
     parser.add_argument("--regions",action="store_true",help="Validate the full gp-v29 byte ranges offline")
     parser.add_argument("--countdown",type=Path,
                         help="Load a private staging countdown.sav with its installed desktop plugin")
     parser.add_argument("--offline-replay",type=int,choices=range(2,8))
+    parser.add_argument("--small-journal",action="store_true")
     parser.add_argument("--powerpc",action="store_true")
     parser.add_argument("--trim-resources",action="store_true")
     parser.add_argument("--second-port",action="store_true")
@@ -100,10 +103,12 @@ def main():
     variants.add_argument("--attack",action="store_true")
     variants.add_argument("--sweep",action="store_true")
     args = parser.parse_args()
-    if args.powerpc and (not args.trim_resources or args.offline_replay!=7):
-        parser.error("PowerPC probe requires --trim-resources --offline-replay 7")
+    if args.powerpc and (not args.trim_resources or not args.offline_replay):
+        parser.error("PowerPC probe requires --trim-resources --offline-replay DEPTH")
     if (args.attack or args.sweep or args.second_port or args.trim_resources) and not args.offline_replay:
         parser.error("attack and sweep require --offline-replay")
+    if (args.versus or args.small_journal) and not args.offline_replay:
+        parser.error("--versus and --small-journal require --offline-replay")
     if args.offline_replay and (args.regions or args.countdown):
         parser.error("replay requires a fresh offline game")
     if args.countdown and not args.regions:
@@ -121,6 +126,10 @@ def main():
     from ppharness.client import HarnessClient
     from ppharness.instance import find_free_port
     from ppharness import brawl as B
+    p1,p2,stage=args.versus or ("fox","samus","battlefield")
+    if stage not in B.STAGE_KIND or any(name not in B.CSS_ID or B.CSS_ID[name] not in B.CSS_TO_CHAR_KIND
+                                        for name in (p1,p2)):
+        parser.error("unknown harness character or stage")
     spec = json.loads((root/"dolphin/Data/Sys/Rollback/gp-v29.json").read_text())
     inst = G.make_instance("wii-pressure", video="D3D", cpu_thread=False,
         config=["Dolphin.Core.EmulationSpeed=0"] if args.countdown else [],
@@ -161,7 +170,7 @@ def main():
                 G.load_fixture(c,args.countdown.resolve(strict=True),timeout=45)
             else:
                 c.wait_state("running",timeout=45)
-                T.setup_match(c, "fox", "samus", "battlefield", False)
+                T.setup_match(c,p1,p2,stage,False)
                 # The stage select can still report the previous scene counter.
                 B.wait_scene(c, [B.Scene.IN_MATCH], 60 * 60)
                 deadline = time.monotonic()+45
@@ -171,8 +180,14 @@ def main():
                         raise RuntimeError("match start timeout")
                     time.sleep(.1)
                 if args.offline_replay:
+                    if args.versus:
+                        errors=T.check_setup(c,T.Scenario((p1,p2),stage,False))
+                        if errors:
+                            raise RuntimeError(f"unexpected fixture {errors}")
                     import offline_replay
-                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc)
+                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc,args.small_journal)
+                    result["fixture"]=[p1,p2,stage]
+                    result["smallJournal"]=args.small_journal
                     args.output.write_text(json.dumps(result,indent=2)+"\n")
                     if not result["matched"]:
                         raise RuntimeError("corrected branch differed from clean play")

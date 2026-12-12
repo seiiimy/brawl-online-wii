@@ -131,5 +131,6 @@ int main() {
 }
 """)
     exe=src.with_suffix(".exe")
-    subprocess.run(["g++","-std=c++17","-O2","-Wall","-Wextra","-Iinclude",src,"-o",exe],check=True)
-    subprocess.run([exe],check=True)
+    for flags in ([],["-DBO_SPARSE_SMALL"]):
+        subprocess.run(["g++","-std=c++17","-O2","-Wall","-Wextra","-Iinclude",*flags,src,"-o",exe],check=True)
+        subprocess.run([exe],check=True)

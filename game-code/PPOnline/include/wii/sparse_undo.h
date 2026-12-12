@@ -11,7 +11,14 @@ namespace wii {
 struct SparseUndo {
     using U=unsigned;
     using Byte=unsigned char;
-    enum { Page=256, Banks=3, Width=32, Buckets=Banks*Width, Slots=Prediction::Window };
+    // Small-memory probes trade a second scan and fewer parity buckets
+    // for room to retain high-change frames. Never accept an ambiguous set.
+#ifdef BO_SPARSE_SMALL
+    enum { Width=22, FastPages=0 };
+#else
+    enum { Width=32, FastPages=2048 };
+#endif
+    enum { Page=256, Banks=3, Buckets=Banks*Width, Slots=Prediction::Window };
     static_assert(sizeof(U)==4,"32 bit words required");
     struct Bucket { U count,index; };
     Bucket buckets[Buckets];
@@ -81,6 +88,8 @@ struct SparseUndo {
     // the cold-page marker. A bare OR hides bit 26 of the last word.
     static U mark(U v) { return (v^(v>>16))|0x80000000u; }
     static U tag(const U* src) { return mark(hash(src,Page)); }
+    // The first scan has already indexed every cold page. Rebuild only
+    // the overwritten parity and hot data. The fold result is unused.
     void seed(const U* src) {
         for(U j=0;j<Buckets*Page;++j) parity[j]=0;
         for(U i=0;i<pages;++i) {
@@ -89,10 +98,10 @@ struct SparseUndo {
                 U* out=copies+checks[i]*Page;
                 for(U j=0;j<Page;++j) out[j]=in[j];
             } else {
-                checks[i]=mark(addPage(parity,i,in));
+                addPage(parity,i,in);
             }
         }
-        current=digest(src,pages);
+
     }
     // Both passes precede the first speculative input. No training trace
     // needs to be retained while the next image is produced.
@@ -122,7 +131,7 @@ struct SparseUndo {
         // On small images retain the new parity as we scan, trading
         // 96 KiB for a second pass over the unchanged pages.
         fresh=nullptr;
-        if(pages<=2048 && capacity>Buckets*Page*4) {
+        if(pages<=FastPages && capacity>Buckets*Page*4) {
             fresh=(U*)log;
             log+=Buckets*Page*4;
             capacity-=Buckets*Page*4;
@@ -130,6 +139,7 @@ struct SparseUndo {
         used=head=next=peak=unexpected=0;
         for(U i=0;i<Slots;++i) { ids[i]=~0u; lengths[i]=0; }
         seed(src);
+        current=digest(src,pages);
         failed=false;
         return true;
     }
@@ -308,13 +318,13 @@ struct SparseUndo {
             U* old=parity;
             parity=fresh;
             fresh=old;
-            current=sum;
             for(U p=0;p<pages;++p) if(isHot(p)) {
                 U* out=copies+checks[p]*Page;
                 const U* in=pageAt(src,p);
                 for(U i=0;i<Page;++i) out[i]=in[i];
             }
         } else seed(src);
+        current=sum;
         failed=false;
         return true;
     }

@@ -24,6 +24,7 @@ extern "C" void run() {
     U words=out[14];
     if(!words || words>wii::SparseLayout::MaxPages*256 || words%256) return;
 #else
+    constexpr U depth=7;
     constexpr U words=1315840/4;
     out[0]=1;
     U v=123;
@@ -34,12 +35,14 @@ extern "C" void run() {
     wii::SparseLayout layout;
     wii::SparseLayout::Span spans[wii::SparseLayout::MaxSpans];
     left-=(sizeof(layout)+sizeof(spans))/4;
+    U depth=out[114];
+    if(depth<1 || depth>7) return;
     U count=out[15];
     if(!count || count>wii::SparseLayout::MaxSpans) return;
     U offset=0;
     for(U i=0;i<count;++i) {
         U n=out[16+i];
-        if(!n || n>words || offset+n>0x52000) return;
+        if(!n || n>words || offset+n>wii::SparseLayout::MaxPages*256+wii::SparseLayout::MaxSpans*64) return;
         spans[i]={data+offset,n};
         offset+=n+64;
     }
@@ -68,7 +71,7 @@ extern "C" void run() {
     out[2]=now()-t;
     U initial=u.current;
     out[0]=2;
-    for(U round=0;round<7;++round) {
+    for(U round=0;round<depth;++round) {
 #ifdef FROM_MATCH
         out[0]=13+round;
         while(out[13]!=3+round) {}
