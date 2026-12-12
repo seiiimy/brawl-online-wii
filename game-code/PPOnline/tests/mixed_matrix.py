@@ -51,7 +51,34 @@ def round_totals(log):
                 waitAfterStartMs=ms-start,atLeast17=slow,atLeast34=very)
 
 
-def summarize(code, raw):
+def sparse_windows(log, ticks):
+    """Check every scheduled milestone, including a partial last window."""
+    rows=[]
+    for line in log.splitlines():
+        if "[BO-Wii] sparse " not in line:
+            continue
+        match=re.fullmatch(r"tick=(\d+) depth=(\d+) image=(\d+) hot=(\d+) bytes=(\d+) "
+                           r"peak=(\d+) scan=(\d+) build=(\d+) init=(\d+)",
+                           line.split("[BO-Wii] sparse ",1)[1].strip())
+        if not match:
+            raise ValueError("sparse capture failed or malformed")
+        row=list(map(int,match.groups()))
+        tick,depth,image,hot,size,peak,scan,build,init=row
+        if not (0<image<=1536*1024 and image%1024==0 and hot*1024<size<=736*1024
+                and hot<=image//1024 and min(peak,scan,build,init)>0):
+            raise ValueError("invalid sparse counters")
+        if depth!=4 and rows:
+            prev=rows[-1]
+            if row[2:4]!=prev[2:4] or row[6:]!=prev[6:] or size<prev[4] or peak<prev[5]:
+                raise ValueError("inconsistent sparse window")
+        rows.append(row)
+    expected=[(t+d,d) for t in range(240,ticks,300) for d in (4,6,7) if t+d<ticks]
+    if not any(d==7 for _,d in expected) or [(r[0],r[1]) for r in rows]!=expected:
+        raise ValueError("incomplete sparse capture")
+    return rows
+
+
+def summarize(code, raw, sparse=False):
     rec = dict(exitCode=code, passed=False)
     found = re.search(r"^Evidence (.+)$", raw, re.M)
     if not found:
@@ -127,6 +154,8 @@ def summarize(code, raw):
                 segment["timing"]=round_totals(part)
                 if pads["compared"]!=segment["timing"]["ticks"]:
                     raise ValueError("desktop trace ended before the last confirmed input")
+            if sparse or "[BO-Wii] sparse " in part:
+                segment["sparse"]=sparse_windows(part,pads["compared"])
             rec["games"].append(segment)
             if count==1:
                 rec.update(segment)
@@ -155,6 +184,8 @@ def main():
                         help="Keep the failing row and end before launching another Dolphin pair")
     parser.add_argument("--classic", action="store_true", help="Use Classic on every stage instead of alternating")
     parser.add_argument("--jitter", action="store_true", help="Apply the controlled loss profile to every stage")
+    parser.add_argument("--sparse-audit", action="store_true",
+                        help="Require native sparse capture evidence for each game")
     parser.add_argument("--heap-audit", action="store_true",
                         help="Check seven restores of both fighter heap copies per sampled window")
     parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
@@ -168,6 +199,8 @@ def main():
     parser.add_argument("--friends", action="store_true")
     parser.add_argument("--lose-sync", action="store_true")
     args = parser.parse_args()
+    if args.sparse_audit and args.heap_audit:
+        parser.error("choose one capture experiment")
     if args.lose_sync and not args.jitter:
         parser.error("withholding sync replies requires --jitter")
     if args.friends and not args.desktop_host:
@@ -211,7 +244,7 @@ def main():
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               encoding="utf8", errors="replace", env=env)
         (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
-        row = summarize(proc.returncode, proc.stdout)
+        row = summarize(proc.returncode, proc.stdout, args.sparse_audit)
         if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
             raise RuntimeError("Unexpected desktop test build")
         row.update(stage=stage, flags=flags)

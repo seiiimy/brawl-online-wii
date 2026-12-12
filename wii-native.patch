@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..15c252b 100644
+index 3b0d43e..98fca30 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -37,7 +37,7 @@ index 3b0d43e..15c252b 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +55,21 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,24 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
@@ -45,6 +45,9 @@ index 3b0d43e..15c252b 100644
 +dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
 +ifeq ($(WII_STAGING),1)
 +CXXFLAGS += -DWII_STAGING=1
++ifeq ($(WII_SPARSE_AUDIT),1)
++CXXFLAGS += -DWII_SPARSE_AUDIT=1
++endif
 +staging.o: CXXFLAGS += -Oz -I$(TOPDIR)/PPOnline/include/wii/hash_compat
 +ifeq ($(BUILD),$(notdir $(CURDIR)))
 +# The REL loader aligns sections to 32 bytes. xxHash's scalar PPC
@@ -59,7 +62,7 @@ index 3b0d43e..15c252b 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -67,7 +100,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +103,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -68,7 +71,7 @@ index 3b0d43e..15c252b 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +110,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +113,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -77,7 +80,7 @@ index 3b0d43e..15c252b 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +167,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +170,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -825,26 +828,28 @@ index 0000000..b78fb73
 +}
 diff --git a/game-code/PPOnline/include/wii/sparse_undo.h b/game-code/PPOnline/include/wii/sparse_undo.h
 new file mode 100644
-index 0000000..e4df9f4
+index 0000000..d3854c7
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/sparse_undo.h
-@@ -0,0 +1,446 @@
+@@ -0,0 +1,454 @@
 +#pragma once
 +#include "wii/prediction.h"
 +
 +namespace wii {
-+// Offline experiment. A page changed during warmup gets a private copy.
++// Experimental capture and offline rewind. A page changed during warmup gets a private copy.
 +// Other pages are represented by a checksum and three shared parity pages.
 +// On capture, subtract the new image. A bucket containing one changed page
 +// gives its XOR delta, which also cancels that page from the other buckets.
 +// Insufficient capacity or an undecodable group invalidates the window.
-+// Operate on disposable buffers only, never on the running guest.
++// Restore only into disposable buffers, never into a running match.
 +struct SparseUndo {
 +    using U=unsigned;
 +    using Byte=unsigned char;
 +    // Small-memory probes trade a second scan and fewer parity buckets
 +    // for room to retain high-change frames. Never accept an ambiguous set.
-+#ifdef BO_SPARSE_SMALL
++#if defined(WII_SPARSE_AUDIT)
++    enum { Width=22, FastPages=2048 };
++#elif defined(BO_SPARSE_SMALL)
 +    enum { Width=22, FastPages=0 };
 +#else
 +    enum { Width=32, FastPages=2048 };
@@ -868,6 +873,9 @@ index 0000000..e4df9f4
 +    static U hash(const U* p,U n) {
 +        U a=2166136261u;
 +        for(U i=0;i<n;i+=8) {
++#if defined(WII_SPARSE_AUDIT) && defined(__clang__)
++#pragma clang loop unroll(full)
++#endif
 +            for(U k=0;k<8;++k) a=fold(a,p[i+k],k);
 +            a*=16777619u;
 +        }
@@ -896,6 +904,9 @@ index 0000000..e4df9f4
 +        U* __restrict c=bank+bucket(p,2)*Page;
 +        U v=2166136261u;
 +        for(U i=0;i<Page;i+=8) {
++#if defined(WII_SPARSE_AUDIT) && defined(__clang__)
++#pragma clang loop unroll(full)
++#endif
 +            for(U k=0;k<8;++k) {
 +                U x=src[i+k];
 +                v=fold(v,x,k);
@@ -3665,6 +3676,168 @@ index 0000000..c86a3e5
 +    return started;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/sparse_capture.inc b/game-code/PPOnline/source/wii/sparse_capture.inc
+new file mode 100644
+index 0000000..4f912be
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/sparse_capture.inc
+@@ -0,0 +1,156 @@
++// Read-only mixed-game experiment. Included by staging.cpp only.
++// The only mutable storage is a private Network allocation. No restore
++// or scatter into the game is allowed while a peer is connected.
++struct MatchCapture {
++    using U=unsigned;
++    using Span=SparseLayout::Span;
++    enum { Budget=736*1024, Chunk=8192 };
++    SparseUndo undo;
++    SparseLayout layout;
++    Span spans[SparseLayout::MaxSpans];
++    StaticRegion tracked[9];
++    U used,words,peak,scan,build,init;
++    U tail[256];
++
++    U* workspace() { return (U*)(this+1); }
++    bool add(U address,U bytes) {
++        if(!bytes || bytes%4 || !validRange(address,bytes) ||
++           bytes>0x180000 || used==SparseLayout::MaxSpans) return false;
++        U i=used;
++        while(i && (U)spans[i-1].data>address) {
++            spans[i]=spans[i-1];
++            --i;
++        }
++        spans[i]={(U*)address,bytes/4};
++        words+=bytes/4;
++        ++used;
++        return true;
++    }
++    bool stable(bool first) {
++        static const unsigned char ids[]={2,0x1b,0x1c,0x12,0x13,0x16,0x17,0x1a,0x1f};
++        auto table=(volatile U*)0x80494958;
++        for(U i=0;i<9;++i) {
++            U a=table[ids[i]*4+1],n=table[ids[i]*4+2];
++            if(!n || (n&31) || n>0x800000 || !validRange(a,n)) return false;
++            if(first) tracked[i]={a,n};
++            else if(tracked[i].address!=a || tracked[i].bytes!=n) return false;
++        }
++        // Sarahkittyy's ReadModuleSections, restricted to the verified
++        // sora_melee BSS of this fixture.
++        U m=*(volatile U*)0x800030c8;
++        for(U i=0;i<64 && validRange(m,0x34);++i) {
++            auto mod=(volatile U*)m;
++            if(mod[0]==27) {
++                U t=mod[4];
++                return mod[3]>6 && mod[3]<=64 && *(volatile unsigned char*)(m+0x33)==6 &&
++                       validRange(t,8*mod[3]) && ((volatile U*)t)[12]==0x80b84dc0 &&
++                       ((volatile U*)t)[13]==36072 && *(volatile U*)0x805a0040==0x805bacc0;
++            }
++            m=mod[1];
++        }
++        return false;
++    }
++    // Four interleaved groups. Compare each group two ticks apart.
++    // Reuse hash storage for change flags before allocating the journal.
++    void scanPart(U phase) {
++        U index=0;
++        for(U i=3;i<9;++i) {
++            U addr=tracked[i].address,n=tracked[i].bytes;
++            for(U j=0;j<n;j+=Chunk,++index) {
++                if(index%4!=(phase/4)*2+phase%2) continue;
++                U bytes=n-j<Chunk?n-j:Chunk;
++                U v=SparseUndo::hash((const U*)(addr+j),bytes/4);
++                U& old=workspace()[index];
++                old=(phase&2)?U(old!=v):v;
++            }
++        }
++    }
++    bool resources() {
++        U index=0;
++        for(U i=3;i<9;++i) {
++            U addr=tracked[i].address,n=tracked[i].bytes;
++            U begin=0,end=0;
++            for(U j=0;j<n;j+=Chunk) {
++                if(workspace()[index++]) {
++                    U lo=j>4*Chunk?j-4*Chunk:0;
++                    if(lo>end && end && !add(addr+begin,end-begin)) return false;
++                    if(!end || lo>end) begin=lo;
++                    end=j+5*Chunk<n?j+5*Chunk:n;
++                }
++            }
++            if(end && !add(addr+begin,end-begin)) return false;
++        }
++        return true;
++    }
++    bool prepare() {
++        used=words=peak=0;
++        for(auto r:auditRegions)
++            if(r.address!=0x807824d4 && !add(r.address,r.bytes)) return false;
++        for(U i=0;i<3;++i)
++            if(!add(tracked[i].address,tracked[i].bytes)) return false;
++        if(!add(0x80b84dc0,36072) || !add(0x901812a0,24) ||
++           !add(0x805bad00,512) || !resources()) return false;
++        for(U i=1;i<used;++i)
++            if((U)spans[i-1].data+4*spans[i-1].words>(U)spans[i].data) return false;
++        U pad=(-words)&255;
++        if(pad) {
++            if(used==SparseLayout::MaxSpans) return false;
++            memset(tail,0,sizeof(tail));
++            spans[used++]={tail,pad};
++            words+=pad;
++        }
++        U* pool=workspace();
++        U left=(Budget-sizeof(*this))/4;
++        if(!layout.build(spans,used,words,pool,left)) return false;
++        undo.mapped=layout.pages;
++        layout.transfer(false);
++        return undo.warm(layout.pages[0],words,pool,left);
++    }
++};
++static bool auditFighters(unsigned tick) {
++    if(tick<230) return true;
++    unsigned step=(tick-230)%300;
++    if(step>17 || step==9) return true;
++    unsigned t;
++    asm volatile("mftb %0":"=r"(t)::"memory");
++    if(!step) {
++        releaseAudit();
++        auto net=(gfMemoryPool*)gfHeapManager::getHeap(Heaps::Network);
++        if(net && net->getMaxFreeBlockSize()>=MatchCapture::Budget+32768)
++            heapCopy=(unsigned char*)gfHeapManager::alloc(Heaps::Network,MatchCapture::Budget);
++        if(heapCopy) new(heapCopy) MatchCapture;
++        else OSReport("[BO-Wii] sparse unavailable tick=%u\n",tick);
++    }
++    if(!heapCopy) return true;
++    auto p=(MatchCapture*)heapCopy;
++    bool ok=p->stable(!step);
++    if(ok) {
++        if(step<8) p->scanPart(step);
++        else if(step==8) ok=p->prepare();
++        else {
++            p->layout.transfer(false);
++            auto src=p->layout.pages[0];
++            ok=step==10?p->undo.start(src):p->undo.capture(src);
++        }
++    }
++    unsigned end;
++    asm volatile("mftb %0":"=r"(end)::"memory");
++    if(!ok) {
++        OSReport("[BO-Wii] sparse rejected tick=%u step=%u\n",tick,step);
++        releaseAudit();
++    } else {
++        unsigned dt=end-t;
++        if(step<8) {
++            if(!step || dt>p->scan) p->scan=dt;
++        } else if(step==8) p->build=dt;
++        else if(step==10) p->init=dt;
++        else if(dt>p->peak) p->peak=dt;
++        if(step==17 || step==14 || step==16) {
++            OSReport("[BO-Wii] sparse tick=%u depth=%u image=%u hot=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
++                tick,p->undo.next,p->words*4,p->undo.hot,MatchCapture::Budget-p->undo.capacity+p->undo.used,
++                p->peak,p->scan,p->build,p->init);
++        }
++        if(step==17) releaseAudit();
++    }
++    return true;
++}
 diff --git a/game-code/PPOnline/source/wii/stage_session.cpp b/game-code/PPOnline/source/wii/stage_session.cpp
 new file mode 100644
 index 0000000..e47a56f
@@ -3723,12 +3896,17 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..5dd0734
+index 0000000..2c625be
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1114 @@
+@@ -0,0 +1,1138 @@
 +#include "wii/substage.h"
 +#ifdef WII_STAGING
++#ifdef WII_SPARSE_AUDIT
++#include "wii/sparse_undo.h"
++#include "wii/sparse_layout.h"
++#include <stl/new>
++#endif
 +#include "wii/menu.h"
 +#include "wii/journal.h"
 +#include "wii/static_regions.h"
@@ -3771,21 +3949,27 @@ index 0000000..5dd0734
 +Identity id;
 +// Exercise real UDP and input correction with an independent test state.
 +// This does not use or modify fighter simulation or Brawl saves.
++#ifndef WII_SPARSE_AUDIT
 +Play probe;
++#endif
 +Prediction gameplayPrediction;
 +unsigned gameplayHints,changed,misses;
++#ifndef WII_SPARSE_AUDIT
 +unsigned value,expected,saves[7],frame,hints;
 +bool save(void*,int slot,int) { saves[slot]=value; return true; }
 +bool load(void*,int slot,int) { value=saves[slot]; return true; }
 +bool step(void*,int,const unsigned char* a,const unsigned char* b,bool) {
 +    value=value*1664525+a[0]+b[0]+b[63]; return true;
 +}
++#endif
 +void hint(int f,unsigned seq,const unsigned char* p) {
 +    if(cfg.version>=19 && f>=0 && gameplayPrediction.suggest(f,seq,p)) ++gameplayHints;
++#ifndef WII_SPARSE_AUDIT
 +    if(cfg.version>=11 && cfg.version<19 && f>=601 && gameplayPrediction.suggest(f-601,seq,p))
 +        ++gameplayHints;
 +    if(cfg.version<19 && probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
 +       probe.sim.remote.suggest(f,seq,p)) ++hints;
++#endif
 +}
 +void publish(PPOM::Session& shadow) {
 +        auto& block=PPOM::g_block;
@@ -3832,6 +4016,7 @@ index 0000000..5dd0734
 +        OSReport("[BO-Wii] desktop setup stage=%u small=%u hints=%u\n",shadow.stageKind,room.peerSmallPieces,room.inputs.peerAccepts);
 +    }
 +}
++#ifndef WII_SPARSE_AUDIT
 +void exercise(unsigned now) {
 +    if(room.state==Present && !room.local.ready) {
 +        static PPOM::Local local;
@@ -3897,6 +4082,8 @@ index 0000000..5dd0734
 +        OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
 +                 frame,probe.sim.corrections,hints,probe.sim.maxDepth,probe.sim.stalls);
 +}
++#endif
++
 +static bool fullAudit;
 +bool loadFixture() {
 +    gfFileIOHandle h;
@@ -3925,6 +4112,9 @@ index 0000000..5dd0734
 +        if(!found || cfg.version<19) return false;
 +    } else cfg.stage=1;
 +    if(cfg.variant && (cfg.stage!=33 || cfg.variant!=6)) return false;
++    #ifdef WII_SPARSE_AUDIT
++    if(cfg.version<19 || fullAudit) return false;
++    #endif
 +    return ok && (cfg.version>=1 && cfg.version<=26) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
 +           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
 +           !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
@@ -3964,6 +4154,9 @@ index 0000000..5dd0734
 +unsigned char* journalStorage(unsigned);
 +// Optional staging probe. Sample one window every 300 ticks. Never restore
 +// into either live fighter. No allocation survives a completed window.
++#ifdef WII_SPARSE_AUDIT
++#include "sparse_capture.inc"
++#else
 +static bool auditFighters(unsigned tick) {
 +    if(!fullAudit || tick<240) return true;
 +    unsigned step=(tick-240)%300;
@@ -4048,6 +4241,7 @@ index 0000000..5dd0734
 +    }
 +    return true;
 +}
++#endif
 +static bool auditJournal(unsigned tick) {
 +    using Undo=Journal<64>;
 +    enum { Size=2048, Blocks=Size/64 };
@@ -4795,7 +4989,10 @@ index 0000000..5dd0734
 +        PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
 +        requested=true;
 +    }
++#ifndef WII_SPARSE_AUDIT
 +    if(menu.inRoom && cfg.version<19) exercise(ms);
++#endif
++
 +    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
 +        room.inputs.hint=hint;
 +        Pick p={};
@@ -5946,10 +6143,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..48e271b
+index 0000000..16745cc
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,243 @@
+@@ -0,0 +1,276 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -6003,7 +6200,34 @@ index 0000000..48e271b
 +                waitAfterStartMs=ms-start,atLeast17=slow,atLeast34=very)
 +
 +
-+def summarize(code, raw):
++def sparse_windows(log, ticks):
++    """Check every scheduled milestone, including a partial last window."""
++    rows=[]
++    for line in log.splitlines():
++        if "[BO-Wii] sparse " not in line:
++            continue
++        match=re.fullmatch(r"tick=(\d+) depth=(\d+) image=(\d+) hot=(\d+) bytes=(\d+) "
++                           r"peak=(\d+) scan=(\d+) build=(\d+) init=(\d+)",
++                           line.split("[BO-Wii] sparse ",1)[1].strip())
++        if not match:
++            raise ValueError("sparse capture failed or malformed")
++        row=list(map(int,match.groups()))
++        tick,depth,image,hot,size,peak,scan,build,init=row
++        if not (0<image<=1536*1024 and image%1024==0 and hot*1024<size<=736*1024
++                and hot<=image//1024 and min(peak,scan,build,init)>0):
++            raise ValueError("invalid sparse counters")
++        if depth!=4 and rows:
++            prev=rows[-1]
++            if row[2:4]!=prev[2:4] or row[6:]!=prev[6:] or size<prev[4] or peak<prev[5]:
++                raise ValueError("inconsistent sparse window")
++        rows.append(row)
++    expected=[(t+d,d) for t in range(240,ticks,300) for d in (4,6,7) if t+d<ticks]
++    if not any(d==7 for _,d in expected) or [(r[0],r[1]) for r in rows]!=expected:
++        raise ValueError("incomplete sparse capture")
++    return rows
++
++
++def summarize(code, raw, sparse=False):
 +    rec = dict(exitCode=code, passed=False)
 +    found = re.search(r"^Evidence (.+)$", raw, re.M)
 +    if not found:
@@ -6079,6 +6303,8 @@ index 0000000..48e271b
 +                segment["timing"]=round_totals(part)
 +                if pads["compared"]!=segment["timing"]["ticks"]:
 +                    raise ValueError("desktop trace ended before the last confirmed input")
++            if sparse or "[BO-Wii] sparse " in part:
++                segment["sparse"]=sparse_windows(part,pads["compared"])
 +            rec["games"].append(segment)
 +            if count==1:
 +                rec.update(segment)
@@ -6107,6 +6333,8 @@ index 0000000..48e271b
 +                        help="Keep the failing row and end before launching another Dolphin pair")
 +    parser.add_argument("--classic", action="store_true", help="Use Classic on every stage instead of alternating")
 +    parser.add_argument("--jitter", action="store_true", help="Apply the controlled loss profile to every stage")
++    parser.add_argument("--sparse-audit", action="store_true",
++                        help="Require native sparse capture evidence for each game")
 +    parser.add_argument("--heap-audit", action="store_true",
 +                        help="Check seven restores of both fighter heap copies per sampled window")
 +    parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
@@ -6120,6 +6348,8 @@ index 0000000..48e271b
 +    parser.add_argument("--friends", action="store_true")
 +    parser.add_argument("--lose-sync", action="store_true")
 +    args = parser.parse_args()
++    if args.sparse_audit and args.heap_audit:
++        parser.error("choose one capture experiment")
 +    if args.lose_sync and not args.jitter:
 +        parser.error("withholding sync replies requires --jitter")
 +    if args.friends and not args.desktop_host:
@@ -6163,7 +6393,7 @@ index 0000000..48e271b
 +                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
 +                              encoding="utf8", errors="replace", env=env)
 +        (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
-+        row = summarize(proc.returncode, proc.stdout)
++        row = summarize(proc.returncode, proc.stdout, args.sparse_audit)
 +        if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
 +            raise RuntimeError("Unexpected desktop test build")
 +        row.update(stage=stage, flags=flags)
@@ -8522,10 +8752,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..56906e8
+index 0000000..6ac52ca
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,137 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -8568,6 +8798,36 @@ index 0000000..56906e8
 +                    row.replace("restores=7","restores=6"),row.replace("671744","1")):
 +            with self.assertRaises(ValueError):
 +                validate_heap_audit(bad)
++
++    def test_mixed_capture_evidence(self):
++        from mixed_matrix import sparse_windows
++        path=Path(__file__).resolve().parents[3]/"mixed-capture-results.json"
++        rows=json.loads(path.read_text())["sessions"]
++        current=[r for r in rows if r["resourceGroups"]==4]
++        self.assertEqual({r["mode"] for r in current},{"Unranked","Direct Friends"})
++        self.assertEqual(len({r["nativeRel"] for r in current}),1)
++        self.assertEqual(len({r["desktopTestRel"] for r in rows}),1)
++        for row in rows:
++            self.assertTrue(row["passed"] and row["history"] and row["sessions"] and row["gameSet"])
++            self.assertFalse(row["nativeFault"] or row["taskMismatch"])
++            self.assertEqual(row["desktopWarningCount"],0)
++            self.assertEqual(row["starts"],len(row["games"]))
++            self.assertRegex(row["nativeRel"],r"^[0-9a-f]{64}$")
++            self.assertRegex(row["desktopTestRel"],r"^[0-9a-f]{64}$")
++            if row["mode"]=="Direct Friends":
++                self.assertGreater(sum(loss for _,_,loss in row["relay"]),0)
++            for game in row["games"]:
++                trace=game["trace"]
++                self.assertGreater(trace["fighterChecks"],0)
++                for key in ("missingFrames","differences","rngDifferences"):
++                    self.assertEqual(trace[key],0)
++                self.assertIsNone(game["pads"]["firstMismatch"])
++                ticks=game["timing"]["ticks"]
++                self.assertEqual(game["pads"]["compared"],ticks)
++                fmt=("[BO-Wii] sparse tick={} depth={} image={} hot={} bytes={} "
++                     "peak={} scan={} build={} init={}")
++                log="\n".join(fmt.format(*r) for r in game["sparse"])
++                self.assertEqual(sparse_windows(log,ticks),game["sparse"])
 +
 +    def test_file_choice(self):
 +        load="file stage=5 substage=1 index=1\n"
@@ -8635,10 +8895,10 @@ index 0000000..56906e8
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..b95d50e
+index 0000000..f69c336
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,105 @@
+@@ -0,0 +1,123 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -8657,6 +8917,21 @@ index 0000000..b95d50e
 +                self.assertFalse(row["passed"])
 +                self.assertFalse(row["games"])
 +                self.assertIsNone(row["nativeFault"])
++
++    def test_sparse_capture(self):
++        rows=[f"[BO-Wii] sparse tick={t+d} depth={d} image=1409024 hot=310 "
++              f"bytes={600000+d} peak=400000 scan=100 build=400 init=300\n"
++              for t in (240,540) for d in (4,6,7)]
++        log="".join(rows)
++        self.assertEqual(len(matrix.sparse_windows(log,548)),6)
++        self.assertEqual(len(matrix.sparse_windows("".join(rows[:4]),546)),4)
++        for invalid in ("",log+rows[0],log.replace(rows[2],""),
++                        log+"[BO-Wii] sparse rejected tick=536 step=0",
++                        log.replace("600006","753665"),log.replace("600006","600003"),
++                        log.replace("hot=310","hot=800"),log.replace("peak=400000","peak=0"),
++                        log.replace("depth=6","depth=7"),log.replace("init=300","init=301",1)):
++            with self.assertRaises(ValueError):
++                matrix.sparse_windows(invalid,548)
 +
 +    def test_round_totals(self):
 +        sample=("delay setting=-1 ping=80 frames=1 lead=0 early=1\n"
@@ -8726,6 +9001,9 @@ index 0000000..b95d50e
 +                def run(log, suffix="", code=0):
 +                    (path/"network.log").write_text(log)
 +                    return matrix.summarize(code,raw+suffix)["passed"]
++                self.assertTrue(run(start))
++                self.assertFalse(matrix.summarize(0,raw,sparse=True)["passed"])
++                self.assertFalse(run(start+"[BO-Wii] sparse unavailable tick=230"))
 +                self.assertTrue(run(start))
 +                self.assertFalse(run(start,code=1))
 +                candidate="\nDesktop test REL SHA256 "+"b"*64+"\n"
@@ -8859,7 +9137,7 @@ index 0000000..8bf3b6e
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_sparse_undo.py b/game-code/PPOnline/tests/test_sparse_undo.py
 new file mode 100644
-index 0000000..5cd4ca3
+index 0000000..5f970ab
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_sparse_undo.py
 @@ -0,0 +1,159 @@
@@ -9019,7 +9297,7 @@ index 0000000..5cd4ca3
 +}
 +""")
 +    exe=src.with_suffix(".exe")
-+    for flags in ([],["-DBO_SPARSE_SMALL"]):
++    for flags in ([],["-DBO_SPARSE_SMALL"],["-DWII_SPARSE_AUDIT"]):
 +        subprocess.run(["g++","-std=c++17","-O2","-Wall","-Wextra","-Iinclude",*flags,src,"-o",exe],check=True)
 +        subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnline/tests/test_stock_stats.py b/game-code/PPOnline/tests/test_stock_stats.py

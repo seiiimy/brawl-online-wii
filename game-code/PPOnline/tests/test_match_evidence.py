@@ -41,6 +41,36 @@ class Evidence(unittest.TestCase):
             with self.assertRaises(ValueError):
                 validate_heap_audit(bad)
 
+    def test_mixed_capture_evidence(self):
+        from mixed_matrix import sparse_windows
+        path=Path(__file__).resolve().parents[3]/"mixed-capture-results.json"
+        rows=json.loads(path.read_text())["sessions"]
+        current=[r for r in rows if r["resourceGroups"]==4]
+        self.assertEqual({r["mode"] for r in current},{"Unranked","Direct Friends"})
+        self.assertEqual(len({r["nativeRel"] for r in current}),1)
+        self.assertEqual(len({r["desktopTestRel"] for r in rows}),1)
+        for row in rows:
+            self.assertTrue(row["passed"] and row["history"] and row["sessions"] and row["gameSet"])
+            self.assertFalse(row["nativeFault"] or row["taskMismatch"])
+            self.assertEqual(row["desktopWarningCount"],0)
+            self.assertEqual(row["starts"],len(row["games"]))
+            self.assertRegex(row["nativeRel"],r"^[0-9a-f]{64}$")
+            self.assertRegex(row["desktopTestRel"],r"^[0-9a-f]{64}$")
+            if row["mode"]=="Direct Friends":
+                self.assertGreater(sum(loss for _,_,loss in row["relay"]),0)
+            for game in row["games"]:
+                trace=game["trace"]
+                self.assertGreater(trace["fighterChecks"],0)
+                for key in ("missingFrames","differences","rngDifferences"):
+                    self.assertEqual(trace[key],0)
+                self.assertIsNone(game["pads"]["firstMismatch"])
+                ticks=game["timing"]["ticks"]
+                self.assertEqual(game["pads"]["compared"],ticks)
+                fmt=("[BO-Wii] sparse tick={} depth={} image={} hot={} bytes={} "
+                     "peak={} scan={} build={} init={}")
+                log="\n".join(fmt.format(*r) for r in game["sparse"])
+                self.assertEqual(sparse_windows(log,ticks),game["sparse"])
+
     def test_file_choice(self):
         load="file stage=5 substage=1 index=1\n"
         stage="construct stage=5 variant=1 STEX=53544558 flags=0000 op=1 range=2 picked=1"

@@ -1,5 +1,10 @@
 #include "wii/substage.h"
 #ifdef WII_STAGING
+#ifdef WII_SPARSE_AUDIT
+#include "wii/sparse_undo.h"
+#include "wii/sparse_layout.h"
+#include <stl/new>
+#endif
 #include "wii/menu.h"
 #include "wii/journal.h"
 #include "wii/static_regions.h"
@@ -42,21 +47,27 @@ unsigned startTime;
 Identity id;
 // Exercise real UDP and input correction with an independent test state.
 // This does not use or modify fighter simulation or Brawl saves.
+#ifndef WII_SPARSE_AUDIT
 Play probe;
+#endif
 Prediction gameplayPrediction;
 unsigned gameplayHints,changed,misses;
+#ifndef WII_SPARSE_AUDIT
 unsigned value,expected,saves[7],frame,hints;
 bool save(void*,int slot,int) { saves[slot]=value; return true; }
 bool load(void*,int slot,int) { value=saves[slot]; return true; }
 bool step(void*,int,const unsigned char* a,const unsigned char* b,bool) {
     value=value*1664525+a[0]+b[0]+b[63]; return true;
 }
+#endif
 void hint(int f,unsigned seq,const unsigned char* p) {
     if(cfg.version>=19 && f>=0 && gameplayPrediction.suggest(f,seq,p)) ++gameplayHints;
+#ifndef WII_SPARSE_AUDIT
     if(cfg.version>=11 && cfg.version<19 && f>=601 && gameplayPrediction.suggest(f-601,seq,p))
         ++gameplayHints;
     if(cfg.version<19 && probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
        probe.sim.remote.suggest(f,seq,p)) ++hints;
+#endif
 }
 void publish(PPOM::Session& shadow) {
         auto& block=PPOM::g_block;
@@ -103,6 +114,7 @@ void desktopSetup() {
         OSReport("[BO-Wii] desktop setup stage=%u small=%u hints=%u\n",shadow.stageKind,room.peerSmallPieces,room.inputs.peerAccepts);
     }
 }
+#ifndef WII_SPARSE_AUDIT
 void exercise(unsigned now) {
     if(room.state==Present && !room.local.ready) {
         static PPOM::Local local;
@@ -168,6 +180,8 @@ void exercise(unsigned now) {
         OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
                  frame,probe.sim.corrections,hints,probe.sim.maxDepth,probe.sim.stalls);
 }
+#endif
+
 static bool fullAudit;
 bool loadFixture() {
     gfFileIOHandle h;
@@ -196,6 +210,9 @@ bool loadFixture() {
         if(!found || cfg.version<19) return false;
     } else cfg.stage=1;
     if(cfg.variant && (cfg.stage!=33 || cfg.variant!=6)) return false;
+    #ifdef WII_SPARSE_AUDIT
+    if(cfg.version<19 || fullAudit) return false;
+    #endif
     return ok && (cfg.version>=1 && cfg.version<=26) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
            !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
            !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
@@ -235,6 +252,9 @@ static bool validRange(unsigned addr,unsigned n) {
 unsigned char* journalStorage(unsigned);
 // Optional staging probe. Sample one window every 300 ticks. Never restore
 // into either live fighter. No allocation survives a completed window.
+#ifdef WII_SPARSE_AUDIT
+#include "sparse_capture.inc"
+#else
 static bool auditFighters(unsigned tick) {
     if(!fullAudit || tick<240) return true;
     unsigned step=(tick-240)%300;
@@ -319,6 +339,7 @@ static bool auditFighters(unsigned tick) {
     }
     return true;
 }
+#endif
 static bool auditJournal(unsigned tick) {
     using Undo=Journal<64>;
     enum { Size=2048, Blocks=Size/64 };
@@ -1066,7 +1087,10 @@ void stagingTick(unsigned ms) {
         PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
         requested=true;
     }
+#ifndef WII_SPARSE_AUDIT
     if(menu.inRoom && cfg.version<19) exercise(ms);
+#endif
+
     if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
         room.inputs.hint=hint;
         Pick p={};

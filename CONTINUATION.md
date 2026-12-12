@@ -35,6 +35,24 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 12:21 Phoenix
+
+The four-group read-only capture probe passed 19 of 19 seven-frame windows
+across Unranked and Direct/Friends, each with a rematch. In four games,
+6,131 input comparisons and 12,246 fighter checks agreed. The Direct
+relay dropped 483 packets. Network waits after startup reached 50 ms.
+Midpoint hints reduced prediction misses from 472 to 194 in the recorded
+comparison. The Wii still waited for confirmation before gameplay.
+
+Peak capture cost was 10.60 ms in emulation. The heaviest scan group took
+5.66 ms, layout and warmup 2.48 ms and initialization 11.60 ms. The largest
+observed use was 728,754 of 753,664 bytes. The desktop was the separate
+test build with the Wi-Fi menu patch. No live Wii rewind was attempted.
+
+See [MIXED-CAPTURE.md](MIXED-CAPTURE.md) for reproduction and limits.
+Next, test sustained ring wrap and validate the four-group resource schedule
+against the offline oracle before enabling any correction in a match.
+
 ### December 12 at 12:08 Phoenix
 
 The held Marth failure from 8f0800f is fixed in the offline harness.

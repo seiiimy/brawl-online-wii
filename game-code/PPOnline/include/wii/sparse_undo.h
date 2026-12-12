@@ -2,18 +2,20 @@
 #include "wii/prediction.h"
 
 namespace wii {
-// Offline experiment. A page changed during warmup gets a private copy.
+// Experimental capture and offline rewind. A page changed during warmup gets a private copy.
 // Other pages are represented by a checksum and three shared parity pages.
 // On capture, subtract the new image. A bucket containing one changed page
 // gives its XOR delta, which also cancels that page from the other buckets.
 // Insufficient capacity or an undecodable group invalidates the window.
-// Operate on disposable buffers only, never on the running guest.
+// Restore only into disposable buffers, never into a running match.
 struct SparseUndo {
     using U=unsigned;
     using Byte=unsigned char;
     // Small-memory probes trade a second scan and fewer parity buckets
     // for room to retain high-change frames. Never accept an ambiguous set.
-#ifdef BO_SPARSE_SMALL
+#if defined(WII_SPARSE_AUDIT)
+    enum { Width=22, FastPages=2048 };
+#elif defined(BO_SPARSE_SMALL)
     enum { Width=22, FastPages=0 };
 #else
     enum { Width=32, FastPages=2048 };
@@ -37,6 +39,9 @@ struct SparseUndo {
     static U hash(const U* p,U n) {
         U a=2166136261u;
         for(U i=0;i<n;i+=8) {
+#if defined(WII_SPARSE_AUDIT) && defined(__clang__)
+#pragma clang loop unroll(full)
+#endif
             for(U k=0;k<8;++k) a=fold(a,p[i+k],k);
             a*=16777619u;
         }
@@ -65,6 +70,9 @@ struct SparseUndo {
         U* __restrict c=bank+bucket(p,2)*Page;
         U v=2166136261u;
         for(U i=0;i<Page;i+=8) {
+#if defined(WII_SPARSE_AUDIT) && defined(__clang__)
+#pragma clang loop unroll(full)
+#endif
             for(U k=0;k<8;++k) {
                 U x=src[i+k];
                 v=fold(v,x,k);

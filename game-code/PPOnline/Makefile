@@ -59,6 +59,9 @@ ifeq ($(WII_NATIVE),1)
 dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
 ifeq ($(WII_STAGING),1)
 CXXFLAGS += -DWII_STAGING=1
+ifeq ($(WII_SPARSE_AUDIT),1)
+CXXFLAGS += -DWII_SPARSE_AUDIT=1
+endif
 staging.o: CXXFLAGS += -Oz -I$(TOPDIR)/PPOnline/include/wii/hash_compat
 ifeq ($(BUILD),$(notdir $(CURDIR)))
 # The REL loader aligns sections to 32 bytes. xxHash's scalar PPC
