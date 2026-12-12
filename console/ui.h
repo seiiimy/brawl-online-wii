@@ -6,13 +6,21 @@ static int stride,height;
 static unsigned char gray[480][640];
 static char diag[96],pc[100],game[100];
 static bool restart=false;
+static bool consent=false;
+static char report[96];
+static unsigned char custom[190][751];
+static bool themed=false;
+static const unsigned char* font(char c,bool big) {
+    int i=c-32+(big?95:0);
+    return themed?custom[i]:glyphs[i];
+}
 static void box(int x,int y,int w,int h,int color) {
     for(int j=y;j<y+h && j<480;j++) memset(gray[j]+x,color,w);
 }
 static void line(int x,int y,const char* s,int fg=233,bool big=false) {
     for(;*s && x<635;s++) {
         if(*s<32 || *s>126) continue;
-        const auto* g=glyphs[*s-32+(big?95:0)];
+        const auto* g=font(*s,big);
         for(int j=0;j<30 && y+j<480;j++) for(int i=0;i<25 && x+i<640;i++) {
             auto& p=gray[y+j][x+i];
             p=p+(fg-p)*int(g[1+j*25+i])/255;
@@ -22,35 +30,55 @@ static void line(int x,int y,const char* s,int fg=233,bool big=false) {
 }
 static void draw(const char* action,bool done=false) {
     memset(gray,38,sizeof gray);
-    box(0,0,166,480,31);
-    line(25,83,"Brawl Online",233,true);
-    line(26,117,"Wii Check 4",165);
-    box(14,164,138,37,67);
-    box(14,164,3,37,217);
-    line(27,172,"Setup");
-    line(24,324,"Brawl Online by",180);
-    line(24,344,"sarahkittyy",210);
-    line(24,384,"Wii port by",180);
-    line(24,404,"Hero88go and Seimy",210);
-    line(185,36,"Project+   /   Wii",233,true);
-    line(185,72,"Keep the SD inserted until the check finishes.",190);
-    const char* names[]={"Rollback timing","PC connection","Game update"};
+    box(0,0,170,420,31);
+    line(25,83,"Brawl Online",233,!themed);
+    char version[26];
+    snprintf(version,sizeof version,"Wii Check %u",Build);
+    line(25,114,version,184);
+    box(16,155,138,40,10);
+    box(18,157,134,36,115);
+    box(20,159,130,32,75);
+    box(20,159,3,32,215);
+    line(31,165,"Setup");
+    line(25,287,"Auto updates",220);
+    line(25,309,"On launch",178);
+    line(25,344,"Tester reports",220);
+    line(25,366,consent?"On":"Off",178);
+    line(188,27,"Project+   /   Wii",233,true);
+    line(188,59,"Keep the SD inserted until the check finishes.",205);
+    const char* names[]={"Rollback timing","Update service","Game update"};
     const char* messages[]={diag,pc,game};
     for(int k=0;k<3;k++) {
-        int y=110+79*k;
-        box(184,y,432,70,31);
-        line(198,y+9,names[k],172);
-        line(198,y+34,messages[k][0]?messages[k]:"Waiting");
+        int y=93+71*k;
+        box(186,y,430,64,10);
+        box(188,y+2,426,60,80);
+        box(189,y+3,424,58,31);
+        line(201,y+8,names[k],182);
+        line(201,y+31,messages[k][0]?messages[k]:"Waiting");
     }
-    box(184,360,432,50,done?208:59);
-    line(198,374,action,done?31:239);
-    line(185,425,done?"HOME or START to exit":"Please wait. Keep this window open on your PC.",185);
+    box(186,311,430,44,10);
+    box(188,313,426,40,145);
+    box(190,315,422,36,done?100:58);
+    line(201,322,action,244);
+    line(188,365,done?"HOME / START   Exit       B   Report options":"Checking online. No computer needed.",206);
+    if(report[0]) line(188,389,report,215);
+    box(0,420,640,60,31);
+    box(0,420,640,1,87);
+    line(25,431,"Brawl Online by sarahkittyy",214);
+    line(322,431,"Wii port by Hero88go and Seimy",214);
     for(int y=0;y<height;y++) {
         int sy=y*480/height;
         unsigned int word=0;
         for(int x=0;x<stride;x++) {
             int sx=x*640/stride;
             int lum=16+(gray[sy][sx]*219)/255, chroma=128;
+            if(sy<420 && gray[sy][sx]<160) {
+                int p=gray[sy][sx];
+                int r=p/4,g=p*6/5,b=(sx>184 && sy>=93 && sy<304)?p*3/2:p;
+                if(sx>184 && sy>=93 && sy<304) g=p;
+                lum=16+((66*r+129*g+25*b+128)>>8);
+                chroma+=((x&1?(112*r-94*g-18*b):(-38*r-74*g+112*b))>>8);
+            }
             if(sx>=26 && sx<74 && sy>=28 && sy<76) {
                 const auto* p=pixels+((sy-28)*192+(sx-26)*2)*4;
                 int r=p[0],g=p[1],b=p[2];

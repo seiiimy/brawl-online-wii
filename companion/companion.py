@@ -64,6 +64,7 @@ def main(profile=None):
         try:
             folder=Path(folder).resolve(strict=True)
             selected=verify_volume(folder,expected)
+            snapshots.check_card(folder)
             detail=inspect(folder)
             found=loaders(folder)
             if found:
@@ -195,6 +196,7 @@ def main(profile=None):
         expected=selected
         try:
             verify_volume(target,expected)
+            snapshots.check_card(target)
         except (OSError,ValueError) as exc:
             status.configure(text=str(exc))
             return

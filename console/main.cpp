@@ -11,7 +11,7 @@
 
 using wire::Byte;
 #ifndef CHECK_BUILD
-#define CHECK_BUILD 4
+#define CHECK_BUILD 6
 #endif
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
@@ -65,6 +65,7 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
 }
 #include "game.h"
 #include "ui.h"
+#include "direct.h"
 static void syncLab(const bench::Metrics& m,bool game=false) {
     unsigned version=Build;
     if(game) {
@@ -125,6 +126,51 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         ui::note(false,"Wii Check updated. Reopen it once.");
     }
 }
+static bool cloudCheck(const bench::Metrics& m) {
+    if(m.failures) return false;
+    ui::draw("Checking signed Wii updates...");
+    if(!direct::pull(false,Build)) {
+        snprintf(ui::pc,sizeof ui::pc,"Update link unavailable (%d).",direct::stage);
+        ui::note(true,"Offline. Installed files kept.");
+        return false;
+    }
+    ui::note(false,"Connected directly. No computer needed.");
+    unsigned n=wire::load(reply+16);
+    if(n) {
+        ui::restart=apply(n,channel);
+        ui::note(false,ui::restart?"Wii Check updated. Reopen it once.":"App update rejected.");
+        ui::note(true,"Reopen Wii Check to finish.");
+        return true;
+    }
+    if(!compatible()) {ui::note(true,"Check your Project+ Wii 3.2.1 files.");return true;}
+    unsigned v=gameVersion();
+    if(v==~0u) {ui::note(true,"Custom plugin found. Files kept."); return true;}
+    ui::draw("Checking signed game updates...");
+    if(!direct::pull(true,v)) {
+        snprintf(ui::game,sizeof ui::game,"Game check unavailable (%d).",direct::stage); return false;
+    }
+    n=wire::load(reply+16);
+    if(!n && v) snprintf(ui::game,sizeof ui::game,"Game %u is up to date.",v);
+    else if(n && installGame(n,v)) snprintf(ui::game,sizeof ui::game,"Game %u installed.",wire::load(reply+4));
+    else ui::note(true,"Game update unavailable. Check the SD.");
+    return true;
+}
+static bool sendDiagnostic(const bench::Metrics& m,unsigned reason) {
+    Byte msg[64]={},version[4]={};
+    memcpy(msg,"BWD1",4);
+    wire::store(msg+4,Build);
+    uint64_t id=gettime()^((uint64_t)time(nullptr)<<32);
+    memcpy(msg+8,&id,8);
+    if(readExact("game.ver",version,4)) memcpy(msg+16,version,4);
+    wire::store(msg+20,m.count);
+    wire::store(msg+24,m.failures);
+    wire::store(msg+28,reason);
+    ui::draw("Sending a tester report...");
+    bool ok=direct::request(msg) && wire::load(reply+16)==0;
+    if(ok) snprintf(ui::report,sizeof ui::report,"Report sent. Receipt %08x",wire::load(msg+12));
+    else snprintf(ui::report,sizeof ui::report,"Report failed. Press B to try again.");
+    return ok;
+}
 int main() {
     VIDEO_Init();
     GXRModeObj* mode=VIDEO_GetPreferredMode(nullptr);
@@ -139,6 +185,12 @@ int main() {
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();
     PAD_Init(); WPAD_Init();
     bool sd=fatInitDefault() && chdir(root)==0;
+    if(sd) {
+        ui::themed=readExact("theme.bin",(Byte*)ui::custom,sizeof ui::custom);
+        if(ui::themed) for(auto& g:ui::custom) if(g[0]<1 || g[0]>25) ui::themed=false;
+        Byte consent[4];
+        ui::consent=readExact("reports.opt",consent,4) && !memcmp(consent,"YES1",4);
+    }
     auto* fixture=new bench::Fixture;
     if(!fixture) { ui::draw("Low memory. Restart your Wii.",true); return 1; }
     ui::draw("Testing rollback timing...");
@@ -147,28 +199,49 @@ int main() {
     snprintf(ui::diag,sizeof ui::diag,"%u/120 restored    %u errors    %u us peak restore",
         m.count,m.failures,unsigned(ticks_to_microsecs(m.loadPeak)));
     if(sd) {
-        FILE* f=fopen("last.txt","w");
+        FILE* f=exists("pair.bin")?fopen("last.txt","w"):nullptr;
         if(f) {
             fprintf(f,"check=%u count=%u saveTicks=%u restoreTicks=%u failures=%u\n",
                     Build,m.count,m.savePeak,m.loadPeak,m.failures);
             fclose(f);
         }
-        syncLab(m);
-        if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
-        else if(exists("pair.bin")) syncLab(m,true);
-        else ui::note(true,"Pair this card first.");
-        chdir("sd:/");
-        fatUnmount("sd:");
+        if(!cloudCheck(m) && exists("pair.bin")) {
+            syncLab(m);
+            if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
+            else syncLab(m,true);
+        }
+        if(ui::consent) sendDiagnostic(m,m.failures?2:1);
     } else {
         ui::note(false,"No Wii Check folder on the SD card.");
         ui::note(true,"Offline only.");
     }
-    ui::draw(ui::restart?"Exit and open Wii Check again.":
-        !strncmp(ui::game,"Game ",5)?"Exit and open Project+ Launcher.":"Check the steps above before launching.",true);
+    auto finish=[](){
+        ui::draw(ui::restart?"Exit and open Wii Check again.":
+            !strncmp(ui::game,"Game ",5)?"Exit and open Project+ Launcher.":"Check the steps above before launching.",true);
+    };
+    finish();
+    bool options=false;
     for(;;) {
         WPAD_ScanPads(); PAD_ScanPads();
-        if((WPAD_ButtonsDown(0)&WPAD_BUTTON_HOME) || (PAD_ButtonsDown(0)&PAD_BUTTON_START)) break;
+        unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
+        if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
+        if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
+            options=!options;
+            if(options) {
+                snprintf(ui::report,sizeof ui::report,"Send versions + check counts to developers.");
+                ui::draw(ui::consent?"A: Stop auto reports     1/X: Flag a game issue":"A: Auto reports on     1/X: Flag a game issue",true);
+            } else {ui::report[0]=0;finish();}
+        } else if(options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+            bool ok=(ui::consent?remove("reports.opt")==0:writeExact("reports.opt",(const Byte*)"YES1",4));
+            if(ok) ui::consent=!ui::consent;
+            snprintf(ui::report,sizeof ui::report,"%s",ok?"Report setting saved.":"Could not save report setting.");
+            if(ok && ui::consent) sendDiagnostic(m,1);
+            options=false; finish();
+        } else if(options && ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
+            sendDiagnostic(m,3); options=false; finish();
+        }
         VIDEO_WaitVSync();
     }
+    if(sd) {chdir("sd:/");fatUnmount("sd:");}
     return 0;
 }

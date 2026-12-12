@@ -17,6 +17,7 @@ def validate_target(root,expected,usb):
         raise ValueError("This looks like a USB game drive. Leave it alone and select your SD card.")
     if (root/"Project+/NETPLAY.GCT").exists():
         raise ValueError("This is a Dolphin card. Choose a separate Wii SD card.")
+    snapshots.check_card(root)
     config=root/"Project+/launcher/config.xml"
     if config.exists():
         for p in (config,config.parent,config.parent.parent):
@@ -61,7 +62,15 @@ def setup(root,volume,usb,edition,logs,server,ip,progress):
             raise ValueError("Incomplete launcher or plugin directory. Keep this card and try a spare SD.")
     validate_target(root,volume,usb)
     progress("Pairing Wii Check with this PC",0,0)
-    check.install(root,volume,ip,server.key,logs)
+    folder=check.install(root,volume,ip,server.key,logs)
+    try:
+        import launcher_theme
+        data=launcher_theme.atlas()
+    except Exception:
+        data=None
+    if data and not (folder/"theme.bin").exists():
+        verify_volume(root,volume)
+        check.atomic(folder/"theme.bin",data)
     verify_volume(root,volume)
 
 def next_step(kind,current,offered):
@@ -79,28 +88,40 @@ class Guide:
     def __init__(self,root,advanced):
         self.root=root
         self.advanced=advanced
-        self.shell=tk.Frame(root,bg="#262626")
+        try:
+            import launcher_theme
+            self.bg,self.paper,self.body,self.title_face=launcher_theme.setup(root)
+        except Exception:
+            self.bg,self.paper,self.body,self.title_face="#262626","#1f1f1f","Segoe UI","Segoe UI Semibold"
+        self.themed=self.body=="BrawlMenu"
+        root.minsize(736,468)
+        self.shell=tk.Frame(root,bg=self.bg)
         self.shell.pack(fill="both",expand=True)
-        side=tk.Frame(self.shell,bg="#1f1f1f",width=185)
+        side=tk.Frame(self.shell,bg=self.paper,width=216)
         side.pack(side="left",fill="y")
         side.pack_propagate(False)
         self.logo=tk.PhotoImage(file=str(Path(__file__).with_name("logo.png")))
         self.ball=self.logo.subsample(3)
         root.iconphoto(True,self.logo)
         tk.Label(side,text="  Brawl Online",image=self.ball,compound="left",anchor="w",
-                 font=("Segoe UI Semibold",13),bg="#1f1f1f",fg="#e9e9e9").pack(fill="x",padx=12,pady=(24,0))
-        tk.Label(side,text="Wii preview 10",font=("Segoe UI",9),anchor="e",bg="#1f1f1f",
+                 font=(self.title_face,-15),bg=self.paper,fg="#e9e9e9").pack(fill="x",padx=12,pady=(24,0))
+        tk.Label(side,text="Wii preview 11",font=("Segoe UI",9),anchor="e",bg=self.paper,
                  fg="#b4b4b4").pack(fill="x",padx=18,pady=(0,22))
         self.nav=[]
-        for title,fn in [("Wii setup",self.home),("Account",lambda:AccountWindow(root)),("Open backups",self.backups),("More options",self.more)]:
-            btn=tk.Button(side,text=title,command=fn,anchor="w",font=("Segoe UI Semibold",11),
-                padx=14,pady=7,bd=0,relief="flat",bg="#424242" if not self.nav else "#1f1f1f",fg="#e9e9e9",
+        for title,fn in [("Wii setup",self.home),("Account",lambda:AccountWindow(root)),("Recover files",self.recovery),("Open backups",self.backups),("More options",self.more)]:
+            if self.themed and not self.nav:
+                btn=ttk.Button(side,text=title,command=fn,style="BrawlMenu.TButton")
+            else:
+                btn=tk.Button(side,text=title,command=fn,anchor="w",font=(self.body,-16),
+                padx=14,pady=7,bd=0,relief="flat",bg="#424242" if not self.nav else self.paper,fg="#e9e9e9",
                 activebackground="#515151",activeforeground="white",disabledforeground="#9c9c9c")
             btn.pack(fill="x",padx=10,pady=2)
             self.nav.append(btn)
-        tk.Label(side,text="Brawl Online by sarahkittyy\\nWii port by\nHero88go and Seimy",justify="left",fg="#b4b4b4",
-                 bg="#1f1f1f",font=("Segoe UI",9)).pack(side="bottom",padx=8,pady=16)
-        self.panel=tk.Frame(self.shell,bg="#262626",padx=22,pady=18)
+        footer=tk.Frame(self.shell,bg=self.paper)
+        footer.pack(side="bottom",fill="x")
+        for text in ("Brawl Online by sarahkittyy","Wii port by Hero88go and Seimy"):
+            tk.Label(footer,text=text,fg="#dde6e6",bg=self.paper,font=(self.body,-13)).pack(side="left",expand=True,pady=12)
+        self.panel=tk.Frame(self.shell,bg=self.bg,padx=22,pady=18)
         self.panel.pack(side="left",fill="both",expand=True)
         self.events=queue.Queue()
         self.stop=threading.Event()
@@ -115,24 +136,29 @@ class Guide:
         for child in self.panel.winfo_children(): child.destroy()
         self.line("PROJECT+    /    WII 3.2.1",10,"#b4b4b4")
     def line(self,text,size=11,color="#ededed"):
-        w=tk.Label(self.panel,text=text,bg="#262626",fg=color,font=("Segoe UI",size),
-                   wraplength=460,justify="left",anchor="w")
+        w=tk.Label(self.panel,text=text,bg=self.bg,fg=color,font=(self.title_face,-20) if size>14 else (self.body,-15),
+                   wraplength=465,justify="left",anchor="w")
         w.pack(fill="x",pady=4)
         return w
     def button(self,text,fn,primary=False):
-        b=ttk.Button(self.panel,text=text,command=fn,style="Primary.TButton" if primary else "TButton")
+        b=ttk.Button(self.panel,text=text,command=fn,style=("Brawl.TButton" if primary else "BrawlPanel.TButton") if self.themed else ("Primary.TButton" if primary else "TButton"))
         b.pack(fill="x",pady=4)
         return b
     def home(self):
         self.clear()
-        self.line("Where is your Brawl game-",20)
-        self.line("Both options use the same Project+ launcher. Setup backs up your SD, adds missing files and pairs Wii Check.",10)
+        self.line("Set up your Wii",20)
+        self.line("Choose your game source. Lite downloads automatically. Setup backs up the SD before adding files.",10)
         self.usb_button=self.button("Brawl is on USB   -   Set up my SD",lambda:self.select(True),True)
         self.button("I use a Brawl disc",lambda:self.select(False))
-        self.button("Already paired   -   Connect without removing the SD",lambda:self.connect())
-        self.line("For backups, restore or Hackless, choose More options.",10,"#b4b4b4")
+        self.button("Already paired   -   Connect without an SD reader",lambda:self.connect())
+        self.button("Recover files from a PC backup",self.recovery)
+        self.line("Wii Check 5 updates itself on the Wii. No PC needed after setup.",10,"#bbe7df")
         self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
 
+    def recovery(self):
+        import recovery
+        view=tk.Toplevel(self.root)
+        recovery.show(view)
     def backups(self):
         if snapshots.BASE.is_dir():
             os.startfile(snapshots.BASE)
@@ -256,24 +282,25 @@ class Guide:
                 for button in self.nav: button.configure(state="normal")
                 self.line("Setup stopped",18,"#ffd695")
                 self.line(args[0])
-                self.line("If the previous app is open, let it finish and close it before retrying. Never format your drive.",10)
+                self.line("If the card is unreadable, stop using it. You can recover a PC backup without the SD.",10)
+                self.button("Recover files",self.recovery)
                 self.button("Back to setup",self.home,True)
             elif event=="ready":
                 self.busy=False
                 self.bar.stop()
                 self.bar.pack_forget()
                 self.title.configure(text="3   /   Safely eject the SD now" if args[0] else "Ready for Wii Check")
-                self.stage.configure(text=("Put the SD back in your Wii. " if args[0] else "")+"Keep this window open. On the Wii open Homebrew Channel, then Brawl Online Wii Check.")
+                self.stage.configure(text=("Put the SD back in your Wii. " if args[0] else "")+"Open Homebrew Channel, then Brawl Online Wii Check. Keep this app open only if upgrading an older checker.")
                 self.hint.configure(text="When Wii Check finishes, exit and open Project+ Launcher. If Wii Check updates itself, reopen it once first.")
-                self.footer.configure(text="PC link ready. Keep the Wii and PC on the same home network.")
+                self.footer.configure(text="Wii Check 5 uses the internet directly. Older versions use this PC.")
             elif event=="feed":
                 game=int.from_bytes(self.server.game[4:8],"big")
                 status=f"Wii Check {self.server.checker[0]}   /   Game {game}   /   "
                 if "Local files only" in args[0]:
-                    status+="Bundled or cached builds ready. Sign in with GitHub CLI for private downloads."
+                    status+="PC cache ready. The Wii downloads new releases directly."
                 elif "Skipped" in args[0]:
                     status+="Some releases could not be verified. Using verified files only."
-                else: status+="Automatic downloads connected"
+                else: status+="PC release feed connected"
                 self.feed.configure(text=status)
             elif event=="activity":
                 if self.busy: continue

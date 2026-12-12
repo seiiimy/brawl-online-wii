@@ -1,0 +1,48 @@
+"""Maintainer checks for the Wii service. Only validated packages may advance it."""
+import hashlib,hmac,os,secrets,struct,subprocess,urllib.request,time
+from pathlib import Path
+import updates
+
+WORKER=Path(__file__).resolve().parents[1]/"worker"
+URL="https://brawl-wii-updates.firescribe-share-worker.workers.dev/v1"
+
+def current(product):
+    key=(WORKER/"channel.bin").read_bytes()
+    if len(key)!=32: raise ValueError("Missing local channel provisioning")
+    kind={b"BWG1":b"BWG1",b"BWC1":b"BWU1"}[product]
+    packet=struct.pack(">4sI8s16x",kind,0,secrets.token_bytes(8))
+    req=urllib.request.Request(URL,packet+hmac.digest(key,packet,"sha256"),
+        {"User-Agent":"BrawlWii/5","Content-Type":"application/octet-stream","Accept-Encoding":"identity"})
+    with urllib.request.urlopen(req,timeout=30) as response:
+        data=response.read(1048629)
+    if (len(data)<52 or data[:4]!=b"BWR1" or data[8:16]!=packet[8:16] or
+        int.from_bytes(data[16:20],"big")!=len(data)-52 or
+        not hmac.compare_digest(data[-32:],hmac.digest(key,data[:-32],"sha256"))):
+        raise ValueError("Bad update response")
+    result=product+data[4:8]+data[20:-32]
+    updates.verify(result,product)
+    return result
+
+def validate(old,new):
+    if old!=new and new[4:8]<=old[4:8]:
+        raise ValueError("Build rollback or reuse of a released version")
+
+def publish(game,checker):
+    assets={b"BWG1":game.read_bytes(),b"BWC1":checker.read_bytes()}
+    changed=False
+    for product,new in assets.items():
+        updates.verify(new,product)
+        old=current(product)
+        validate(old,new)
+        changed |= old!=new
+    if changed:
+        updates.atomic(WORKER/"game.bin",assets[b"BWG1"])
+        updates.atomic(WORKER/"checker.bin",assets[b"BWC1"])
+        cmd=["node",os.environ["BRAWL_WRANGLER_JS"]] if os.getenv("BRAWL_WRANGLER_JS") else ["wrangler"]
+        subprocess.run(cmd+["deploy","-c","wrangler.toml"],cwd=WORKER,check=True)
+    for product,new in assets.items():
+        for delay in (0,2,4,8,16):
+            time.sleep(delay)
+            if current(product)==new: break
+        else: raise ValueError("Wait for propagation, confirm bytes and retry")
+        print("Live Wii",product.decode(),int.from_bytes(new[4:8],"big"),hashlib.sha256(new).hexdigest())

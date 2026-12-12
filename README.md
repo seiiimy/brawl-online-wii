@@ -1,3 +1,7 @@
+**[Preview 11 recovery, direct Wii updates and current handoff](ASTRA-ADDENDUM.md)** | [Download](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c6)
+
+The current guide supersedes older setup instructions below.
+
 # Brawl Online by sarahkittyy
 
 Wii port by Hero88go and Seimy

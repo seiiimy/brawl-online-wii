@@ -38,6 +38,8 @@ def main():
     v=updates.verify(checker.read_bytes(),b"BWC1")
     exe=d/"dist/BrawlWiiSetupCheck.exe"
     files=[game,checker,d/"NOTICES.txt",exe]
+    for extra in [d/"BrawlWii-Mac-Manual.zip",d/"dist/BrawlWiiRecover.exe"]:
+        if extra.is_file(): files.append(extra)
     notes=d/"notes.md"
     for p in files:
         if hashlib.sha256(p.read_bytes()).hexdigest() not in notes.read_text(encoding="utf8"):
@@ -48,6 +50,8 @@ def main():
         raise SystemExit("Publish from a clean Wii development branch")
     sha=git("rev-parse","HEAD")
     git("push","origin","HEAD:refs/heads/"+BRANCH)
+    import channel
+    channel.publish(game,checker)
     subprocess.run(["gh","release","create",updates.CHANNEL+f"g{g}-c{v}","-R",REPO,"--target",sha,
         "--prerelease","--title",f"Wii 3.2.1 updates - game {g}, checker {v}","--notes-file",notes,*files],check=True)
 

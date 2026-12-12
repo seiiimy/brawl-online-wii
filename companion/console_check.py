@@ -4,7 +4,7 @@ import sys, os, socket, socketserver, struct, threading, secrets, tempfile
 import ipaddress, hmac, json, hashlib
 from volumes import verify_volume
 
-VERSION = 4
+VERSION = 6
 PORT = 43281
 APP = "brawl-wii-check"
 BASE = Path(os.environ.get("LOCALAPPDATA",Path.home()))/"BrawlWii"/"check"
@@ -12,8 +12,8 @@ ASSETS = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"c
 META = b"""<?xml version="1.0" encoding="UTF-8"?>
 <app version="1"><name>Brawl Online Wii Check</name>
 <coder>Brawl Online by sarahkittyy / Wii port by Hero88go and Seimy</coder>
-<version>4</version><short_description>Signed Wii updates and timing</short_description>
-<long_description>Tests memory recovery on a synthetic image. This app does not launch online games. HOME or START exits.</long_description></app>
+<version>6</version><short_description>Direct Wii updates and timing</short_description>
+<long_description>Checks signed Wii releases without a PC. This app does not launch online games. HOME or START exits.</long_description></app>
 """
 
 def address():
@@ -57,7 +57,7 @@ def executable(assets):
     if getattr(sys,"frozen",False):
         signature=(assets/"boot.sig").read_bytes()
         if (len(signature)!=64 or hashlib.sha256(signature+binary).hexdigest()!=
-                "cf3062285d6452425c7dada6b7e2f1216cd90687edcc07a0c3a6dc8a58ab5c4e"):
+                "b12c1d6f2f4398ff89d1e8308b94d05a44ed36ebc2e5ff44aef63ec2b1aef353"):
             raise ValueError("Bundled Wii Check verification failed")
     return binary
 
@@ -68,6 +68,8 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
         raise ValueError("Connect to a private home network first.")
     if root.name.lower() in ("apps","private","project+") or (root/"Project+/NETPLAY.GCT").exists():
         raise ValueError("Select the root of a separate Wii SD card")
+    from snapshots import check_card
+    check_card(root)
     folder=root/"apps"/APP
     for p in (root/"apps",folder):
         if p.is_symlink() or p.is_junction() or not p.resolve().is_relative_to(root):

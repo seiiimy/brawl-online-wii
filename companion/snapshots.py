@@ -13,10 +13,29 @@ def check_path(p):
     if p.is_symlink() or p.is_junction() or getattr(p.lstat(),"st_file_attributes",0)&1024:
         raise ValueError(f"Linked item on card. Stop and check {p}")
 
+def readable_name(name):
+    return bool(name) and not (name.endswith((" ",".")) or Path(name).is_reserved()
+        or re.search(r'[\x00-\x1f<>:"/\\|?*\ud800-\udfff]',name))
+
+def check_card(root):
+    # Refuse any write when the checker folder has unreadable FAT entries.
+    folder=Path(root)/"apps"/"brawl-wii-check"
+    try:
+        for parent in (Path(root)/"apps",folder):
+            try: check_path(parent)
+            except FileNotFoundError: return
+        for p in folder.iterdir():
+            if not readable_name(p.name): raise ValueError("Invalid directory entry")
+            check_path(p)
+    except (OSError,ValueError) as exc:
+        raise ValueError("Windows cannot safely read the Wii Check folder. Stop using this card. Unplug it and choose Recover files for a PC copy.") from exc
+
 def files(root,folder=None):
     for p in (folder or root).iterdir():
         if not folder and p.name.casefold() in SYSTEM:
             continue
+        if not readable_name(p.name):
+            raise ValueError("Unreadable filename. Stop using this card and recover a PC backup.")
         check_path(p)
         if p.is_dir():
             yield p,True

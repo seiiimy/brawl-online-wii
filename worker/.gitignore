@@ -1,0 +1,4 @@
+*.bin
+.wrangler/
+wrangler.toml
+.dev.vars
