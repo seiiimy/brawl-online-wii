@@ -17,20 +17,50 @@ temp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 p=Path(temp.name)
 wrapper=p/"driver.cpp"
 wrapper.write_text(r"""
-#include "wii/ticket.h"
+#include "wii/lobby.h"
 using namespace wii;
 static Transport net;
+static Lobby& lobby=wii::room;
+static bool blue;
 #define API extern "C" __declspec(dllexport)
+API void setBlue() { blue=true; }
+API int inspectRoom(char* buf,unsigned n) {
+    Match m={};
+    m.remotePort=2;
+    m.host=true;
+    Pick parsed={};
+    return parseRoom(buf,n,m,parsed);
+}
+API int startRoom(unsigned now) { return lobby.start(net,now); }
+API int room(unsigned now) { return lobby.step(now); }
+API int pick(unsigned kind) {
+    Pick b={};
+    b.ready=true; b.game=1; b.css=kind; b.kind=kind; b.costume=2;
+    b.stage=0x41; b.asl=0x104; b.controls[59]=blue;
+    return lobby.select(b);
+}
+API int remoteKind() {
+    return lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&
+      lobby.remote.controls[59]==!blue && lobby.remote.costume==2 ? (int)lobby.remote.kind : -1;
+}
+API unsigned token() { return ticketResult()->localToken; }
+API void clearRx() { while(net.receive()) net.release(); }
+API void leave() { lobby.leave(); }
+API int fragment(char* data,unsigned n) {
+    return lobby.parts.add((unsigned char*)data,n);
+}
+API const char* joined() { return lobby.parts.text; }
 API int begin(unsigned ms, unsigned local, unsigned remote, int mode, const char* uid, const char* key, const char* lan) {
     net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
     net.server={0x7f000001,(unsigned short)remote};
     net.port=(unsigned short)local;
     net.set(Searching);
-    Identity id={uid,key,"RED#1","Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
+    Identity id={uid,key,blue?"BLUE#1":"RED#1",blue?"Blue":"Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
     unsigned char code[32];
-    unsigned count=mode==Direct ? lookupBytes("BLUE#1",code,sizeof(code)) : 0;
+    unsigned count=mode==Direct ? lookupBytes(blue?"RED#1":"BLUE#1",code,sizeof(code)) : 0;
     return beginTicket(net,ms,id,(Request)mode,lan,code,count);
 }
+API int punch(unsigned ms) { return beginPeer(ms); }
 API int poll(unsigned ms) { return pollTicket(ms); }
 API void cancel() { cancelTicket(); }
 API int readTx(char* buf) {
@@ -47,7 +77,7 @@ API int readTx(char* buf) {
 API int writeRx(char* buf,unsigned n) {
     Packet* q=net.rx.reserve();
     if(!q || n>MaxUdp) return 0;
-    q->source=net.server;
+    q->source=net.state()==Playing ? net.peer : net.server;
     q->size=n;
     for(unsigned i=0;i<n;i++) q->bytes[i]=buf[i];
     net.rx.publish();
@@ -81,11 +111,11 @@ void* memset(void* d,int value,size_t n) {
 }
 """)
 units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket"))
+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby"))
 objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")
-    subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32",
+    subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32","-DWII_TEST_MMCLIENT",
         "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude",
         "-I"+str(lib/"include"),"-c",f,"-o",obj],check=True)
     objs.append(obj)
@@ -142,7 +172,7 @@ def exercise(mode,replies,expected,drop=False):
                 req=json.loads(event.packet.data)
                 assert req["type"]=="create-ticket" and req["netcode"]==2
                 assert req["platform"]=="wii" and req["engine"]=="wii-native"
-                assert req["search"]==dict(mode=mode,connectCode=list("ＢＬＵＥ＃１".encode("shift_jis")) if mode==2 else [])
+                assert req["search"]==dict(mode=mode,connectCode=list("\uff22\uff2c\uff35\uff25\uff03\uff11".encode("shift_jis")) if mode==2 else [])
                 assert not sent
                 sent=True
                 for r in replies:
@@ -184,35 +214,154 @@ def staging_pair(red,blue,mm_port,mode):
         assert client.begin(100,local,mm_port,mode,red["uid"].encode(),red["playKey"].encode(),
                             f"127.0.0.1:{local}".encode())==1
         args=[root/"server/target/debug/mmclient.exe","search","--server",f"{loop}:{mm_port}",
-              "--user-json",user,"--lan-ip",loop,"--timeout-secs","12","--mode",
+              "--punch","--user-json",user,"--lan-ip",loop,"--timeout-secs","12","--mode",
               "direct" if mode==2 else "unranked"]
         if mode==2: args+=["--code","RED#1"]
         buf=c.create_string_buffer(1472)
         start=time.monotonic()
         with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
             phases=[]
+            destination=mm_port
             while time.monotonic()-start<13:
-                state=client.poll(100+int(1000*(time.monotonic()-start)))
+                now=100+int(1000*(time.monotonic()-start))
+                state=client.poll(now)
+                if state==5:
+                    destination=client.peerPort()
+                    state=client.punch(now)
                 if not phases or state!=phases[-1]: phases.append(state)
                 while True:
                     size=client.readTx(buf)
                     if not size: break
-                    sock.sendto(buf.raw[:size],(loop,mm_port))
+                    sock.sendto(buf.raw[:size],(loop,destination))
                 for _ in range(4):
                     try: payload,src=sock.recvfrom(1600)
                     except BlockingIOError: break
-                    assert src==(loop,mm_port)
+                    except ConnectionResetError:
+                        # mmclient closes 300 ms into the core's 500 ms settle.
+                        if state==14 and proc.poll()==0: break
+                        raise
+                    if src!=(loop,destination): continue
                     assert client.writeRx(payload,len(payload))
-                if state>=5: break
+                if state>=5 and state not in (13,14): break
                 time.sleep(0.002)
             out,err=proc.communicate(timeout=15)
             print("staging",mode,"states",phases,"mmclient exit",proc.returncode,flush=True)
             if out and proc.returncode: print(json.loads(out).get("error"))
-            assert proc.returncode==0 and state==5
+            assert proc.returncode==0 and state==15
             other=json.loads(out)
+            assert other["p2p"]["connected"]
             ticket=other["ticketResponse"]
             assert ticket["matchId"]==client.matchId().decode()
             assert client.peerPort()==other["localPort"]
             assert any(p["uid"]==red["uid"] and p["ipAddress"]==f"{loop}:{local}" for p in ticket["players"])
-            print("PASS same match ID and both UDP endpoints",flush=True)
+            print("PASS same match ID, both UDP endpoints and ENet P2P",flush=True)
             client.cancel()
+
+def fragments():
+    client.joined.restype=c.c_void_p
+    for width in (541,1193):
+        text=bytes(range(256))*63
+        pieces=[text[i:i+width] for i in range(0,len(text),width)]
+        for i in reversed(range(len(pieces))):
+            pkt=b"F"+bytes([11,12,13,14,i,len(pieces)])+pieces[i]
+            assert client.fragment(pkt,len(pkt))==(len(text) if i==0 else 0)
+            if i: assert client.fragment(pkt,len(pkt))==0
+        assert c.string_at(client.joined(),len(text))==text
+    for pkt in (b"F",b"F1234\x01\x00a",b"F1234\x1f\x1fabc",b"F1234\0\x1f"+b"x"*1193):
+        assert not client.fragment(pkt,len(pkt))
+    print("PASS 548 / 1200 byte fragments, duplicates, reverse order, bounds")
+
+fragments()
+
+def check_room():
+    pick=dict(css=3,kind=3,ready=True,costume=2,stage=65,asl=4,aslh=1,game=1,team=255,pv="00"*60)
+    message=dict(t="st",v=1,host=False,slot=1,game="RSBE01",match=0,lock=pick)
+    def check(obj):
+        raw=data(obj)
+        return client.inspectRoom(raw,len(raw))
+    assert check(message)==1
+    assert check(dict(t="leave",slot=1,v=1))==2
+    for change in (dict(slot=0),dict(host=True),dict(match=1),dict(game="XXXX"),dict(v=2)):
+        assert not check(dict(message,**change))
+    for change in (dict(kind=44),dict(stage=38),dict(costume=192),dict(pv="ff"),
+                   dict(pv="zz"*60),dict(game=2),dict(team=1),dict(ready="true")):
+        assert not check(dict(message,lock=dict(pick,**change)))
+    print("PASS lobby role, slot, game, controller data, stage, costume, character bounds")
+
+check_room()
+
+def two_peers(red,blue,mm_port):
+    import shutil
+    second=p/"second.dll"
+    shutil.copyfile(dll,second)
+    clients=[client,c.CDLL(str(second))]
+    clients[1].setBlue()
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
+        sockets=[a,b]
+        buf=c.create_string_buffer(1472)
+        for cl,sock,user in zip(clients,sockets,[red,blue]):
+            cl.matchId.restype=c.c_char_p
+            cl.token.restype=c.c_uint
+            sock.bind((loop,0))
+            sock.setblocking(False)
+            port=sock.getsockname()[1]
+            assert cl.begin(100,port,mm_port,2,user["uid"].encode(),user["playKey"].encode(),
+                            f"127.0.0.1:{port}".encode())==1
+        dest=[mm_port,mm_port]
+        room=[None,None]
+        start=time.monotonic()
+        selected=leaving=False
+        lost=[False,False]
+        messages=[0,0]
+        while time.monotonic()-start<14:
+            now=100+int((time.monotonic()-start)*1000)
+            for i,(cl,sock) in enumerate(zip(clients,sockets)):
+                if room[i] is None:
+                    phase=cl.poll(now)
+                    assert phase in (1,2,3,4,5,13,14,15), (i,phase)
+                    if phase==5:
+                        dest[i]=cl.peerPort()
+                        assert dest[i]==sockets[1-i].getsockname()[1]
+                        assert cl.punch(now)==13
+                    if phase==15:
+                        assert cl.startRoom(now)
+                        room[i]=0
+                if room[i] is not None:
+                    room[i]=cl.room(now)
+                    assert room[i]!=4,"silent"
+                while True:
+                    size=cl.readTx(buf)
+                    if not size: break
+                    wire=buf.raw[:size]
+                    if room[i] is not None and wire.startswith(b'C{'):
+                        obj=json.loads(wire[1:])
+                        if obj["t"]=="st":
+                            messages[i]+=1
+                            assert obj["match"]==0 and obj["v"]==1
+                            assert len(obj["lock"]["pv"])==120
+                            if not lost[i]:
+                                lost[i]=True
+                                continue
+                    sock.sendto(wire,(loop,dest[i]))
+                for _ in range(4):
+                    try: payload,src=sock.recvfrom(1600)
+                    except BlockingIOError: break
+                    if src==(loop,dest[i]): assert cl.writeRx(payload,len(payload))
+            if room==[1,1] and not selected:
+                assert clients[0].matchId()==clients[1].matchId()
+                assert not clients[0].pick(0x2c)
+                assert clients[0].pick(3) and clients[1].pick(7)
+                selected=True
+            if room==[2,2] and not leaving:
+                assert [cl.remoteKind() for cl in clients]==[7,3]
+                assert all(x>=3 for x in messages)
+                clients[0].leave()
+                leaving=True
+            if leaving and room==[3,3]: break
+            time.sleep(.002)
+        assert selected and leaving and room==[3,3], (selected,leaving,room)
+        assert clients[1].room(now+8000)==3  # leave stays terminal
+        clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
+        assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
+        for cl in clients: cl.cancel()
+        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, leave")

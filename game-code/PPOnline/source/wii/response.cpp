@@ -113,12 +113,22 @@ bool address(Text t,Endpoint& out) {
     out.port=(unsigned short)x;
     return out.valid();
 }
+// Matchmaking::ConnectToken hashes the public endpoint even on a LAN.
+unsigned token(Text match,Text external,unsigned port) {
+    unsigned h=2166136261u;
+    for(unsigned i=0;i<match.n;++i) h=(h^(unsigned char)match.p[i])*16777619u;
+    h=(h^'|')*16777619u;
+    h=(h^('0'+port))*16777619u;
+    h=(h^'|')*16777619u;
+    for(unsigned i=0;i<external.n;++i) h=(h^(unsigned char)external.p[i])*16777619u;
+    return h?h:1;
+}
 bool once(unsigned& mask,unsigned flag) {
     if(mask&flag) return false;
     mask|=flag; return true;
 }
 struct Player {
-    Text uid;
+    Text uid,externalText;
     Endpoint external,lan;
     unsigned slot;
     bool local,hasLan;
@@ -138,6 +148,7 @@ struct Player {
                 if(!once(mask,4) || !c.boolean(local)) return false;
             } else if(key.eq("ipAddress")) {
                 if(!once(mask,8) || !c.string(t) || !address(t,external)) return false;
+                externalText=t;
             } else if(key.eq("ipAddressLan")) {
                 if(!once(mask,16) || !c.string(t)) return false;
                 hasLan=t.n!=0;
@@ -192,9 +203,103 @@ TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char
     result.opponent=(us.external.ip==them.external.ip && them.hasLan)?them.lan:them.external;
     result.localPort=us.slot;
     result.remotePort=them.slot;
+    result.localToken=token(id,us.externalText,us.slot);
+    result.remoteToken=token(id,them.externalText,them.slot);
     result.host=host;
     for(unsigned i=0;i<id.n;++i) result.id[i]=id.p[i];
     result.id[id.n]=0;
     return Matched;
+}
+}
+
+#include "wii/lobby.h"
+namespace wii {
+namespace {
+int nibble(char h) {
+    if(digit(h)) return h-'0';
+    if(h>='a' && h<='f') return h-'a'+10;
+    if(h>='A' && h<='F') return h-'A'+10;
+    return -1;
+}
+bool readPick(Cursor& c,Pick& out) {
+    if(!c.take('{')) return false;
+    unsigned flags=0,high=0,team=255;
+    do {
+        Text k;
+        if(!c.string(k) || !k.token() || !c.take(':')) return false;
+        c.ws();
+        if(k.eq("ready")) {
+            if(!once(flags,1) || !c.boolean(out.ready)) return false;
+        } else if(k.eq("css")) {
+            if(!once(flags,2) || !c.number(out.css,255)) return false;
+        } else if(k.eq("kind")) {
+            if(!once(flags,4) || !c.number(out.kind,255)) return false;
+        } else if(k.eq("costume")) {
+            if(!once(flags,8) || !c.number(out.costume,255)) return false;
+        } else if(k.eq("stage")) {
+            if(!once(flags,16) || !c.number(out.stage,65535)) return false;
+        } else if(k.eq("game")) {
+            if(!once(flags,32) || !c.number(out.game,1)) return false;
+        } else if(k.eq("asl")) {
+            if(!once(flags,64) || !c.number(out.asl,255)) return false;
+        } else if(k.eq("aslh")) {
+            if(!once(flags,128) || !c.number(high,31)) return false;
+        } else if(k.eq("team")) {
+            if(!once(flags,256) || !c.number(team,255) || team!=255) return false;
+        } else if(k.eq("pv")) {
+            Text pv;
+            if(!once(flags,512) || !c.string(pv) || pv.n!=120) return false;
+            for(unsigned i=0;i<60;++i) {
+                int a=nibble(pv.p[2*i]),b=nibble(pv.p[2*i+1]);
+                if(a<0 || b<0) return false;
+                out.controls[i]=(unsigned char)((a<<4)|b);
+            }
+            out.controls[0]&=1;
+            out.controls[1]=0;
+            if(out.controls[57]>99) out.controls[57]=0;
+            if(out.controls[58]>13) out.controls[58]=0;
+            out.controls[59]&=1;
+        } else if(k.eq("px") || !c.skip()) return false;
+    } while(c.take(','));
+    if(!(out.asl&128)) out.asl|=high<<8;
+    return c.take('}') && (flags&127)==127 && out.valid();
+}
+}
+
+Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result) {
+    if(!data || !size || size>16384) return Ignore;
+    Cursor c={data,data+size};
+    Text type={},game={};
+    unsigned flags=0,slot=0,v=0,index=0;
+    bool host=false;
+    Pick pick={};
+    if(!c.take('{')) return Ignore;
+    do {
+        Text k;
+        if(!c.string(k) || !k.token() || !c.take(':')) return Ignore;
+        c.ws();
+        if(k.eq("t")) {
+            if(!once(flags,1) || !c.string(type)) return Ignore;
+        } else if(k.eq("v")) {
+            if(!once(flags,2) || !c.number(v,1) || v!=1) return Ignore;
+        } else if(k.eq("slot")) {
+            if(!once(flags,4) || !c.number(slot,3) || slot+1!=m.remotePort) return Ignore;
+        } else if(k.eq("host")) {
+            if(!once(flags,8) || !c.boolean(host) || host==m.host) return Ignore;
+        } else if(k.eq("game")) {
+            if(!once(flags,16) || !c.string(game) || !game.eq("RSBE01")) return Ignore;
+        } else if(k.eq("match")) {
+            if(!once(flags,32) || !c.number(index,0)) return Ignore;
+        } else if(k.eq("lock")) {
+            if(!once(flags,64) || !readPick(c,pick)) return Ignore;
+        } else if(!c.skip()) return Ignore;
+    } while(c.take(','));
+    if(!c.take('}')) return Ignore;
+    c.ws();
+    if(c.p!=c.end || (flags&7)!=7) return Ignore;
+    if(type.eq("leave")) return LeaveMessage;
+    if(!type.eq("st") || flags!=127) return Ignore;
+    result=pick;
+    return StateMessage;
 }
 }

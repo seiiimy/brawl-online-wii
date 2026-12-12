@@ -37,7 +37,7 @@ $(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))): wii_enet_%.o: $(ENET_DIR)/
 	$(CC) $(CCFLAGS) $(ENET_FLAGS) -MMD -MP -MF $(DEPSDIR)/wii_enet_$*.d -c $< -o $@
 endif
 ticket.o: CXXFLAGS += $(ENET_FLAGS)
-udp.o dwc_udp.o response.o mm.o: CXXFLAGS += -Oz
+udp.o dwc_udp.o response.o mm.o lobby.o: CXXFLAGS += -Oz
 endif
 
 #---------------------------------------------------------------------------------

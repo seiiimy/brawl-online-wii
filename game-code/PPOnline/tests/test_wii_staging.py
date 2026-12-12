@@ -13,7 +13,7 @@ import urllib.request
 root=Path("../..").resolve()
 sys.path[:0]=[str(root/"tools/staging"),str(Path("tests").resolve())]
 import staging as s
-from test_wii_ticket import staging_pair
+from test_wii_ticket import staging_pair,two_peers
 
 (root/"run").mkdir(exist_ok=True)
 with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_errors=True) as base:
@@ -66,8 +66,10 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
         red,blue=identity("Red"),identity("Blue")
         staging_pair(red,blue,cfg["mm_port"],2)
-        time.sleep(2.2)  # mm limits create-ticket per account
+        time.sleep(12.5)  # engine.rs FAILED_REQUEUE treats earlier searches as failed P2P
         staging_pair(red,blue,cfg["mm_port"],1)
+        time.sleep(12.5)
+        two_peers(red,blue,cfg["mm_port"])
     finally:
         for proc in reversed(services):
             if proc.poll() is None: proc.terminate()

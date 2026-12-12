@@ -1,0 +1,37 @@
+#pragma once
+#include "wii/ticket.h"
+
+namespace wii {
+// Ordinary 1v1 only. No teams, special modes or rematches.
+struct Pick {
+    unsigned css,kind,costume,stage,asl,game;
+    bool ready;
+    unsigned char controls[60];
+    bool valid() const;
+};
+enum RoomState { Waiting, Present, BothLocked, Left, Silent };
+enum Control { Ignore, StateMessage, LeaveMessage };
+Control parseRoom(const char*,unsigned,const Match&,Pick&);
+struct Lobby {
+    Transport* net;
+    Match match;
+    Pick local,remote;
+    RoomState state;
+    unsigned heard,sent,pingAt,rtt,pongs;
+    bool seen;
+    struct Probe { unsigned when; bool pending; unsigned char bytes[9]; } probes[8];
+    unsigned cursor;
+    // Accept either 1200-byte or 548-byte control datagrams, including tail first.
+    struct Assembly {
+        unsigned id,count,mask,stride,tail;
+        char text[16384],last[1193];
+        unsigned add(const unsigned char*,unsigned);
+    } parts;
+    bool start(Transport& udp,unsigned now);
+    bool select(const Pick& pick);
+    RoomState step(unsigned now);
+    void leave();
+};
+// Includes fragment storage. Keep this off Brawl's thread stack.
+extern Lobby room;
+}

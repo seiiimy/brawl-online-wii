@@ -40,7 +40,7 @@ Desde game-code/PPOnline, ejecutar también `python tests/test_wii_udp.py`. La p
 
 El cliente compila cinco unidades del submódulo ENet 1.3.18 de Dolphin. El backend utiliza una reserva fija de 32 KiB y las colas de UDP. La conexión de ticket usa tres canales y JSON fiable por el canal 0. La sesión de presencia con hello es independiente y aún no está conectada.
 
-Con UDP en Searching, usar lookupBytes para el código Direct y llamar a beginTicket. Pasar milisegundos monotónicos a pollTicket en cada actualización. Al recibir create-ticket-resp el cliente espera get-ticket-resp. Valida los dos usuarios, los puertos de mando y la dirección rival. Si comparten IP pública, prefiere la dirección LAN anunciada. Tras vaciar la cola hacia el servidor, ticketResult devuelve el ID y el destino del rival. Matched no significa que se haya conectado el rival. Todavía falta la negociación P2P, establecer las reglas del encuentro y aplicar la configuración antes de jugar. Cerrar el transporte tras cancelar o fallar antes de volver a buscar.
+Con UDP en Searching, usar lookupBytes para el código Direct y llamar a beginTicket. Pasar milisegundos monotónicos a pollTicket en cada actualización. Al recibir create-ticket-resp el cliente espera get-ticket-resp. Valida los dos usuarios, los puertos de mando y la dirección rival. Si comparten IP pública, prefiere la dirección LAN anunciada. Tras vaciar la cola hacia el servidor, ticketResult devuelve el ID y el destino del rival. Matched no significa que se haya conectado el rival. Para conectar al rival, continuar con beginPeer y pollTicket. Cerrar el transporte tras cancelar o fallar antes de volver a buscar.
 
 ### Prueba local en Windows x64
 
@@ -61,6 +61,20 @@ Resultados en PC con el código de Wii compilado para x64 y un adaptador de sock
 
 - Direct y Unranked aceptados por el servidor original local. Coincidieron el matchId y ambos puertos UDP.
 - El servidor simulado cubre pérdida inicial, fragmentación, cancelación, rechazos y tiempos de espera.
-- REL nativo experimental de 372096 bytes. Solicitud de memoria de 371500 bytes según plugin_asks.py. reltool.py check pasó y el REL de escritorio conservó el SHA-256 original.
+- REL nativo experimental de 380160 bytes. Solicitud de memoria de 396644 bytes según plugin_asks.py. reltool.py check pasó y el REL de escritorio conservó el SHA-256 original.
 
 Estas pruebas usan una clave de compilación sintética para Project+ y no ejecutan el juego, la interfaz de la Wii ni el cliente Dolphin. No prueban el servidor público o la compatibilidad entre tarjetas.
+
+## Conexión P2P y sala de la primera partida 1v1
+
+Cuando el ticket llegue a Matched, llamar a beginPeer con el reloj monotónico y seguir con pollTicket. El cliente reutiliza el puerto y la reserva de ENet. Intenta conectar durante 8 s y atiende otros 500 ms para que termine la negociación simultánea. El token FNV-1a usa la dirección externa del ticket, incluso si ambos jugadores usan la LAN. Solo se admite la dirección IPv4 y puerto exactos. No se ha probado NAT en Internet.
+
+En RawReady, iniciar wii::room.start con el mismo transporte y actualizar con room.step. Los mensajes de estado salen cada 50 ms y los pings cada 200 ms. Una respuesta de ping y un estado válido confirman la presencia. room.select anuncia la selección de personaje, variante, escenario y controles. BothLocked solo confirma que ambos comunicaron su elección. No autoriza a iniciar la simulación. La sala detecta leave o 7,2 s sin estados. Se admiten mensajes C y fragmentos F hasta 16 KiB.
+
+Pruebas en PC con test_wii_staging.py
+
+- Direct y Unranked con mmclient --punch. Solo el ejecutable de pruebas responde al diagnóstico pp-hello.
+- Direct entre dos copias del cliente x64. Ambas pasan de ENet a UDP, reciben ping y respuesta, recuperan el primer estado perdido, intercambian selecciones y detectan la salida. Se comprueba también el tiempo de espera por silencio.
+- Pruebas independientes de reensamblaje con datagramas de 548 y 1200 bytes en orden inverso, duplicados y límites de tamaño. Validaciones de jugador, personaje, escenario y controles.
+
+Faltan la integración en el menú y el cargador, la configuración compartida de partida, las semillas, las barreras de inicio y el bucle de juego. Los mensajes de sala se validaron entre dos implementaciones del mismo cliente, sin una partida contra Dolphin.

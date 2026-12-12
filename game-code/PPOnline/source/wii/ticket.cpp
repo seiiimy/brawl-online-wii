@@ -84,8 +84,10 @@ int enet_socket_wait(ENetSocket,enet_uint32* condition,enet_uint32) {
     *condition=0; return 0; // host_service always uses timeout 0
 }
 int enet_socket_send(ENetSocket,const ENetAddress* a,const ENetBuffer* v,size_t count) {
-    if(!a || ENET_NET_TO_HOST_32(a->host)!=transport->server.ip ||
-       a->port!=transport->server.port || transport->state()!=wii::Searching) return -1;
+    const Phase phase=transport->state();
+    if(!a || (phase!=Searching && phase!=Playing)) return -1;
+    const Endpoint dest=phase==Playing ? transport->peer : transport->server;
+    if(ENET_NET_TO_HOST_32(a->host)!=dest.ip || a->port!=dest.port) return -1;
     wii::Packet* packet=transport->tx.reserve();
     if(!packet) return 0; // ENet retries reliable messages
     unsigned n=0;
@@ -138,8 +140,59 @@ TicketState beginTicket(Transport& net,unsigned now,const Identity& user,Request
     state=Connecting;
     return state;
 }
+TicketState beginPeer(unsigned now) {
+    if(state!=Matched || host) return state;
+    if(transport->state()!=Playing) return finish(IoError);
+    since=clockMs=now;
+    exhausted=false;
+    ((Block*)pool)->size=sizeof(pool);
+    ((Block*)pool)->used=0;
+    ENetAddress local={ENET_HOST_ANY,transport->port};
+    // The simultaneous incoming and outgoing connects need two peer slots.
+    host=enet_host_create(&local,2,3,0,0);
+    if(!host) return finish(exhausted?NoMemory:IoError);
+    host->maximumPacketSize=2048;
+    host->maximumWaitingData=4096;
+    ENetAddress remote={ENET_HOST_TO_NET_32(result.opponent.ip),result.opponent.port};
+    if(!enet_host_connect(host,&remote,3,result.localToken) || exhausted) return finish(NoMemory);
+    state=Punching;
+    return state;
+}
+static TicketState servicePeer(unsigned now) {
+    if(transport->state()!=Playing) return finish(IoError);
+    if(state==Punching && now-since>=8000) return finish(Timeout);
+    for(unsigned i=0;i<8;++i) {
+        ENetEvent event;
+        int rc=enet_host_service(host,&event,0);
+        if(exhausted) return finish(NoMemory);
+        if(rc<0) return finish(IoError);
+        if(!rc) break;
+        if(event.type==ENET_EVENT_TYPE_CONNECT) {
+            // The receive queue already requires the exact IP and UDP port.
+            // Outbound connects and older clients report zero.
+            if(event.data && event.data!=result.remoteToken) return finish(InvalidReply);
+            if(state==Punching) { since=now; state=Settling; }
+        } else if(event.type==ENET_EVENT_TYPE_RECEIVE) {
+#ifdef WII_TEST_MMCLIENT
+            // Rust mmclient --punch only. The PC gameplay core never sends pp-hello.
+            const char hello[]="pp-hello";
+            bool probe=event.packet->dataLength==8 && event.channelID==0;
+            for(unsigned j=0;j<8 && probe;++j) probe=event.packet->data[j]==hello[j];
+            if(probe && !enet_peer_send(event.peer,0,event.packet)) continue;
+#endif
+            enet_packet_destroy(event.packet);
+        }
+    }
+    if(state==Settling && now-since>=500) {
+        enet_host_flush(host);
+        // The borrowed socket remains open. Do not emit an ENet disconnect.
+        return finish(RawReady);
+    }
+    return state;
+}
 TicketState pollTicket(unsigned now) {
     clockMs=now;
+    if(state==Punching || state==Settling) return servicePeer(now);
     if(state==Draining) {
         if(transport->state()==Playing) state=Matched;
         else if(transport->state()!=Switching || now-since>=5000) state=IoError;
@@ -181,5 +234,5 @@ TicketState pollTicket(unsigned now) {
     return state;
 }
 void cancelTicket() { finish(Cancelled); }
-const Match* ticketResult() { return state==Matched ? &result : nullptr; }
+const Match* ticketResult() { return state==Matched || state==Punching || state==Settling || state==RawReady ? &result : nullptr; }
 }

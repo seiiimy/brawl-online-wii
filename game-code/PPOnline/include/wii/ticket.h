@@ -3,10 +3,12 @@
 #include "wii/udp.h"
 namespace wii {
 enum TicketState { Off, Connecting, AwaitingAck, InQueue, Draining, Matched,
-                   Cancelled, Timeout, Disconnected, Rejected, InvalidReply, NoMemory, IoError };
+                   Cancelled, Timeout, Disconnected, Rejected, InvalidReply, NoMemory, IoError,
+                   Punching, Settling, RawReady };
 struct Match {
     Endpoint opponent;
     unsigned localPort, remotePort; // controller slots, one-based
+    unsigned localToken, remoteToken;
     bool host;
     char id[128];
 };
@@ -15,6 +17,8 @@ struct Match {
 TicketState beginTicket(Transport& net, unsigned now, const Identity& user, Request mode,
                         const char* lan, const unsigned char* code, unsigned count);
 TicketState pollTicket(unsigned now);
+// Start only after Matched. Continue calling pollTicket until RawReady.
+TicketState beginPeer(unsigned now);
 void cancelTicket();
 const Match* ticketResult();
 TicketState parseReply(const char* bytes, unsigned n, TicketState stage, const char* uid, Match& result);
