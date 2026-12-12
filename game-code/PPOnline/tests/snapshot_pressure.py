@@ -36,12 +36,18 @@ def measure(c, brawl, spec, chunk, samples):
     if not heaps or not any(h.name == "Fighter1Instance" for h in heaps):
         raise RuntimeError("not in a match")
     selected = coverage(heaps, spec, chunk)
+    fighters = [h for h in heaps if h.name in ("Fighter1Instance","Fighter2Instance")]
+    if len(fighters)!=2 or sum(h.size for h in fighters)>16*1024*1024:
+        raise ValueError("expected two bounded fighter instances")
+    captures = []
     prev = None
     frames, counts, union, window = [], [], set(), []
     for i in range(samples + 1):
         if i:
             c.frame_advance()
         frame = brawl.read_frame_counters(c.read_mem)["game_frame"]
+        if i<=7:
+            captures.append(b"".join(c.read_mem(h.start,h.size) for h in fighters))
         data = c.call("mem_chunk_hashes", chunk=chunk, timeout=30)
         if prev is not None:
             changed = set()
@@ -63,7 +69,16 @@ def measure(c, brawl, spec, chunk, samples):
         prev = data
     if frames[-1] <= frames[0] or not union:
         raise ValueError("no simulation observed")
-    return dict(granule=chunk, firstFrame=frames[0], lastFrame=frames[-1],
+    if any(t["gameFrameStep"]!=1 for t in counts):
+        raise ValueError("expected adjacent simulation frames")
+    with tempfile.TemporaryDirectory() as tmp:
+        exe=Path(tmp)/"journal.exe"
+        subprocess.run(["g++","-std=c++17","-O2","-Iinclude",
+                        Path(__file__).with_name("journal_probe.cpp"),"-o",exe],check=True)
+        total=int(subprocess.run([exe,str(len(captures[0]))],input=b"".join(captures),
+                                 stdout=subprocess.PIPE,timeout=15,check=True).stdout)
+    return dict(fighterBytes=len(captures[0]), restoredFrames=7, restored64ByteBlocks=total,
+                granule=chunk, firstFrame=frames[0], lastFrame=frames[-1],
                 regionEstimateBytes=chunk*len(selected), changedUnionBytes=chunk*len(union),
                 peakSevenFieldsBytes=chunk*max(sum(window[k:k+7]) for k in range(len(window)-6)),
                 transitions=counts)

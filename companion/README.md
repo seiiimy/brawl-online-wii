@@ -2,7 +2,7 @@
 
 Brawl Online by Sarahkittyy. Wii development by Seimy.
 
-Use [BrawlWiiSetup.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-2) on Windows or run `py -3.12 companion.py`.
+Use [BrawlWiiSetupPreview.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-3) on Windows or run `py -3.12 companion.py`.
 The app installs the official Project+ 3.2.1 Wii base. The network plugin
 is still under test and is excluded. This download contains no game data.
 
@@ -27,8 +27,7 @@ is still under test and is excluded. This download contains no game data.
 
 ## Account preview in this branch
 
-The linked preview 2 predates the account screen. Run the source or build
-from this branch to try it. The app is a community port of Sarahkittyy's
+Preview 3 includes the desktop account screen. The app is a community port of Sarahkittyy's
 Brawl Online, with Wii development by Seimy. The Account window uses
 brawlonline.net over HTTPS. Local testing used only the temporary server.
 
@@ -61,8 +60,8 @@ for verification only. Use --hackless to include the optional private files.
 
 Build locally with Python 3.12 and PyInstaller 6.22.3.
 
-    py -3.12 -m PyInstaller --onefile --windowed --name BrawlWiiSetup companion.py
-    dist\BrawlWiiSetup.exe --smoke
+    py -3.12 -m PyInstaller --onefile --windowed --name BrawlWiiSetupPreview companion.py
+    dist\BrawlWiiSetupPreview.exe --smoke
 
 Both SHA-256 pinned archives were installed into separate local folders
 with optional files enabled. Each wrote 3716 files and verified zero missing.

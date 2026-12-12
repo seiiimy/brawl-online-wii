@@ -4095,10 +4095,10 @@ index 0000000..5fa6083
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..c341ccd
+index 0000000..d24dad4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,270 @@
+@@ -0,0 +1,275 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -4266,7 +4266,12 @@ index 0000000..c341ccd
 +                            return completed
 +                        import online_set
 +                        online_set.back_on_css([g],1)
-+                        online_set.lock_in_next([g],2,"unranked")
++                        if unranked:
++                            online_set.lock_in_next([g],2,"unranked")
++                        else:
++                            # A Wii host already has an explicit stage pick.
++                            # The desktop should leave stage select with it.
++                            g.steps("tap START 8", "wait 10")
 +                        retry=False
 +                        advance=True
 +                        round_dir=evidence/"game2"
@@ -4528,6 +4533,61 @@ index 0000000..188fa6e
 +            fflush(stdout);
 +        }
 +    }
++}
+diff --git a/game-code/PPOnline/tests/journal_probe.cpp b/game-code/PPOnline/tests/journal_probe.cpp
+new file mode 100644
+index 0000000..a462d4f
+--- /dev/null
++++ b/game-code/PPOnline/tests/journal_probe.cpp
+@@ -0,0 +1,49 @@
++// Host-only. Test the Wii undo buffer against two live offline fighter heaps.
++// Accept eight consecutive snapshots through a pipe. Never save game memory.
++#include "wii/journal.h"
++#include <cstdio>
++#include <cstdlib>
++#include <cstring>
++#include <vector>
++#ifdef _WIN32
++#include <fcntl.h>
++#include <io.h>
++#endif
++
++using Buffer=std::vector<unsigned char>;
++using Undo=wii::Journal<64>;
++int main(int argc,char** argv) {
++#ifdef _WIN32
++    _setmode(_fileno(stdin),_O_BINARY);
++#endif
++    if(argc!=2) return 1;
++    unsigned n=std::strtoul(argv[1],nullptr,10);
++    if(!n || n%64 || n>16*1024*1024) return 2;
++    Buffer snapshots[8];
++    for(auto& bytes:snapshots) {
++        bytes.resize(n);
++        if(fread(bytes.data(),1,n,stdin)!=n) return 3;
++    }
++    if(getchar()!=EOF) return 4;
++    Undo journal{};
++    Buffer arena=snapshots[0], bitmap((n/64+7)/8);
++    std::vector<Undo::Entry> slots(7*4096);
++    if(!journal.init(arena.data(),n,slots.data(),slots.size(),bitmap.data(),bitmap.size())) return 5;
++    unsigned total=0;
++    for(int f=0;f<7;++f) {
++        if(!journal.begin(f,f)) return 6;
++        unsigned changed=0;
++        for(unsigned off=0;off<n;off+=64) {
++            auto next=snapshots[f+1].data()+off;
++            if(!memcmp(arena.data()+off,next,64)) continue;
++            if(!journal.before(off,64)) return 7;
++            memcpy(arena.data()+off,next,64);
++            ++changed;
++        }
++        if(!changed || arena!=snapshots[f+1]) return 8;
++        total+=changed;
++    }
++    for(int f=6;f>=0;--f)
++        if(!journal.restore(f,f) || arena!=snapshots[f]) return 9;
++    printf("%u\n",total);
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
@@ -5099,10 +5159,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/snapshot_pressure.py b/game-code/PPOnline/tests/snapshot_pressure.py
 new file mode 100644
-index 0000000..b0c478e
+index 0000000..36efad7
 --- /dev/null
 +++ b/game-code/PPOnline/tests/snapshot_pressure.py
-@@ -0,0 +1,141 @@
+@@ -0,0 +1,156 @@
 +"""Measure changes across adjacent emulated fields in a private offline P+ match.
 +
 +Sarahkittyy's gameplay region configuration guides this estimate. The result
@@ -5141,12 +5201,18 @@ index 0000000..b0c478e
 +    if not heaps or not any(h.name == "Fighter1Instance" for h in heaps):
 +        raise RuntimeError("not in a match")
 +    selected = coverage(heaps, spec, chunk)
++    fighters = [h for h in heaps if h.name in ("Fighter1Instance","Fighter2Instance")]
++    if len(fighters)!=2 or sum(h.size for h in fighters)>16*1024*1024:
++        raise ValueError("expected two bounded fighter instances")
++    captures = []
 +    prev = None
 +    frames, counts, union, window = [], [], set(), []
 +    for i in range(samples + 1):
 +        if i:
 +            c.frame_advance()
 +        frame = brawl.read_frame_counters(c.read_mem)["game_frame"]
++        if i<=7:
++            captures.append(b"".join(c.read_mem(h.start,h.size) for h in fighters))
 +        data = c.call("mem_chunk_hashes", chunk=chunk, timeout=30)
 +        if prev is not None:
 +            changed = set()
@@ -5168,7 +5234,16 @@ index 0000000..b0c478e
 +        prev = data
 +    if frames[-1] <= frames[0] or not union:
 +        raise ValueError("no simulation observed")
-+    return dict(granule=chunk, firstFrame=frames[0], lastFrame=frames[-1],
++    if any(t["gameFrameStep"]!=1 for t in counts):
++        raise ValueError("expected adjacent simulation frames")
++    with tempfile.TemporaryDirectory() as tmp:
++        exe=Path(tmp)/"journal.exe"
++        subprocess.run(["g++","-std=c++17","-O2","-Iinclude",
++                        Path(__file__).with_name("journal_probe.cpp"),"-o",exe],check=True)
++        total=int(subprocess.run([exe,str(len(captures[0]))],input=b"".join(captures),
++                                 stdout=subprocess.PIPE,timeout=15,check=True).stdout)
++    return dict(fighterBytes=len(captures[0]), restoredFrames=7, restored64ByteBlocks=total,
++                granule=chunk, firstFrame=frames[0], lastFrame=frames[-1],
 +                regionEstimateBytes=chunk*len(selected), changedUnionBytes=chunk*len(union),
 +                peakSevenFieldsBytes=chunk*max(sum(window[k:k+7]) for k in range(len(window)-6)),
 +                transitions=counts)
@@ -5246,10 +5321,10 @@ index 0000000..b0c478e
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..d2c91ee
+index 0000000..ab212f7
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,301 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -5351,9 +5426,9 @@ index 0000000..d2c91ee
 +                        reverse="--pc-host" in forced)
 +    if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
 +    rematch="--rematch" in sys.argv
-+    if rematch and not (desktop and unranked and "--wii-host" in forced and
++    if rematch and not (desktop and "--wii-host" in forced and
 +                        {"--desktop-menu","--full-set","--stream"} <= set(sys.argv)):
-+        raise ValueError("rematch requires a full Wii-hosted Unranked desktop pair")
++        raise ValueError("rematch requires a full Wii-hosted desktop pair")
 +    stages=[arg[8:] for arg in sys.argv if arg.startswith("--stage-")]
 +    fixed=0
 +    if stages:
@@ -5444,15 +5519,19 @@ index 0000000..d2c91ee
 +            print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
 +            if controllers or mixed_classic:
 +                from check_match import validate_control
-+                if "control tick=600 " not in log: raise ValueError("missing controlled prediction data")
-+                validate_control(log)
-+                if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in log:
-+                    raise ValueError("Classic Controller not connected")
-+                if mixed_classic or (classic and i):
-+                    commits=re.findall(r"early tick=(\d+) used=(\d+) queued=(\d+)",log)
-+                    if not commits or min(map(int,commits[-1]))<1:
-+                        raise ValueError("no early Classic Controller input confirmed")
-+                    print("Classic tick, early used and queued",commits[-1])
++                rounds=log.split("[BO-Wii] rematch game=2")
++                if len(rounds)!=(2 if rematch else 1):
++                    raise ValueError("unexpected game count")
++                for part in rounds:
++                    if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
++                    validate_control(part)
++                    if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:
++                        raise ValueError("Classic Controller not connected")
++                    if mixed_classic or (classic and i):
++                        commits=re.findall(r"early tick=(\d+) used=(\d+) queued=(\d+)",part)
++                        if not commits or min(map(int,commits[-1]))<1:
++                            raise ValueError("no early Classic Controller input confirmed")
++                        print("Classic tick, early used and queued",commits[-1])
 +            if desktop:
 +                print("Wii states",[line.split("[BO-Wii] ")[-1] for line in relevant
 +                     if "[BO-Wii] ticket=" in line or "desktop lobby" in line])

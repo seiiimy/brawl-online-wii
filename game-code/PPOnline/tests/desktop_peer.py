@@ -165,7 +165,12 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                             return completed
                         import online_set
                         online_set.back_on_css([g],1)
-                        online_set.lock_in_next([g],2,"unranked")
+                        if unranked:
+                            online_set.lock_in_next([g],2,"unranked")
+                        else:
+                            # A Wii host already has an explicit stage pick.
+                            # The desktop should leave stage select with it.
+                            g.steps("tap START 8", "wait 10")
                         retry=False
                         advance=True
                         round_dir=evidence/"game2"

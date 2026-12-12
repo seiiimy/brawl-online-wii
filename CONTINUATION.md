@@ -35,6 +35,46 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 07:23 Phoenix
+
+Run 63 completed a Direct rematch on Smashville using the same flags as
+run 62 minus --unranked --classic --jitter and using --stage-33. Both games,
+5,452 fighter observations and 2,730 input frames agreed. The same history
+and account checks passed, with the desktop warning gate still failing.
+See rematch-results.json for both final sets. The native host supplied the
+stage. Player-controlled stage selection still needs work.
+
+Replayed controller captures from runs 59 through 63 (ten games) with
+tests/replay_captures.py. All ten passed 512 deterministic timing scenarios
+each, 5,120 checks reaching seven frames of rollback. This uses a test
+checksum simulation. It does not count as 5,120 played games.
+
+Windows preview 3 is a private prerelease with verified SHA-256
+4f3a97a781eb7c8fff401138bd01e05bb36e8676d9d460f039e74cec13341c05.
+The installer covers base setup and an independent desktop account session.
+It does not pair a console, install a crossplay plugin or self-update.
+
+Run 62 used the Unranked rematch flags below with --stage-6 instead of 31
+and --classic --jitter --check-companion. Both games finished with 504 total
+packet drops across the relay. All 6,236 fighter and 3,122 pad comparisons
+agreed. No missing frames or RNG differences. Both desktop reports, the
+cumulative score, both companion history displays, correct badge, duplicate
+suppression and independent logout passed. Early Classic samples consumed
+through tick 1,200 were 1,068 and 1,072. Suggestions helped on 49 and 56
+ticks. Confirmed input waits peaked at 251 and 44 ms. Desktop memory warnings
+still fail the overall test. The earlier stage 6 submit failure remains
+unexplained. Run 61 had matching traces on separate audit. Its control
+checker needed splitting at game boundaries to handle counter resets.
+
+The second snapshot-pressure.json row used 64-byte blocks over 12 transitions
+of an offline desktop match. Journal replayed changes to a private copy of
+two 671,744-byte combined fighter heaps and undid seven frames. It restored
+544 blocks and matched every earlier snapshot byte for byte. No raw data
+is written. Run from game-code/PPOnline with g++ on PATH and the private
+test environment, using tests/snapshot_pressure.py OUTPUT --chunk 64
+--samples 12. Full heap copies and block comparisons are host test oracles.
+The game needs write tracking and a safe resimulation entry point.
+
 ### December 12 at 07:16 Phoenix
 
 The 15-stage sweep at 13cde09 is in mixed-stage-results.json. All runs

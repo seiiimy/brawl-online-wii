@@ -99,9 +99,9 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         reverse="--pc-host" in forced)
     if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
     rematch="--rematch" in sys.argv
-    if rematch and not (desktop and unranked and "--wii-host" in forced and
+    if rematch and not (desktop and "--wii-host" in forced and
                         {"--desktop-menu","--full-set","--stream"} <= set(sys.argv)):
-        raise ValueError("rematch requires a full Wii-hosted Unranked desktop pair")
+        raise ValueError("rematch requires a full Wii-hosted desktop pair")
     stages=[arg[8:] for arg in sys.argv if arg.startswith("--stage-")]
     fixed=0
     if stages:
@@ -192,15 +192,19 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
             if controllers or mixed_classic:
                 from check_match import validate_control
-                if "control tick=600 " not in log: raise ValueError("missing controlled prediction data")
-                validate_control(log)
-                if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in log:
-                    raise ValueError("Classic Controller not connected")
-                if mixed_classic or (classic and i):
-                    commits=re.findall(r"early tick=(\d+) used=(\d+) queued=(\d+)",log)
-                    if not commits or min(map(int,commits[-1]))<1:
-                        raise ValueError("no early Classic Controller input confirmed")
-                    print("Classic tick, early used and queued",commits[-1])
+                rounds=log.split("[BO-Wii] rematch game=2")
+                if len(rounds)!=(2 if rematch else 1):
+                    raise ValueError("unexpected game count")
+                for part in rounds:
+                    if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
+                    validate_control(part)
+                    if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:
+                        raise ValueError("Classic Controller not connected")
+                    if mixed_classic or (classic and i):
+                        commits=re.findall(r"early tick=(\d+) used=(\d+) queued=(\d+)",part)
+                        if not commits or min(map(int,commits[-1]))<1:
+                            raise ValueError("no early Classic Controller input confirmed")
+                        print("Classic tick, early used and queued",commits[-1])
             if desktop:
                 print("Wii states",[line.split("[BO-Wii] ")[-1] for line in relevant
                      if "[BO-Wii] ticket=" in line or "desktop lobby" in line])

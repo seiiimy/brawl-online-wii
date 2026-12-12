@@ -1,0 +1,134 @@
+[
+  {
+    "stage": 6,
+    "mode": "unranked",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1659,
+        "fighterChecks": 3078,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1699,
+        "fighterChecks": 3158,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1541,
+        "firstMismatch": null,
+        "resimulated": 52
+      },
+      {
+        "compared": 1581,
+        "firstMismatch": null,
+        "resimulated": 6
+      }
+    ],
+    "relay": [
+      [
+        10104,
+        15365,
+        504
+      ]
+    ],
+    "classic": [
+      [
+        "1200",
+        "1068",
+        "1069"
+      ],
+      [
+        "1200",
+        "1072",
+        "1072"
+      ]
+    ],
+    "waits": [
+      [
+        "653",
+        "6059",
+        "251"
+      ],
+      [
+        "683",
+        "5836",
+        "44"
+      ]
+    ],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true
+  },
+  {
+    "stage": 33,
+    "mode": "direct",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1484,
+        "fighterChecks": 2728,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1482,
+        "fighterChecks": 2724,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1366,
+        "firstMismatch": null,
+        "resimulated": 54
+      },
+      {
+        "compared": 1364,
+        "firstMismatch": null,
+        "resimulated": 0
+      }
+    ],
+    "relay": [],
+    "classic": [],
+    "waits": [],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true
+  }
+]

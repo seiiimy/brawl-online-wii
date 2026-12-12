@@ -128,5 +128,78 @@
         "selectedBlocks": 678
       }
     ]
+  },
+  {
+    "fighterBytes": 671744,
+    "restoredFrames": 7,
+    "restored64ByteBlocks": 544,
+    "granule": 64,
+    "firstFrame": 323,
+    "lastFrame": 335,
+    "regionEstimateBytes": 48908544,
+    "changedUnionBytes": 125824,
+    "peakSevenFieldsBytes": 753216,
+    "transitions": [
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 8701,
+        "selectedBlocks": 653
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 18071,
+        "selectedBlocks": 1573
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 19730,
+        "selectedBlocks": 1723
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 18149,
+        "selectedBlocks": 1720
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 17275,
+        "selectedBlocks": 1701
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 17140,
+        "selectedBlocks": 1683
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 17000,
+        "selectedBlocks": 1675
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 17036,
+        "selectedBlocks": 1640
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 16292,
+        "selectedBlocks": 1627
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 16233,
+        "selectedBlocks": 1625
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 18232,
+        "selectedBlocks": 1619
+      },
+      {
+        "gameFrameStep": 1,
+        "allBlocks": 17632,
+        "selectedBlocks": 1645
+      }
+    ]
   }
 ]

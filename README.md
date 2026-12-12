@@ -5,11 +5,12 @@ Esta adaptación se basa en su trabajo y en el de Seimy.
 
 Consulta [CONTINUATION.md](CONTINUATION.md) y [HANDOFF.md](HANDOFF.md) antes de instalar o probar.
 
-[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-2)
+[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-3)
 con la aplicación para Windows. Elige Lite o Full y una carpeta vacía.
 El mismo lanzador sirve para disco y USB. La opción hackless añade la carpeta
 `private`. Solo se instala la base sin conexión. No copies la tarjeta virtual
-de Dolphin a la consola.
+de Dolphin a la consola. La vista previa 3 permite iniciar sesión y ver el
+historial en Windows. No guarda credenciales en la tarjeta ni vincula la Wii.
 
 Prototipo experimental de Project+ para Wii. Todavía no permite jugar en línea.
 
