@@ -4762,10 +4762,10 @@ index 0000000..a3c9c5e
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..ca23c37
+index 0000000..75ff0e3
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,334 @@
+@@ -0,0 +1,342 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -4821,15 +4821,23 @@ index 0000000..ca23c37
 +                encoding="utf8")
 +            from prepare_dolphin_wii import fat32,patch_sd,game_key
 +            plugin="/Project+/pf/plugins/PPOnline.rel"
-+            with (netplay/"pponline-sd/sd.raw").open("rb") as f:
-+                data=fat32.Fat32(f).read_file(plugin)
++            local="--desktop-test-rel" in sys.argv
++            if local:
++                if "--new-accounts" not in sys.argv:
++                    raise ValueError("desktop test plugin requires isolated accounts")
++                from hashlib import sha256
++                data=Path(os.environ["BO_DESKTOP_TEST_REL"]).read_bytes()
++                print("Desktop test REL SHA256",sha256(data).hexdigest(),flush=True)
++            else:
++                with (netplay/"pponline-sd/sd.raw").open("rb") as f:
++                    data=fat32.Fat32(f).read_file(plugin)
 +            if not data or b"bo-test.bin" in data:
 +                raise ValueError("expected installed desktop plugin")
 +            card=user/"Wii/sd.raw"
 +            if card.is_symlink() or card.stat().st_nlink>1:
 +                raise ValueError("expected private desktop card")
 +            patch_sd.patch_image(card,[(data,plugin)])
-+            print("Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
++            print("Desktop test REL" if local else "Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
 +        if profile_path.exists() or profile_path.parent.is_symlink() or profile_path.parent.is_junction():
 +            raise RuntimeError("desktop profile not isolated")
 +        profile_path.parent.mkdir(exist_ok=True)
@@ -5066,7 +5074,7 @@ index 0000000..ca23c37
 +            for line in warnings[:6]:
 +                print("Desktop memory",line[:135])
 +            print("Desktop diagnostic",len(warnings),"memory warnings",pcs[:12])
-+            if any(not re.search(r"(?:Invalid write to 0x00003498, PC = 0x801491e8|"
++            if ("--desktop-test-rel" in sys.argv and warnings) or any(not re.search(r"(?:Invalid write to 0x00003498, PC = 0x801491e8|"
 +                                 r"Invalid read from 0x00000020, PC = 0x80145bb8)\.",x,re.I)
 +                   for x in warnings):
 +                (evidence/"desktop-unexpected-warning").touch()
@@ -5414,10 +5422,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..7124140
+index 0000000..338decf
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,151 @@
+@@ -0,0 +1,182 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -5445,6 +5453,15 @@ index 0000000..7124140
 +    log = (ev / "0/network.log").read_text()
 +    rec["desktopWarningPCs"] = sorted(set(re.findall(
 +        r"PC = (0x[0-9a-fA-F]{8})", "\n".join(x for x in raw.splitlines() if x.startswith("Desktop memory ")))))
++    # A warning need not contain a program counter. Require a complete
++    # diagnostic for candidate desktop plugins even on a zero exit.
++    hashes=re.findall(r"^Desktop test REL SHA256 ([a-f0-9]{64})\s*$",raw,re.M)
++    diagnostic=re.findall(r"^Desktop diagnostic (\d+) memory warnings",raw,re.M)
++    rec["desktopTestRel"]=hashes[0] if len(hashes)==1 else None
++    rec["desktopWarningCount"]=int(diagnostic[0]) if len(diagnostic)==1 else None
++    clean=("Desktop memory " not in raw and not any(map(int,diagnostic)))
++    if "Desktop test REL" in raw:
++        clean=clean and len(hashes)==1 and diagnostic==["0"]
 +    rec["nativeFault"] = any(x in log for x in ("Unhandled Exception", "Invalid read", "Invalid write")) or "Wii memory fault" in raw
 +    rec["taskMismatch"] = "task mismatch" in log
 +    rec["failedStarts"] = log.count("desktop start failed")
@@ -5501,7 +5518,7 @@ index 0000000..7124140
 +            for row in rec["games"])
 +    except (ValueError, KeyError, IndexError, OSError):
 +        pass
-+    rec["passed"]=bool(code==0 and rec["sampleAgreement"] and rec["sessions"]
++    rec["passed"]=bool(clean and code==0 and rec["sampleAgreement"] and rec["sessions"]
 +                        and not rec["nativeFault"] and not rec["desktopWarningPCs"]
 +                        and not rec["failedStarts"] and not rec["aborted"]
 +                        and rec["starts"]==count and not rec["taskMismatch"]
@@ -5524,7 +5541,20 @@ index 0000000..7124140
 +    parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
 +    parser.add_argument("--rematch", action="store_true",
 +                        help="Play two full games on each stage with one connection")
++    parser.add_argument("--desktop-test-rel", type=Path,
++                        help="Use this local build on the disposable desktop card only")
++    parser.add_argument("--approach", action="store_true")
++    parser.add_argument("--check-companion", action="store_true")
++    parser.add_argument("--friends", action="store_true")
++    parser.add_argument("--lose-sync", action="store_true")
 +    args = parser.parse_args()
++    if args.friends and not args.desktop_host:
++        parser.error("Friends requires Direct with --desktop-host")
++    env=dict(os.environ, PYTHONUTF8="1")
++    if args.desktop_test_rel:
++        path=args.desktop_test_rel.resolve(strict=True)
++        desktop_hash=sha256(path.read_bytes()).hexdigest()
++        env["BO_DESKTOP_TEST_REL"]=str(path)
 +    args.out.mkdir(parents=True, exist_ok=False)
 +    rel = Path(os.environ["PPHARNESS_PLUGIN"])
 +    digest = sha256(rel.read_bytes()).hexdigest()
@@ -5535,6 +5565,13 @@ index 0000000..7124140
 +        flags = ["--stock", "--new-accounts", "--desktop", "--desktop-menu", "--stream",
 +                 "--both-pads", f"--stage-{stage}"]
 +        flags.extend(["--pc-host"] if args.desktop_host else ["--wii-host", "--unranked"])
++        if args.desktop_test_rel:
++            if sha256(path.read_bytes()).hexdigest()!=desktop_hash:
++                raise RuntimeError("Desktop build changed during the matrix")
++            flags.append("--desktop-test-rel")
++        for extra in ("approach","check-companion","friends","lose-sync"):
++            if getattr(args,extra.replace("-","_")):
++                flags.append("--"+extra)
 +        if args.heap_audit:
 +            flags.append("--heap-audit")
 +        if args.classic or i & 1:
@@ -5548,9 +5585,11 @@ index 0000000..7124140
 +        print(f"Starting stage {stage}", flush=True)
 +        proc = subprocess.run([sys.executable, "-u", "tests/test_wii_staging.py", *flags],
 +                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-+                              encoding="utf8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"))
++                              encoding="utf8", errors="replace", env=env)
 +        (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
 +        row = summarize(proc.returncode, proc.stdout)
++        if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
++            raise RuntimeError("Unexpected desktop test build")
 +        row.update(stage=stage, flags=flags)
 +        if (not row["construction"] or any(game[0]!=stage for game in row["construction"])
 +                or len(row["games"])!=(2 if args.rematch else 1)):
@@ -7339,10 +7378,10 @@ index 0000000..56906e8
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..0d0d48d
+index 0000000..fc197bc
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,81 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -7408,6 +7447,13 @@ index 0000000..0d0d48d
 +                    return matrix.summarize(code,raw+suffix)["passed"]
 +                self.assertTrue(run(start))
 +                self.assertFalse(run(start,code=1))
++                candidate="\nDesktop test REL SHA256 "+"b"*64+"\n"
++                success="Desktop diagnostic 0 memory warnings []\n"
++                self.assertTrue(run(start,candidate+success))
++                for bad in (candidate,candidate+success*2,candidate+success.replace("0","1"),
++                            candidate+success+"Desktop memory Unhandled Exception",
++                            candidate.replace("bbb","ZZZ")+success):
++                    self.assertFalse(run(start,bad))
 +                self.assertFalse(run(start,"Desktop memory Invalid read PC = 0x800cd284."))
 +                for status in ("","task mismatch","simulation aborted","desktop start failed",
 +                               "Unhandled Exception","Invalid read","Invalid write",start):
@@ -9241,6 +9287,90 @@ index 0000000..db697a0
 +    exe=src.with_suffix(".exe")
 +    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",src,"-o",exe],check=True)
 +    subprocess.run([exe],check=True)
+diff --git a/game-code/PPOnline/tests/verify_desktop_wifi.py b/game-code/PPOnline/tests/verify_desktop_wifi.py
+new file mode 100644
+index 0000000..f23f465
+--- /dev/null
++++ b/game-code/PPOnline/tests/verify_desktop_wifi.py
+@@ -0,0 +1,78 @@
++"""Exercise the six desktop Wi-Fi guards in a compiled PPOnlineMain.elf.
++
++Run from the upstream root with Unicorn 2.1.4. Low memory is unmapped.
++"""
++from pathlib import Path
++import random
++import struct
++import sys
++
++from unicorn import Uc, UC_ARCH_PPC, UC_MODE_BIG_ENDIAN, UC_MODE_PPC32
++from unicorn.ppc_const import UC_PPC_REG_0, UC_PPC_REG_PC, UC_PPC_REG_LR
++
++sys.path.insert(0,str(Path.cwd()/"tools/gamecode"))
++from reltool import Elf
++
++# Symbol, base register, original displacement, value register, width, next PC
++sites = [
++    ("storeWifiResult",4,0x3498,30,4,0x801491ec),
++    ("readWifiStatus",3,0x20,0,4,0x80145bbc),
++    ("wifiFlag",3,0x33f6,3,1,None),
++    ("updateWifiRecord",3,0,1,4,0x8014bf6c),
++    ("storeWifiState",22,0x3430,31,4,0x800cf74c),
++    ("storeWifiFlag",5,0x33f4,24,1,0x800cd288),
++]
++
++
++def verify(path):
++    blob=path.read_bytes()
++    elf=Elf(blob)
++    shoff,=struct.unpack_from(">I",blob,0x20)
++    stride,=struct.unpack_from(">H",blob,0x2e)
++    rng=random.Random(0x504f)
++    code,base,stack,lr=0x100000,0x200000,0x204800,0x80010000
++    for name,reg,offset,value,width,pc in sites:
++        sym,=[s for s in elf.symbols if s.name==name+"__7NetMenuFv"]
++        addr,start,size=struct.unpack_from(">3I",blob,shoff+stride*sym.shndx+12)
++        i=sym.value-addr
++        assert 0<=i<i+sym.size<=size
++        cpu=Uc(UC_ARCH_PPC,UC_MODE_PPC32|UC_MODE_BIG_ENDIAN)
++        cpu.mem_map(code,0x1000)
++        cpu.mem_map(base,0x5000)
++        cpu.mem_map(0x80000000,0x200000)
++        cpu.mem_write(code,blob[start+i:start+i+sym.size])
++        for present in (False,True):
++            for trial in range(256):
++                initial=rng.randbytes(0x5000)
++                cpu.mem_write(base,initial)
++                expected=bytearray(initial)
++                regs=[rng.getrandbits(32) for _ in range(32)]
++                regs[1]=stack
++                regs[reg]=base if present else 0
++                for j,v in enumerate(regs):
++                    cpu.reg_write(UC_PPC_REG_0+j,v)
++                cpu.reg_write(UC_PPC_REG_LR,lr)
++                end=pc or lr
++                if name=="updateWifiRecord":
++                    if present:
++                        regs[1]-=16
++                        expected[stack-base-16:stack-base-12]=stack.to_bytes(4,"big")
++                    else:
++                        end=lr
++                elif name.startswith("store"):
++                    if present:
++                        expected[offset:offset+width]=regs[value].to_bytes(4,"big")[-width:]
++                else:
++                    regs[value]=int.from_bytes(initial[offset:offset+width],"big") if present else 0
++                cpu.emu_start(code,end,count=12)
++                assert cpu.reg_read(UC_PPC_REG_PC)==end, name
++                assert cpu.reg_read(UC_PPC_REG_LR)==lr
++                assert cpu.mem_read(base,len(expected))==expected,name
++                for j,v in enumerate(regs):
++                    if j!=12:
++                        assert cpu.reg_read(UC_PPC_REG_0+j)==v,(name,j)
++        print(name,"512 present/absent cases passed")
++
++
++if __name__=="__main__":
++    verify(Path(sys.argv[1]))
 diff --git a/game-code/PPOnlineLoader/Makefile b/game-code/PPOnlineLoader/Makefile
 index c97a209..81a507c 100644
 --- a/game-code/PPOnlineLoader/Makefile

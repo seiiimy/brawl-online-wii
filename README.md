@@ -21,6 +21,10 @@ Para probar la integración opcional en el lanzador de Sarah, aplica
 `wii-history.patch` agrega el indicador de Wii al historial de partidas.
 Los tres parches se pueden aplicar juntos en la revisión indicada.
 
+Para probar el cambio opcional en los menús de la versión de PC de
+Sarahkittyy, consulta [DESKTOP-WIFI.md](DESKTOP-WIFI.md). El parche
+`desktop-wifi.patch` se prueba por separado en una copia del cliente.
+
 ## Aplicar sobre el código original
 
 Desde la raíz de este repositorio, con Git y un shell POSIX, ejecuta

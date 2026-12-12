@@ -1,0 +1,596 @@
+{
+  "base": "8a80bbbc37117056c940709a917b05b4c3c7bb7d",
+  "nativeStagingRel": "c790d8f3f31f715fb5c4aba41047d6980eee43d85b342fc41cd3c36d736386bd",
+  "compiledGuardCases": 3072,
+  "unrankedControl": {
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--heap-audit",
+      "--classic",
+      "--rematch",
+      "--full-set"
+    ],
+    "desktopTestRel": "c41b29ec3ce406049d441307a983362e2483aaca9f479956cc37ebb8059875bb",
+    "passed": false,
+    "desktopWarningCount": 6,
+    "desktopWarningPCs": [
+      "0x800ccebc",
+      "0x800cd284",
+      "0x800cf748",
+      "0x80145bb8",
+      "0x801491e8",
+      "0x8014bfb8"
+    ],
+    "sampleAgreement": true,
+    "construction": [
+      [
+        45,
+        0
+      ],
+      [
+        45,
+        0
+      ]
+    ],
+    "nativeFault": false,
+    "taskMismatch": false,
+    "starts": 2,
+    "aborted": false,
+    "history": true,
+    "sessions": true,
+    "gameSet": true,
+    "fighterSamples": 6396,
+    "padSamples": 3202,
+    "desktopResimulated": 103,
+    "postStart": [
+      [
+        0,
+        215,
+        0,
+        0,
+        0
+      ],
+      [
+        600,
+        215,
+        27,
+        10,
+        0
+      ],
+      [
+        1200,
+        215,
+        27,
+        10,
+        0
+      ],
+      [
+        0,
+        199,
+        0,
+        0,
+        0
+      ],
+      [
+        600,
+        199,
+        9,
+        0,
+        0
+      ],
+      [
+        1200,
+        199,
+        14,
+        0,
+        0
+      ]
+    ],
+    "wordUsage": [
+      [
+        247,
+        15264,
+        32816,
+        73728
+      ],
+      [
+        547,
+        15264,
+        29124,
+        73728
+      ],
+      [
+        847,
+        15264,
+        21528,
+        73728
+      ],
+      [
+        1147,
+        15264,
+        34664,
+        73728
+      ],
+      [
+        1447,
+        15264,
+        36076,
+        73728
+      ],
+      [
+        247,
+        15264,
+        32880,
+        73728
+      ],
+      [
+        547,
+        15264,
+        34428,
+        73728
+      ],
+      [
+        847,
+        15264,
+        28380,
+        73728
+      ],
+      [
+        1147,
+        15264,
+        32408,
+        73728
+      ],
+      [
+        1447,
+        15264,
+        31544,
+        73728
+      ]
+    ],
+    "earlyAcks": [
+      [
+        0,
+        0,
+        1,
+        1
+      ],
+      [
+        600,
+        129,
+        601,
+        601
+      ],
+      [
+        1200,
+        289,
+        1201,
+        1200
+      ],
+      [
+        0,
+        0,
+        1,
+        1
+      ],
+      [
+        600,
+        0,
+        601,
+        600
+      ],
+      [
+        1200,
+        172,
+        1201,
+        1201
+      ]
+    ],
+    "relay": []
+  },
+  "unrankedCandidate": {
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--heap-audit",
+      "--classic",
+      "--rematch",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "passed": true,
+    "desktopWarningCount": 0,
+    "desktopWarningPCs": [],
+    "sampleAgreement": true,
+    "construction": [
+      [
+        45,
+        0
+      ],
+      [
+        45,
+        0
+      ]
+    ],
+    "nativeFault": false,
+    "taskMismatch": false,
+    "starts": 2,
+    "aborted": false,
+    "history": true,
+    "sessions": true,
+    "gameSet": true,
+    "fighterSamples": 6916,
+    "padSamples": 3462,
+    "desktopResimulated": 91,
+    "postStart": [
+      [
+        0,
+        214,
+        0,
+        0,
+        0
+      ],
+      [
+        600,
+        214,
+        23,
+        7,
+        0
+      ],
+      [
+        1200,
+        214,
+        23,
+        33,
+        0
+      ],
+      [
+        0,
+        16,
+        0,
+        0,
+        0
+      ],
+      [
+        600,
+        16,
+        8,
+        0,
+        0
+      ],
+      [
+        1200,
+        16,
+        23,
+        5,
+        0
+      ]
+    ],
+    "wordUsage": [
+      [
+        247,
+        15264,
+        33084,
+        73728
+      ],
+      [
+        547,
+        15264,
+        29984,
+        73728
+      ],
+      [
+        847,
+        15264,
+        24772,
+        73728
+      ],
+      [
+        1147,
+        15264,
+        32756,
+        73728
+      ],
+      [
+        1447,
+        15264,
+        33228,
+        73728
+      ],
+      [
+        247,
+        15264,
+        32824,
+        73728
+      ],
+      [
+        547,
+        15264,
+        35060,
+        73728
+      ],
+      [
+        847,
+        15264,
+        19816,
+        73728
+      ],
+      [
+        1147,
+        15264,
+        34164,
+        73728
+      ],
+      [
+        1447,
+        15264,
+        33196,
+        73728
+      ]
+    ],
+    "earlyAcks": [
+      [
+        0,
+        0,
+        1,
+        1
+      ],
+      [
+        600,
+        156,
+        601,
+        600
+      ],
+      [
+        1200,
+        537,
+        1201,
+        1200
+      ],
+      [
+        0,
+        0,
+        1,
+        1
+      ],
+      [
+        600,
+        0,
+        601,
+        601
+      ],
+      [
+        1200,
+        373,
+        1201,
+        1201
+      ]
+    ],
+    "relay": []
+  },
+  "friendsCandidate": {
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--heap-audit",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "passed": true,
+    "desktopWarningCount": 0,
+    "desktopWarningPCs": [],
+    "sampleAgreement": true,
+    "construction": [
+      [
+        5,
+        0
+      ],
+      [
+        5,
+        0
+      ]
+    ],
+    "nativeFault": false,
+    "taskMismatch": false,
+    "starts": 2,
+    "aborted": false,
+    "history": true,
+    "sessions": true,
+    "gameSet": true,
+    "fighterSamples": 6850,
+    "padSamples": 3429,
+    "desktopResimulated": 375,
+    "postStart": [
+      [
+        0,
+        44,
+        0,
+        0,
+        0
+      ],
+      [
+        600,
+        44,
+        49,
+        132,
+        15
+      ],
+      [
+        1200,
+        44,
+        54,
+        356,
+        59
+      ],
+      [
+        0,
+        15,
+        0,
+        0,
+        0
+      ],
+      [
+        600,
+        15,
+        43,
+        40,
+        4
+      ],
+      [
+        1200,
+        15,
+        43,
+        58,
+        5
+      ]
+    ],
+    "wordUsage": [
+      [
+        247,
+        15264,
+        35128,
+        73728
+      ],
+      [
+        547,
+        15264,
+        20180,
+        73728
+      ],
+      [
+        847,
+        15264,
+        37856,
+        73728
+      ],
+      [
+        1147,
+        15264,
+        37648,
+        73728
+      ],
+      [
+        1447,
+        15264,
+        17416,
+        73728
+      ],
+      [
+        1747,
+        15264,
+        33620,
+        73728
+      ],
+      [
+        247,
+        15264,
+        17892,
+        73728
+      ],
+      [
+        547,
+        15264,
+        36500,
+        73728
+      ],
+      [
+        847,
+        15264,
+        35792,
+        73728
+      ],
+      [
+        1147,
+        15264,
+        35540,
+        73728
+      ],
+      [
+        1447,
+        15264,
+        37064,
+        73728
+      ]
+    ],
+    "earlyAcks": [
+      [
+        0,
+        0,
+        1,
+        0
+      ],
+      [
+        600,
+        0,
+        601,
+        600
+      ],
+      [
+        1200,
+        0,
+        1201,
+        1199
+      ],
+      [
+        0,
+        0,
+        2,
+        0
+      ],
+      [
+        600,
+        0,
+        602,
+        599
+      ],
+      [
+        1200,
+        0,
+        1202,
+        1200
+      ]
+    ],
+    "relay": [
+      [
+        11681,
+        18974,
+        609
+      ]
+    ]
+  }
+}

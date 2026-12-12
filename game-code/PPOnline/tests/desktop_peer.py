@@ -53,15 +53,23 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 encoding="utf8")
             from prepare_dolphin_wii import fat32,patch_sd,game_key
             plugin="/Project+/pf/plugins/PPOnline.rel"
-            with (netplay/"pponline-sd/sd.raw").open("rb") as f:
-                data=fat32.Fat32(f).read_file(plugin)
+            local="--desktop-test-rel" in sys.argv
+            if local:
+                if "--new-accounts" not in sys.argv:
+                    raise ValueError("desktop test plugin requires isolated accounts")
+                from hashlib import sha256
+                data=Path(os.environ["BO_DESKTOP_TEST_REL"]).read_bytes()
+                print("Desktop test REL SHA256",sha256(data).hexdigest(),flush=True)
+            else:
+                with (netplay/"pponline-sd/sd.raw").open("rb") as f:
+                    data=fat32.Fat32(f).read_file(plugin)
             if not data or b"bo-test.bin" in data:
                 raise ValueError("expected installed desktop plugin")
             card=user/"Wii/sd.raw"
             if card.is_symlink() or card.stat().st_nlink>1:
                 raise ValueError("expected private desktop card")
             patch_sd.patch_image(card,[(data,plugin)])
-            print("Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
+            print("Desktop test REL" if local else "Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
         if profile_path.exists() or profile_path.parent.is_symlink() or profile_path.parent.is_junction():
             raise RuntimeError("desktop profile not isolated")
         profile_path.parent.mkdir(exist_ok=True)
@@ -298,7 +306,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             for line in warnings[:6]:
                 print("Desktop memory",line[:135])
             print("Desktop diagnostic",len(warnings),"memory warnings",pcs[:12])
-            if any(not re.search(r"(?:Invalid write to 0x00003498, PC = 0x801491e8|"
+            if ("--desktop-test-rel" in sys.argv and warnings) or any(not re.search(r"(?:Invalid write to 0x00003498, PC = 0x801491e8|"
                                  r"Invalid read from 0x00000020, PC = 0x80145bb8)\.",x,re.I)
                    for x in warnings):
                 (evidence/"desktop-unexpected-warning").touch()

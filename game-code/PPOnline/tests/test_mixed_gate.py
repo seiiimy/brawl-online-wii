@@ -63,6 +63,13 @@ class MixedGate(unittest.TestCase):
                     return matrix.summarize(code,raw+suffix)["passed"]
                 self.assertTrue(run(start))
                 self.assertFalse(run(start,code=1))
+                candidate="\nDesktop test REL SHA256 "+"b"*64+"\n"
+                success="Desktop diagnostic 0 memory warnings []\n"
+                self.assertTrue(run(start,candidate+success))
+                for bad in (candidate,candidate+success*2,candidate+success.replace("0","1"),
+                            candidate+success+"Desktop memory Unhandled Exception",
+                            candidate.replace("bbb","ZZZ")+success):
+                    self.assertFalse(run(start,bad))
                 self.assertFalse(run(start,"Desktop memory Invalid read PC = 0x800cd284."))
                 for status in ("","task mismatch","simulation aborted","desktop start failed",
                                "Unhandled Exception","Invalid read","Invalid write",start):

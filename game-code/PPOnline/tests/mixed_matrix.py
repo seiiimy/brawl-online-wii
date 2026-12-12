@@ -25,6 +25,15 @@ def summarize(code, raw):
     log = (ev / "0/network.log").read_text()
     rec["desktopWarningPCs"] = sorted(set(re.findall(
         r"PC = (0x[0-9a-fA-F]{8})", "\n".join(x for x in raw.splitlines() if x.startswith("Desktop memory ")))))
+    # A warning need not contain a program counter. Require a complete
+    # diagnostic for candidate desktop plugins even on a zero exit.
+    hashes=re.findall(r"^Desktop test REL SHA256 ([a-f0-9]{64})\s*$",raw,re.M)
+    diagnostic=re.findall(r"^Desktop diagnostic (\d+) memory warnings",raw,re.M)
+    rec["desktopTestRel"]=hashes[0] if len(hashes)==1 else None
+    rec["desktopWarningCount"]=int(diagnostic[0]) if len(diagnostic)==1 else None
+    clean=("Desktop memory " not in raw and not any(map(int,diagnostic)))
+    if "Desktop test REL" in raw:
+        clean=clean and len(hashes)==1 and diagnostic==["0"]
     rec["nativeFault"] = any(x in log for x in ("Unhandled Exception", "Invalid read", "Invalid write")) or "Wii memory fault" in raw
     rec["taskMismatch"] = "task mismatch" in log
     rec["failedStarts"] = log.count("desktop start failed")
@@ -81,7 +90,7 @@ def summarize(code, raw):
             for row in rec["games"])
     except (ValueError, KeyError, IndexError, OSError):
         pass
-    rec["passed"]=bool(code==0 and rec["sampleAgreement"] and rec["sessions"]
+    rec["passed"]=bool(clean and code==0 and rec["sampleAgreement"] and rec["sessions"]
                         and not rec["nativeFault"] and not rec["desktopWarningPCs"]
                         and not rec["failedStarts"] and not rec["aborted"]
                         and rec["starts"]==count and not rec["taskMismatch"]
@@ -104,7 +113,20 @@ def main():
     parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
     parser.add_argument("--rematch", action="store_true",
                         help="Play two full games on each stage with one connection")
+    parser.add_argument("--desktop-test-rel", type=Path,
+                        help="Use this local build on the disposable desktop card only")
+    parser.add_argument("--approach", action="store_true")
+    parser.add_argument("--check-companion", action="store_true")
+    parser.add_argument("--friends", action="store_true")
+    parser.add_argument("--lose-sync", action="store_true")
     args = parser.parse_args()
+    if args.friends and not args.desktop_host:
+        parser.error("Friends requires Direct with --desktop-host")
+    env=dict(os.environ, PYTHONUTF8="1")
+    if args.desktop_test_rel:
+        path=args.desktop_test_rel.resolve(strict=True)
+        desktop_hash=sha256(path.read_bytes()).hexdigest()
+        env["BO_DESKTOP_TEST_REL"]=str(path)
     args.out.mkdir(parents=True, exist_ok=False)
     rel = Path(os.environ["PPHARNESS_PLUGIN"])
     digest = sha256(rel.read_bytes()).hexdigest()
@@ -115,6 +137,13 @@ def main():
         flags = ["--stock", "--new-accounts", "--desktop", "--desktop-menu", "--stream",
                  "--both-pads", f"--stage-{stage}"]
         flags.extend(["--pc-host"] if args.desktop_host else ["--wii-host", "--unranked"])
+        if args.desktop_test_rel:
+            if sha256(path.read_bytes()).hexdigest()!=desktop_hash:
+                raise RuntimeError("Desktop build changed during the matrix")
+            flags.append("--desktop-test-rel")
+        for extra in ("approach","check-companion","friends","lose-sync"):
+            if getattr(args,extra.replace("-","_")):
+                flags.append("--"+extra)
         if args.heap_audit:
             flags.append("--heap-audit")
         if args.classic or i & 1:
@@ -128,9 +157,11 @@ def main():
         print(f"Starting stage {stage}", flush=True)
         proc = subprocess.run([sys.executable, "-u", "tests/test_wii_staging.py", *flags],
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
-                              encoding="utf8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"))
+                              encoding="utf8", errors="replace", env=env)
         (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
         row = summarize(proc.returncode, proc.stdout)
+        if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
+            raise RuntimeError("Unexpected desktop test build")
         row.update(stage=stage, flags=flags)
         if (not row["construction"] or any(game[0]!=stage for game in row["construction"])
                 or len(row["games"])!=(2 if args.rematch else 1)):

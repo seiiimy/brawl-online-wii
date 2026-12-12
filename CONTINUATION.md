@@ -35,6 +35,34 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 10:15 Phoenix
+
+Strict mixed tests passed for four complete games with the local
+desktop-wifi.patch candidate. The installed launcher was unchanged.
+See DESKTOP-WIFI.md and desktop-wifi-results.json. Test the unmodified
+release separately. The same-revision unmodified control reproduced all
+six desktop warnings. The fix can be applied separately for review by
+Sarahkittyy. Do not include the Wii test harness in that submission.
+
+Run 100 used the Wii-host Unranked stage 45 flags from run 99 without
+--save-countdown and with --desktop-test-rel. The desktop-host Direct
+pair used stage 5, Friends, jitter and --lose-sync. Both used Classic and
+--heap-audit. The four games matched 13,766 fighter checks and 6,891
+inputs. Independent sign-ins, game logout, stats and companion histories
+passed on isolated local services. The two-player Direct pair dropped
+609 packets and withheld three synchronization replies. The two sampled
+post-start peaks through tick 1200 were 54 and 43 ms on Direct and
+23 and 23 ms on Unranked. Investigate stalls before claiming low latency.
+No ranked games or uncontrolled opponents.
+
+Jev scores for this evidence were 85 mixed play, 88 staging accounts,
+3 hardware, 53 Wii rollback and 6 release out of 100. The rollback
+score overstates what the code does. Only the desktop replayed live
+fighters. Wii waits on confirmed pads and restores private copies.
+Do not treat the ratings as pass rates. Continue with full state capture
+and resimulation, further stage and input mode coverage, device pairing,
+updates and diagnostics. No retail release or upstream submission.
+
 ### December 12 at 10:04 Phoenix
 
 Run 99 used the flags of run 96 plus --heap-audit. Stock Dolphin ran the
