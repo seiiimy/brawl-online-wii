@@ -15,9 +15,14 @@ bin_dir=next((root/"toolchains").glob("kuribo-llvm-*/bin"))
 lib=root/"dolphin/Externals/enet/enet"
 temp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 p=Path(temp.name)
+(p/"types.h").write_text("#define NULL 0\ntypedef unsigned char u8; typedef unsigned short u16; typedef unsigned int u32; "
+                         "typedef signed char s8; typedef short s16; typedef int s32; typedef float f32; "
+                         "typedef unsigned long long u64; typedef long long s64; typedef double f64;")
 wrapper=p/"driver.cpp"
 wrapper.write_text(r"""
 #include "wii/lobby.h"
+#include "wii/link.h"
+#include "wii/stage_session.h"
 using namespace wii;
 static Transport net;
 static Lobby& lobby=wii::room;
@@ -33,12 +38,34 @@ API int inspectRoom(char* buf,unsigned n) {
 }
 // Synthetic hook confirmations, never compiled into the REL.
 API int gate(unsigned now) {
+    if(!lobby.inputsActive && !lobby.connectInputs(blue?55:99,now)) return 0;
     Barrier& b=lobby.barrier;
     bool host=lobby.match.host;
     if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
     if(!host && lobby.peerStatus.atS) b.local.applied=true;
     if(b.countdown) b.local.atStart=true;
-    return b.observe(lobby.peerStatus,host,now,10,true);
+    return b.observe(lobby.peerStatus,host,now,10,link1v1.ready());
+}
+API int stage() {
+    static PPOM::Session s;
+    s.state=PPOM::SS_LOBBY; s.mode=PPOM::MODE_DIRECT; s.game=1; s.numPlayers=2;
+    s.players[0].present=true;
+    if(stageSession(lobby,s) || s.seq) return 0;
+    s.players[1].present=true;
+    if(!stageSession(lobby,s) || stageSession(lobby,s)) return 0;
+    return s.seq==1 && s.state==PPOM::SS_MATCH_READY && s.stageKind==65 &&
+           s.asl==4 && s.special.aslHigh==1 &&
+           s.players[lobby.match.localPort-1].charKind==(blue?7:3) &&
+           ((unsigned char*)&s.players[lobby.match.remotePort-1].pv)[59]==!blue;
+}
+API int frame(unsigned f) {
+    Link& link=link1v1;
+    if(link.next>f) return 1;
+    Link::Pad pad={},own,other;
+    pad.data[0]=f; pad.data[63]=blue;
+    if(link.submitted==f && !link.submit(f,pad)) return -1;
+    if(!link.consume(f,own,other)) return 0;
+    return own.data[0]==f && other.data[0]==f && own.data[63]==blue && other.data[63]==!blue ? 1:-1;
 }
 API int isHost() { return lobby.match.host; }
 API int configure() { return lobby.configure(0xfedcba98u,65,0x104); }
@@ -47,7 +74,24 @@ API int configured() {
     return lobby.agreed.configured && lobby.agreed.setup.stage==65 &&
         lobby.agreed.setup.asl==0x104 && lobby.agreed.seed==0xfedcba98u;
 }
-API int startRoom(unsigned now) { return lobby.start(net,now); }
+static int observed;
+static void receiveHint(int frame,unsigned seq,const unsigned char* pad) {
+    observed=frame==0x1020304 && seq==0 && pad[2]==(blue?1:2) && !pad[0x39] ? 1 : -1;
+}
+API int startRoom(unsigned now) {
+    if(!lobby.start(net,now)) return 0;
+    observed=0;
+    lobby.inputs.hint=receiveHint;
+    lobby.inputs.clearGone=true;
+    return !lobby.suggest(42,nullptr);
+}
+API int exchange() {
+    unsigned char pad[64]={};
+    pad[2]=blue?2:1;
+    pad[0x39]=1;
+    if(!lobby.inputs.sent) lobby.suggest(0x1020304,pad);
+    return observed;
+}
 API int room(unsigned now) { return lobby.step(now); }
 API int pick(unsigned kind) {
     Pick b={};
@@ -127,12 +171,12 @@ void* memset(void* d,int value,size_t n) {
 }
 """)
 units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup"))
+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","link","stage_session","inputs"))
 objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")
     subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32","-DWII_TEST_MMCLIENT",
-        "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude",
+        "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude","-I"+str(p),
         "-I"+str(lib/"include"),"-c",f,"-o",obj],check=True)
     objs.append(obj)
 dll=p/"test.dll"
@@ -272,6 +316,7 @@ def staging_pair(red,blue,mm_port,mode):
             assert any(p["uid"]==red["uid"] and p["ipAddress"]==f"{loop}:{local}" for p in ticket["players"])
             print("PASS same match ID, both UDP endpoints and ENet P2P",flush=True)
             client.cancel()
+            return ticket["matchId"]
 
 def fragments():
     client.joined.restype=c.c_void_p
@@ -328,6 +373,9 @@ def two_peers(red,blue,mm_port):
         start=time.monotonic()
         selected=leaving=False
         lost=[False,False]
+        dropped=[False,False]
+        frame=0
+        staged=False
         messages=[0,0]
         while time.monotonic()-start<14:
             now=100+int((time.monotonic()-start)*1000)
@@ -349,6 +397,9 @@ def two_peers(red,blue,mm_port):
                     size=cl.readTx(buf)
                     if not size: break
                     wire=buf.raw[:size]
+                    if wire[:2]==bytes([71,1]) and not dropped[i]:
+                        dropped[i]=True
+                        continue
                     if room[i] is not None and wire.startswith(b'C{'):
                         obj=json.loads(wire[1:])
                         if obj["t"]=="st":
@@ -376,6 +427,17 @@ def two_peers(red,blue,mm_port):
                 if not all(cl.configured() for cl in clients): continue
                 assert all(clients[0].seed(i)==clients[1].seed(i) for i in range(3))
                 if not all([cl.gate(now) for cl in clients]): continue
+                hints=[cl.exchange() for cl in clients]
+                assert -1 not in hints
+                if hints!=[1,1]: continue
+                if not staged:
+                    assert all(cl.stage() for cl in clients)
+                    staged=True
+                progress=[cl.frame(frame) for cl in clients]
+                assert -1 not in progress, (frame,progress)
+                if all(progress): frame+=1
+                if frame<120: continue
+                assert all(dropped)
                 clients[0].leave()
                 leaving=True
             if leaving and room==[3,3]: break
@@ -385,4 +447,4 @@ def two_peers(red,blue,mm_port):
         clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
         assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
         for cl in clients: cl.cancel()
-        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, leave")
+        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, PPOM, 120 frames with packet loss, leave")

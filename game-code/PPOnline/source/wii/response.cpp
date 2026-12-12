@@ -333,6 +333,10 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             if(!once(flags,16) || !c.string(game) || !game.eq("RSBE01")) return Ignore;
         } else if(k.eq("match")) {
             if(!once(flags,32) || !c.number(index,0)) return Ignore;
+        } else if(k.eq("sg")) {
+            unsigned version;
+            if(!once(flags,16384) || !c.number(version,0xffffffffu)) return Ignore;
+            extra.suggestions=version>=1;
         } else if(k.eq("seed")) {
             if(m.host || !once(flags,128) || !c.number(extra.seed,0xffffffffu)) return Ignore;
             extra.seeded=true;
