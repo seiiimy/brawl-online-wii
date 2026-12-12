@@ -152,6 +152,10 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         raise ValueError("one Wii delay setting required in range -3..9 for desktop pairs")
     setting=delays[0] if delays else 0
     delay_tag=(setting if setting>=0 else 9-setting)<<16
+    if "--heap-audit" in sys.argv:
+        if not desktop:
+            raise ValueError("heap audit needs a desktop pair")
+        delay_tag|=1<<24
     mixed_classic=desktop and classic
     if mixed_classic:
         if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
@@ -250,6 +254,9 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 for index,part in enumerate(rounds):
                     if desktop:
                         validate_substage(part,index)
+                        if "--heap-audit" in sys.argv:
+                            from check_match import validate_heap_audit
+                            validate_heap_audit(part)
                     if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
                     validate_control(part)
                     if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:

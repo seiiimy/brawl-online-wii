@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from check_match import compare,validate_control,validate_substage
+from check_match import compare,validate_control,validate_substage,validate_heap_audit
 
 class Evidence(unittest.TestCase):
     def setUp(self):
@@ -19,6 +19,14 @@ class Evidence(unittest.TestCase):
                 seat.mkdir()
                 (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
             compare(Path(temp))
+
+    def test_heap_windows(self):
+        row="full heap tick=247 bytes=671744 blocks=57 peakTicks=3881 restores=7\n"
+        validate_heap_audit(row+row.replace("247","547"))
+        for bad in ("",row+row,row+"full overflow",row.replace("57","193"),
+                    row.replace("restores=7","restores=6"),row.replace("671744","1")):
+            with self.assertRaises(ValueError):
+                validate_heap_audit(bad)
 
     def test_file_choice(self):
         load="file stage=5 substage=1 index=1\n"

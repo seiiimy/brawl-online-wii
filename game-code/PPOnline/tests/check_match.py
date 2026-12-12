@@ -2,6 +2,18 @@
 from pathlib import Path
 import re
 
+def validate_heap_audit(log):
+    rows=re.findall(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)",log)
+    if not rows or "full overflow" in log:
+        raise ValueError("missing or overflowing full fighter heap audit")
+    for i,row in enumerate(rows):
+        tick,size,high,ticks,restores=map(int,row)
+        if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=192
+                or not ticks or restores!=7):
+            raise ValueError("invalid fighter heap audit")
+    print("Verified fighter heap windows",len(rows),"restores",7*len(rows),flush=True)
+
+
 def validate_substage(log, index):
     loads=list(re.finditer(r"file stage=(\d+) substage=(\d+) index=(\d+)",log))
     stage=re.search(r"construct stage=(\d+) variant=(\d+) STEX=53544558 flags=([0-9a-fA-F]+) op=(\d+) range=(\d+) picked=(\d+)",log)

@@ -3018,10 +3018,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..8df0073
+index 0000000..4df408f
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,954 @@
+@@ -0,0 +1,1059 @@
 +#include "wii/substage.h"
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
@@ -3035,6 +3035,8 @@ index 0000000..8df0073
 +#include <OS/OSError.h>
 +#include <OS/OSThread.h>
 +#include <gf/gf_file_io_handle.h>
++#include <gf/gf_heap_manager.h>
++#include <gf/gf_memory_pool.h>
 +#include <memory.h>
 +#define XXH_INLINE_ALL
 +#define XXH_NO_STDLIB
@@ -3188,6 +3190,7 @@ index 0000000..8df0073
 +        OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
 +                 frame,probe.sim.corrections,hints,probe.sim.maxDepth,probe.sim.stalls);
 +}
++static bool fullAudit;
 +bool loadFixture() {
 +    gfFileIOHandle h;
 +    h.read("plugins/bo-test.bin",Heaps::MenuInstance,0);
@@ -3197,6 +3200,8 @@ index 0000000..8df0073
 +    if(p) free(p);
 +    h.release();
 +    if(ok) {
++        fullAudit=(cfg.version&(1u<<24))!=0;
++        cfg.version&=~(1u<<24);
 +        unsigned option=cfg.version>>16;
 +        if(option>12) return false;
 +        delaySetting=option>9?9-int(option):int(option);
@@ -3220,7 +3225,13 @@ index 0000000..8df0073
 +}
 +static unsigned pendingEnd;
 +static bool desktopFinished,simulationFailed;
++static unsigned char* heapCopy;
++static void releaseAudit() {
++    if(heapCopy) free(heapCopy);
++    heapCopy=nullptr;
++}
 +void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
++    releaseAudit();
 +    if(simulationFailed || (cfg.version>=19 && (!room.barrier.started || desktopFinished))) return;
 +    if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
 +    // Desktop confirms the deciding frame before ending its rollback
@@ -3241,6 +3252,80 @@ index 0000000..8df0073
 +// Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
 +// restore operations target the private mirror, never live game memory.
 +unsigned char* journalStorage(unsigned);
++// Optional staging probe. Sample one window every 300 ticks. Never restore
++// into either live fighter. No allocation survives a completed window.
++static bool auditFighters(unsigned tick) {
++    if(!fullAudit || tick<240) return true;
++    unsigned step=(tick-240)%300;
++    if(step>7) return !heapCopy;
++    using Undo=Journal<64>;
++    enum { Max=192, Entries=7*Max };
++    static Undo undo;
++    static unsigned address[2], size[2], high, peak, capturePeak;
++    static unsigned long long digest[7];
++    unsigned stamp;
++    asm volatile("mftb %0":"=r"(stamp));
++    const auto heaps=(volatile unsigned*)0x80494958;
++    unsigned total=0;
++    for(unsigned i=0;i<2;++i) {
++        unsigned a=heaps[(0x1b+i)*4+1], n=heaps[(0x1b+i)*4+2];
++        if(!n || n%64 || n>0x80000 || !validRange(a,n)) return false;
++        if(step && (a!=address[i] || n!=size[i])) return false;
++        address[i]=a; size[i]=n; total+=n;
++    }
++    if(!step) {
++        unsigned bits=(total/64+7)/8;
++        unsigned bytes=total+Entries*sizeof(Undo::Entry)+bits;
++        auto net=(gfMemoryPool*)gfHeapManager::getHeap(Heaps::Network);
++        if(heapCopy || !net || net->getMaxFreeBlockSize()<bytes+32768) return false;
++        heapCopy=(unsigned char*)gfHeapManager::alloc(Heaps::Network,bytes);
++        if(!heapCopy || !undo.init(heapCopy,total,(Undo::Entry*)(heapCopy+total),Entries,
++                                   heapCopy+bytes-bits,bits)) return false;
++        high=peak=capturePeak=0;
++    } else if(!heapCopy || !undo.begin(step-1,step-1)) return false;
++    unsigned offset=0;
++    for(unsigned i=0;i<2;++i) {
++        auto src=(const unsigned char*)address[i];
++        if(!step) memcpy(heapCopy+offset,src,size[i]);
++        else for(unsigned j=0;j<size[i];j+=64) {
++            auto dst=heapCopy+offset+j;
++            unsigned k=0;
++            while(k<64 && *(const unsigned*)(src+j+k)==*(const unsigned*)(dst+k)) k+=4;
++            if(k==64) continue;
++            if(!undo.before(offset+j,64)) {
++                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Max));
++                return false;
++            }
++            memcpy(dst,src+j,64);
++        }
++        offset+=size[i];
++    }
++    if(step && undo.frames[step-1].count>high) high=undo.frames[step-1].count;
++    unsigned captured,restoreTicks=0;
++    asm volatile("mftb %0":"=r"(captured)::"memory");
++    if(captured-stamp>capturePeak) capturePeak=captured-stamp;
++    if(step<7) digest[step]=XXH3_64bits(heapCopy,total);
++    else {
++        for(int f=6;f>=0;--f) {
++            unsigned before,after;
++            asm volatile("mftb %0":"=r"(before)::"memory");
++            if(!undo.restore(f,f)) return false;
++            asm volatile("mftb %0":"=r"(after)::"memory");
++            restoreTicks+=after-before;
++            if(XXH3_64bits(heapCopy,total)!=digest[f]) return false;
++        }
++        releaseAudit();
++    }
++    unsigned end;
++    asm volatile("mftb %0":"=r"(end));
++    if(end-stamp>peak) peak=end-stamp;
++    if(step==7) {
++        OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u\n",tick,capturePeak,restoreTicks);
++        OSReport("[BO-Wii] full heap tick=%u bytes=%u blocks=%u peakTicks=%u restores=7\n",
++                 tick,total,high,peak);
++    }
++    return true;
++}
 +static bool auditJournal(unsigned tick) {
 +    using Undo=Journal<64>;
 +    enum { Size=2048, Blocks=Size/64 };
@@ -3253,6 +3338,14 @@ index 0000000..8df0073
 +    static unsigned long long previous[7];
 +    static unsigned start,bytes,changes,peak,windows;
 +    if(tick<120) return true;
++    // Measure the largest allocatable block after stage and costume loads.
++    // The desktop plugin's out-of-arena allocator is unavailable on Wii.
++    if(tick%120==0) {
++        auto net=(gfMemoryPool*)gfHeapManager::getHeap(Heaps::Network);
++        const auto heaps=(volatile unsigned*)0x80494958;
++        OSReport("[BO-Wii] capacity tick=%u network=%u fighter1=%u fighter2=%u\n",
++            tick,net?net->getMaxFreeBlockSize():0,heaps[0x1b*4+2],heaps[0x1c*4+2]);
++    }
 +    unsigned stamp;
 +    asm volatile("mftb %0":"=r"(stamp));
 +    unsigned pass=(tick-120)%8, group=(tick-120)/8;
@@ -3829,7 +3922,18 @@ index 0000000..8df0073
 +        if(!repeatWrong && correction>=0) ++hurt;
 +        if(elapsed) { ++waitFrames; waitMs+=elapsed; }
 +        if(elapsed>peakMs) peakMs=elapsed;
++        static unsigned firstWait,activePeak,overField,overTwo;
++        if(!tick) {
++            firstWait=elapsed;
++            activePeak=overField=overTwo=0;
++        } else {
++            if(elapsed>activePeak) activePeak=elapsed;
++            if(elapsed>=17) ++overField;
++            if(elapsed>=34) ++overTwo;
++        }
 +        if(tick%600==0) {
++            OSReport("[BO-Wii] waits tick=%u start=%u peakAfterStart=%u atLeast17=%u atLeast34=%u\n",
++                     tick,firstWait,activePeak,overField,overTwo);
 +            if(classic) OSReport("[BO-Wii] early tick=%u used=%u queued=%u\n",tick,earlyTaken,
 +                                   __atomic_load_n(&earlyQueued,__ATOMIC_ACQUIRE));
 +            OSReport("[BO-Wii] device tick=%u type=%u error=%u\n",tick,unsigned(latest.pad.data[63]),unsigned(latest.pad.data[56]));
@@ -3851,7 +3955,7 @@ index 0000000..8df0073
 +                     unsigned(*(volatile unsigned char*)(manager+0x6e)),
 +                     *(volatile unsigned*)(table+4));
 +    }
-+    if(desktop && !auditJournal(tick)) {
++    if(desktop && (!auditJournal(tick) || !auditFighters(tick))) {
 +        OSReport("[BO-Wii] journal mismatch tick=%u\n",tick);
 +        failed=true;
 +        return;
@@ -3890,6 +3994,7 @@ index 0000000..8df0073
 +    if(game>=119 && !simulationFailed) {
 +        stagingMatch(game+1,nullptr,nullptr);
 +        if(simulationFailed) {
++            releaseAudit();
 +            // Test runner closes this isolated instance. Never progress
 +            // a local game following a failed network barrier.
 +            boDriveGame=2;
@@ -4289,13 +4394,25 @@ index 0000000..0801b49
 +}
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..fd8bccb
+index 0000000..f2bf120
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
-@@ -0,0 +1,98 @@
+@@ -0,0 +1,110 @@
 +"""Compare in-game evidence without distributing profiles or game data."""
 +from pathlib import Path
 +import re
++
++def validate_heap_audit(log):
++    rows=re.findall(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)",log)
++    if not rows or "full overflow" in log:
++        raise ValueError("missing or overflowing full fighter heap audit")
++    for i,row in enumerate(rows):
++        tick,size,high,ticks,restores=map(int,row)
++        if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=192
++                or not ticks or restores!=7):
++            raise ValueError("invalid fighter heap audit")
++    print("Verified fighter heap windows",len(rows),"restores",7*len(rows),flush=True)
++
 +
 +def validate_substage(log, index):
 +    loads=list(re.finditer(r"file stage=(\d+) substage=(\d+) index=(\d+)",log))
@@ -4937,10 +5054,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..5fb4c1f
+index 0000000..fdee57e
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,139 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -4984,6 +5101,17 @@ index 0000000..5fb4c1f
 +        r"Relay packets to each side and dropped \[(\d+), (\d+), (\d+)\]", raw)]
 +    rec["waits"] = [list(map(int,x)) for x in re.findall(
 +        r"control tick=(\d+) .*?waited=(\d+) totalMs=(\d+) peakMs=(\d+)", log)]
++    def numbers(pattern):
++        return [list(map(int,row)) for row in re.findall(pattern,log)]
++    rec["fileLoads"]=numbers(r"file stage=(\d+) substage=(\d+) index=(\d+)")
++    rec["capacity"]=numbers(r"capacity tick=(\d+) network=(\d+) fighter1=(\d+) fighter2=(\d+)")
++    rec["fullHeapAudit"]=numbers(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)")
++    rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
++    rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
++    rec["overflow"]=numbers(r"full overflow tick=(\d+) limit=(\d+)")
++    rec["delay"]=[dict(zip(("setting","pingMs","frames","lead","early"),row)) for row in
++                  numbers(r"delay setting=(-?\d+) ping=(\d+) frames=(\d+) lead=(\d+) early=(\d+)")]
++    rec["bookings"]=numbers(r"early tick=(\d+) used=(\d+) queued=(\d+)")
 +    count=2 if "[BO-Wii] rematch game=2" in log else 1
 +    rec["games"]=[]
 +    rec["sampleAgreement"]=False
@@ -5022,6 +5150,8 @@ index 0000000..5fb4c1f
 +    parser.add_argument("out", type=Path)
 +    parser.add_argument("--stages", nargs="+", type=int, choices=STAGES, default=STAGES)
 +    parser.add_argument("--full-set", action="store_true")
++    parser.add_argument("--heap-audit", action="store_true",
++                        help="Check seven restores of both fighter heap copies per sampled window")
 +    parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
 +    parser.add_argument("--rematch", action="store_true",
 +                        help="Play two full games on each stage with one connection")
@@ -5036,6 +5166,8 @@ index 0000000..5fb4c1f
 +        flags = ["--stock", "--new-accounts", "--desktop", "--desktop-menu", "--stream",
 +                 "--both-pads", f"--stage-{stage}"]
 +        flags.extend(["--pc-host"] if args.desktop_host else ["--wii-host", "--unranked"])
++        if args.heap_audit:
++            flags.append("--heap-audit")
 +        if i & 1:
 +            flags.append("--classic")
 +        if i & 2:
@@ -5935,10 +6067,10 @@ index 0000000..36efad7
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..413772a
+index 0000000..b0f0aa4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,362 @@
+@@ -0,0 +1,369 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -6093,6 +6225,10 @@ index 0000000..413772a
 +        raise ValueError("one Wii delay setting required in range -3..9 for desktop pairs")
 +    setting=delays[0] if delays else 0
 +    delay_tag=(setting if setting>=0 else 9-setting)<<16
++    if "--heap-audit" in sys.argv:
++        if not desktop:
++            raise ValueError("heap audit needs a desktop pair")
++        delay_tag|=1<<24
 +    mixed_classic=desktop and classic
 +    if mixed_classic:
 +        if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
@@ -6191,6 +6327,9 @@ index 0000000..413772a
 +                for index,part in enumerate(rounds):
 +                    if desktop:
 +                        validate_substage(part,index)
++                        if "--heap-audit" in sys.argv:
++                            from check_match import validate_heap_audit
++                            validate_heap_audit(part)
 +                    if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
 +                    validate_control(part)
 +                    if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:
@@ -6447,10 +6586,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..e35ead7
+index 0000000..6c2f3ac
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,94 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -6458,7 +6597,7 @@ index 0000000..e35ead7
 +from pathlib import Path
 +import tempfile
 +import unittest
-+from check_match import compare,validate_control,validate_substage
++from check_match import compare,validate_control,validate_substage,validate_heap_audit
 +
 +class Evidence(unittest.TestCase):
 +    def setUp(self):
@@ -6472,6 +6611,14 @@ index 0000000..e35ead7
 +                seat.mkdir()
 +                (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
 +            compare(Path(temp))
++
++    def test_heap_windows(self):
++        row="full heap tick=247 bytes=671744 blocks=57 peakTicks=3881 restores=7\n"
++        validate_heap_audit(row+row.replace("247","547"))
++        for bad in ("",row+row,row+"full overflow",row.replace("57","193"),
++                    row.replace("restores=7","restores=6"),row.replace("671744","1")):
++            with self.assertRaises(ValueError):
++                validate_heap_audit(bad)
 +
 +    def test_file_choice(self):
 +        load="file stage=5 substage=1 index=1\n"

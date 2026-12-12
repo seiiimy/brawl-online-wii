@@ -41,6 +41,17 @@ def summarize(code, raw):
         r"Relay packets to each side and dropped \[(\d+), (\d+), (\d+)\]", raw)]
     rec["waits"] = [list(map(int,x)) for x in re.findall(
         r"control tick=(\d+) .*?waited=(\d+) totalMs=(\d+) peakMs=(\d+)", log)]
+    def numbers(pattern):
+        return [list(map(int,row)) for row in re.findall(pattern,log)]
+    rec["fileLoads"]=numbers(r"file stage=(\d+) substage=(\d+) index=(\d+)")
+    rec["capacity"]=numbers(r"capacity tick=(\d+) network=(\d+) fighter1=(\d+) fighter2=(\d+)")
+    rec["fullHeapAudit"]=numbers(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)")
+    rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
+    rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
+    rec["overflow"]=numbers(r"full overflow tick=(\d+) limit=(\d+)")
+    rec["delay"]=[dict(zip(("setting","pingMs","frames","lead","early"),row)) for row in
+                  numbers(r"delay setting=(-?\d+) ping=(\d+) frames=(\d+) lead=(\d+) early=(\d+)")]
+    rec["bookings"]=numbers(r"early tick=(\d+) used=(\d+) queued=(\d+)")
     count=2 if "[BO-Wii] rematch game=2" in log else 1
     rec["games"]=[]
     rec["sampleAgreement"]=False
@@ -79,6 +90,8 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--stages", nargs="+", type=int, choices=STAGES, default=STAGES)
     parser.add_argument("--full-set", action="store_true")
+    parser.add_argument("--heap-audit", action="store_true",
+                        help="Check seven restores of both fighter heap copies per sampled window")
     parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
     parser.add_argument("--rematch", action="store_true",
                         help="Play two full games on each stage with one connection")
@@ -93,6 +106,8 @@ def main():
         flags = ["--stock", "--new-accounts", "--desktop", "--desktop-menu", "--stream",
                  "--both-pads", f"--stage-{stage}"]
         flags.extend(["--pc-host"] if args.desktop_host else ["--wii-host", "--unranked"])
+        if args.heap_audit:
+            flags.append("--heap-audit")
         if i & 1:
             flags.append("--classic")
         if i & 2:

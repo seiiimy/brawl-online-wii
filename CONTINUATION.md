@@ -35,6 +35,33 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 09:06 Phoenix
+
+The earlier 239 ms wait occurred at tick zero on the Wii-hosted rematch.
+The latest build separates the first wait from later stalls in postStart.
+Run 93 used run 91 plus --friends. The direct friend-code pair changed
+worlds from 0 to 1 with all 5,882 fighter checks and 2,945 inputs matching.
+All 24 samples reported 804,544 contiguous free bytes after stage load.
+The staging-only --heap-audit flag uses a 764,448-byte temporary allocation
+from the existing Network heap. It includes two full 335,872 byte fighter
+heap copies, 192 undo entries per frame for seven frames, plus the bitmap.
+Each window starts at tick 240 + 300n. Undo runs against private memory.
+Run 94 used run 91 plus --heap-audit. All 91 reverse steps matched the
+stored XXH3 digests in 13 windows, peak 167 blocks. The diagnostic peaked
+at 49.46 ms emulated time including seven checksums. 8,216 fighter checks,
+4,112 inputs, RNG and history matched. Both 93 and 94 failed desktop
+warnings. This excludes other mutable game state, simulation replay and
+any proof of real Wii performance. Do not enable it as a gameplay option.
+
+### December 12 at 09:00 Phoenix
+
+Run 92 used 633851a, --wii-host --unranked --stage-5 in place of
+--pc-host --stage-33, omitting --lose-sync. P+ loaded world index 1
+twice before construction, then world index 0 in the rematch. The file
+selection gate passed. 6,414 fighter checks, 3,211 inputs, RNG, results
+and account histories agreed. The desktop memory gate failed and native
+waits peaked at 239 ms under loss. Do not claim low latency.
+
 ### December 12 at 08:59 Phoenix
 
 See input-timing-results.json. The first filtered build exposed the

@@ -11,6 +11,8 @@
 #include <OS/OSError.h>
 #include <OS/OSThread.h>
 #include <gf/gf_file_io_handle.h>
+#include <gf/gf_heap_manager.h>
+#include <gf/gf_memory_pool.h>
 #include <memory.h>
 #define XXH_INLINE_ALL
 #define XXH_NO_STDLIB
@@ -164,6 +166,7 @@ void exercise(unsigned now) {
         OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
                  frame,probe.sim.corrections,hints,probe.sim.maxDepth,probe.sim.stalls);
 }
+static bool fullAudit;
 bool loadFixture() {
     gfFileIOHandle h;
     h.read("plugins/bo-test.bin",Heaps::MenuInstance,0);
@@ -173,6 +176,8 @@ bool loadFixture() {
     if(p) free(p);
     h.release();
     if(ok) {
+        fullAudit=(cfg.version&(1u<<24))!=0;
+        cfg.version&=~(1u<<24);
         unsigned option=cfg.version>>16;
         if(option>12) return false;
         delaySetting=option>9?9-int(option):int(option);
@@ -196,7 +201,13 @@ bool loadFixture() {
 }
 static unsigned pendingEnd;
 static bool desktopFinished,simulationFailed;
+static unsigned char* heapCopy;
+static void releaseAudit() {
+    if(heapCopy) free(heapCopy);
+    heapCopy=nullptr;
+}
 void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
+    releaseAudit();
     if(simulationFailed || (cfg.version>=19 && (!room.barrier.started || desktopFinished))) return;
     if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
     // Desktop confirms the deciding frame before ending its rollback
@@ -217,6 +228,80 @@ static bool validRange(unsigned addr,unsigned n) {
 // Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
 // restore operations target the private mirror, never live game memory.
 unsigned char* journalStorage(unsigned);
+// Optional staging probe. Sample one window every 300 ticks. Never restore
+// into either live fighter. No allocation survives a completed window.
+static bool auditFighters(unsigned tick) {
+    if(!fullAudit || tick<240) return true;
+    unsigned step=(tick-240)%300;
+    if(step>7) return !heapCopy;
+    using Undo=Journal<64>;
+    enum { Max=192, Entries=7*Max };
+    static Undo undo;
+    static unsigned address[2], size[2], high, peak, capturePeak;
+    static unsigned long long digest[7];
+    unsigned stamp;
+    asm volatile("mftb %0":"=r"(stamp));
+    const auto heaps=(volatile unsigned*)0x80494958;
+    unsigned total=0;
+    for(unsigned i=0;i<2;++i) {
+        unsigned a=heaps[(0x1b+i)*4+1], n=heaps[(0x1b+i)*4+2];
+        if(!n || n%64 || n>0x80000 || !validRange(a,n)) return false;
+        if(step && (a!=address[i] || n!=size[i])) return false;
+        address[i]=a; size[i]=n; total+=n;
+    }
+    if(!step) {
+        unsigned bits=(total/64+7)/8;
+        unsigned bytes=total+Entries*sizeof(Undo::Entry)+bits;
+        auto net=(gfMemoryPool*)gfHeapManager::getHeap(Heaps::Network);
+        if(heapCopy || !net || net->getMaxFreeBlockSize()<bytes+32768) return false;
+        heapCopy=(unsigned char*)gfHeapManager::alloc(Heaps::Network,bytes);
+        if(!heapCopy || !undo.init(heapCopy,total,(Undo::Entry*)(heapCopy+total),Entries,
+                                   heapCopy+bytes-bits,bits)) return false;
+        high=peak=capturePeak=0;
+    } else if(!heapCopy || !undo.begin(step-1,step-1)) return false;
+    unsigned offset=0;
+    for(unsigned i=0;i<2;++i) {
+        auto src=(const unsigned char*)address[i];
+        if(!step) memcpy(heapCopy+offset,src,size[i]);
+        else for(unsigned j=0;j<size[i];j+=64) {
+            auto dst=heapCopy+offset+j;
+            unsigned k=0;
+            while(k<64 && *(const unsigned*)(src+j+k)==*(const unsigned*)(dst+k)) k+=4;
+            if(k==64) continue;
+            if(!undo.before(offset+j,64)) {
+                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Max));
+                return false;
+            }
+            memcpy(dst,src+j,64);
+        }
+        offset+=size[i];
+    }
+    if(step && undo.frames[step-1].count>high) high=undo.frames[step-1].count;
+    unsigned captured,restoreTicks=0;
+    asm volatile("mftb %0":"=r"(captured)::"memory");
+    if(captured-stamp>capturePeak) capturePeak=captured-stamp;
+    if(step<7) digest[step]=XXH3_64bits(heapCopy,total);
+    else {
+        for(int f=6;f>=0;--f) {
+            unsigned before,after;
+            asm volatile("mftb %0":"=r"(before)::"memory");
+            if(!undo.restore(f,f)) return false;
+            asm volatile("mftb %0":"=r"(after)::"memory");
+            restoreTicks+=after-before;
+            if(XXH3_64bits(heapCopy,total)!=digest[f]) return false;
+        }
+        releaseAudit();
+    }
+    unsigned end;
+    asm volatile("mftb %0":"=r"(end));
+    if(end-stamp>peak) peak=end-stamp;
+    if(step==7) {
+        OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u\n",tick,capturePeak,restoreTicks);
+        OSReport("[BO-Wii] full heap tick=%u bytes=%u blocks=%u peakTicks=%u restores=7\n",
+                 tick,total,high,peak);
+    }
+    return true;
+}
 static bool auditJournal(unsigned tick) {
     using Undo=Journal<64>;
     enum { Size=2048, Blocks=Size/64 };
@@ -229,6 +314,14 @@ static bool auditJournal(unsigned tick) {
     static unsigned long long previous[7];
     static unsigned start,bytes,changes,peak,windows;
     if(tick<120) return true;
+    // Measure the largest allocatable block after stage and costume loads.
+    // The desktop plugin's out-of-arena allocator is unavailable on Wii.
+    if(tick%120==0) {
+        auto net=(gfMemoryPool*)gfHeapManager::getHeap(Heaps::Network);
+        const auto heaps=(volatile unsigned*)0x80494958;
+        OSReport("[BO-Wii] capacity tick=%u network=%u fighter1=%u fighter2=%u\n",
+            tick,net?net->getMaxFreeBlockSize():0,heaps[0x1b*4+2],heaps[0x1c*4+2]);
+    }
     unsigned stamp;
     asm volatile("mftb %0":"=r"(stamp));
     unsigned pass=(tick-120)%8, group=(tick-120)/8;
@@ -805,7 +898,18 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         if(!repeatWrong && correction>=0) ++hurt;
         if(elapsed) { ++waitFrames; waitMs+=elapsed; }
         if(elapsed>peakMs) peakMs=elapsed;
+        static unsigned firstWait,activePeak,overField,overTwo;
+        if(!tick) {
+            firstWait=elapsed;
+            activePeak=overField=overTwo=0;
+        } else {
+            if(elapsed>activePeak) activePeak=elapsed;
+            if(elapsed>=17) ++overField;
+            if(elapsed>=34) ++overTwo;
+        }
         if(tick%600==0) {
+            OSReport("[BO-Wii] waits tick=%u start=%u peakAfterStart=%u atLeast17=%u atLeast34=%u\n",
+                     tick,firstWait,activePeak,overField,overTwo);
             if(classic) OSReport("[BO-Wii] early tick=%u used=%u queued=%u\n",tick,earlyTaken,
                                    __atomic_load_n(&earlyQueued,__ATOMIC_ACQUIRE));
             OSReport("[BO-Wii] device tick=%u type=%u error=%u\n",tick,unsigned(latest.pad.data[63]),unsigned(latest.pad.data[56]));
@@ -827,7 +931,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
                      unsigned(*(volatile unsigned char*)(manager+0x6e)),
                      *(volatile unsigned*)(table+4));
     }
-    if(desktop && !auditJournal(tick)) {
+    if(desktop && (!auditJournal(tick) || !auditFighters(tick))) {
         OSReport("[BO-Wii] journal mismatch tick=%u\n",tick);
         failed=true;
         return;
@@ -866,6 +970,7 @@ extern "C" void boLoopTick() {
     if(game>=119 && !simulationFailed) {
         stagingMatch(game+1,nullptr,nullptr);
         if(simulationFailed) {
+            releaseAudit();
             // Test runner closes this isolated instance. Never progress
             // a local game following a failed network barrier.
             boDriveGame=2;
