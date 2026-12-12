@@ -47,7 +47,24 @@ API int configured() {
     return lobby.agreed.configured && lobby.agreed.setup.stage==65 &&
         lobby.agreed.setup.asl==0x104 && lobby.agreed.seed==0xfedcba98u;
 }
-API int startRoom(unsigned now) { return lobby.start(net,now); }
+static int observed;
+static void receiveHint(int frame,unsigned seq,const unsigned char* pad) {
+    observed=frame==0x1020304 && seq==0 && pad[2]==(blue?1:2) && !pad[0x39] ? 1 : -1;
+}
+API int startRoom(unsigned now) {
+    if(!lobby.start(net,now)) return 0;
+    observed=0;
+    lobby.inputs.hint=receiveHint;
+    lobby.inputs.clearGone=true;
+    return !lobby.suggest(42,nullptr);
+}
+API int exchange() {
+    unsigned char pad[64]={};
+    pad[2]=blue?2:1;
+    pad[0x39]=1;
+    if(!lobby.inputs.sent) lobby.suggest(0x1020304,pad);
+    return observed;
+}
 API int room(unsigned now) { return lobby.step(now); }
 API int pick(unsigned kind) {
     Pick b={};
@@ -127,7 +144,7 @@ void* memset(void* d,int value,size_t n) {
 }
 """)
 units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup"))
+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","inputs"))
 objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")
@@ -272,6 +289,7 @@ def staging_pair(red,blue,mm_port,mode):
             assert any(p["uid"]==red["uid"] and p["ipAddress"]==f"{loop}:{local}" for p in ticket["players"])
             print("PASS same match ID, both UDP endpoints and ENet P2P",flush=True)
             client.cancel()
+            return ticket["matchId"]
 
 def fragments():
     client.joined.restype=c.c_void_p
@@ -376,6 +394,9 @@ def two_peers(red,blue,mm_port):
                 if not all(cl.configured() for cl in clients): continue
                 assert all(clients[0].seed(i)==clients[1].seed(i) for i in range(3))
                 if not all([cl.gate(now) for cl in clients]): continue
+                hints=[cl.exchange() for cl in clients]
+                assert -1 not in hints
+                if hints!=[1,1]: continue
                 clients[0].leave()
                 leaving=True
             if leaving and room==[3,3]: break
@@ -385,4 +406,4 @@ def two_peers(red,blue,mm_port):
         clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
         assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
         for cl in clients: cl.cancel()
-        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, leave")
+        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, leave")

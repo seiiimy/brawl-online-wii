@@ -38,13 +38,17 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
             if name=="accounts" and s.accounts_healthy(cfg): return
             if name=="mm" and b"mm listening" in (s.LOGS/"mm.log").read_bytes(): return
         raise RuntimeError(name+" did not start")
-    def identity(name):
-        auth=s.account_login(cfg,name)
-        assert auth, "staging login failed"
-        req=urllib.request.Request("http://127.0.0.1:18184/v1/me/user-json",
+    sessions={}
+    def read(auth,route):
+        req=urllib.request.Request("http://127.0.0.1:18184/v1/me/"+route,
             headers={"Authorization":"Bearer "+auth["token"]})
         with urllib.request.urlopen(req,timeout=5) as response:
             return json.load(response)
+    def identity(name):
+        auth=s.account_login(cfg,name)
+        assert auth, "staging login failed"
+        sessions[name]=auth
+        return read(auth,"user-json")
     try:
         pw=s.STAGE/"pgpass.tmp"
         pw.write_text(cfg["pg_password"])
@@ -65,11 +69,41 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
         launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
         red,blue=identity("Red"),identity("Blue")
-        staging_pair(red,blue,cfg["mm_port"],2)
+        pc=sessions["Red"]
+        second=identity("Red")
+        wii=sessions["Red"]
+        assert pc["token"]!=wii["token"] and second==red==read(pc,"user-json")
+        prior=read(pc,"matches")
+        assert prior==read(wii,"matches")
+        print("PASS two independent login sessions, same play identity and history")
+        direct=staging_pair(red,blue,cfg["mm_port"],2)
         time.sleep(12.5)  # engine.rs FAILED_REQUEUE treats earlier searches as failed P2P
-        staging_pair(red,blue,cfg["mm_port"],1)
+        unranked=staging_pair(red,blue,cfg["mm_port"],1)
         time.sleep(12.5)
         two_peers(red,blue,cfg["mm_port"])
+        # Searching and exchanging setup must never manufacture a result.
+        assert read(pc,"matches")==prior==read(wii,"matches")
+        assert read(pc,"user-json")==red==read(wii,"user-json")
+        print("PASS both logins retained, no phantom match results")
+        # These are fixtures on the disposable loopback DB only. Upstream uses
+        # this same endpoint for Direct and Unranked. No ranked tickets.
+        for mid,mode in ((direct,"direct"),(unranked,"unranked")):
+            for index,winner in enumerate((red,blue,red),1):
+                for player in (red,blue,red):  # duplicate delivery after retry
+                    body=dict(uid=player["uid"],playKey=player["playKey"],matchId=mid,
+                              winner=winner["uid"],gameIndex=index,stageId=65,
+                              durationFrames=5400,engine="wii-native" if player is red else "dolphin")
+                    req=urllib.request.Request("http://127.0.0.1:18184/v1/ranked/report-game",
+                        data=json.dumps(body).encode(),headers={"Content-Type":"application/json"})
+                    with urllib.request.urlopen(req,timeout=5) as response:
+                        assert response.status==200
+            history=read(pc,"matches")
+            assert history==read(wii,"matches")
+            for page in (history,read(sessions["Blue"],"matches")):
+                row,=[m for m in page["matches"] if m["matchId"]==mid]
+                assert row["mode"]==mode and not row["ranked"]
+                assert {p["uid"]:p["wins"] for p in row["players"]}=={red["uid"]:2,blue["uid"]:1}
+            print("PASS synthetic",mode,"2-1 score, both accounts, both sessions, retry deduplication")
     finally:
         for proc in reversed(services):
             if proc.poll() is None: proc.terminate()

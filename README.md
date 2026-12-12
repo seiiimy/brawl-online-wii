@@ -84,3 +84,28 @@ El anfitrión llama a room.configure con la semilla de sesión, el escenario y e
 Desde game-code/PPOnline, con g++ en PATH, ejecutar `python tests/test_wii_setup.py`. La prueba compila la función MatchSeeds de GameplaySession.cpp y compara 10 000 casos. También comprueba discrepancias, esperas y preparación de inicio. test_wii_staging.py prueba dos clientes locales con configuración fragmentada y señales de barrera simuladas usando un hash de prueba.
 
 Pendiente en consola y Dolphin: integrar menú y carga, obtener el hash real y el bloque de sincronización, aplicar RNG, contadores, botones y orden de tareas, conectar GekkoNet y verificar el inicio real. Las señales simuladas solo están en las pruebas.
+## Crossplay checkpoint (2026-12-12)
+
+No instalar en Wii. La prueba de sala usa clientes x64 y barreras simuladas.
+El inicio del juego y el rollback en consola siguen pendientes.
+
+Run all six tests from upstream/game-code/PPOnline after applying the patch.
+Use tests/test_wii_inputs.py for 100,000 randomized round trips against
+Dolphin InputSuggest.cpp and early read window boundaries. The staging
+test now exercises both directions of the S packet after the synthetic
+barrier. Set room.inputs.hint after start to advertise sg. Bind this to
+GekkoNet predictions only once the game session exists. Keep all sends on
+the single game-side producer. No sampling hook is installed yet.
+
+The disposable server test logs one account in twice and checks both
+sessions before and after matchmaking. It injects synthetic Direct and
+Unranked 2-1 results into disposable PostgreSQL via the shared reporting
+endpoint. Both users see one score despite repeated reports. No ranked
+search. Game reporting from the console is still pending.
+
+Use a signed-in idle state on the inactive device. Opening a second game
+presence or search replaces the first on upstream. Keep device takeover
+explicit. Do not open two live games for one account.
+
+Native build measured 387040 bytes, request 403372 of 600000. The loader
+still targets desktop. Do not use for hardware or distribute as playable.

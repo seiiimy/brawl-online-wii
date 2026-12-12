@@ -146,15 +146,38 @@ index 0000000..37145b5
 +DOL(OSResumeThread)
 +DOL(OSSleepTicks)
 +DOL(OSJoinThread)
+diff --git a/game-code/PPOnline/include/wii/inputs.h b/game-code/PPOnline/include/wii/inputs.h
+new file mode 100644
+index 0000000..0524c4d
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/inputs.h
+@@ -0,0 +1,16 @@
++#pragma once
++namespace wii {
++// The session owns the callbacks. Copy the pad before returning. A hint must
++// only go to gekko_add_input_suggestion, never to confirmed input history.
++using HintSink = void (*)(int frame,unsigned sequence,const unsigned char* pad);
++struct InputLink {
++    HintSink hint;
++    bool peerAccepts,clearGone;
++    unsigned sequence,sent,received;
++    bool receive(const unsigned char*,unsigned);
++    bool send(struct Transport&,int frame,const unsigned char* pad);
++};
++// In units of the same monotonic clock. The caller excludes resimulation,
++// host-decoded pads and paused sessions. A missed sample falls back at loop top.
++int earlyTarget(int loopFrame,int last,int delay,int sinceWindowStart,unsigned fieldTicks);
++}
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..d2af3d8
+index 0000000..92831e7
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,50 @@
 +#pragma once
 +#include "wii/ticket.h"
 +#include "wii/setup.h"
++#include "wii/inputs.h"
 +
 +namespace wii {
 +// Ordinary 1v1 only. No teams, special modes or rematches.
@@ -170,6 +193,11 @@ index 0000000..d2af3d8
 +struct Lobby {
 +    Transport* net;
 +    Match match;
++    InputLink inputs;
++    bool suggest(int frame,const unsigned char* pad) {
++        return net && state==BothLocked && barrier.started && !barrier.mismatch &&
++               inputs.send(*net,frame,pad);
++    }
 +    Pick local,remote;
 +    Offer agreed;
 +    Signals peerStatus;
@@ -218,7 +246,7 @@ index 0000000..b14f76f
 +}
 diff --git a/game-code/PPOnline/include/wii/setup.h b/game-code/PPOnline/include/wii/setup.h
 new file mode 100644
-index 0000000..e207814
+index 0000000..8db6567
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/setup.h
 @@ -0,0 +1,31 @@
@@ -238,7 +266,7 @@ index 0000000..e207814
 +    unsigned hash[2];
 +};
 +struct Offer {
-+    bool seeded,configured;
++    bool seeded,configured,suggestions;
 +    unsigned seed;
 +    Setup setup;
 +    Signals status;
@@ -463,12 +491,65 @@ index 0000000..a0d8808
 +    return true;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/inputs.cpp b/game-code/PPOnline/source/wii/inputs.cpp
+new file mode 100644
+index 0000000..590a033
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/inputs.cpp
+@@ -0,0 +1,47 @@
++#include "wii/inputs.h"
++#include "wii/udp.h"
++
++namespace wii {
++namespace {
++unsigned read32(const unsigned char* p) {
++    unsigned v=0;
++    for(unsigned i=0;i<4;++i) v|=unsigned(p[i])<<(8*i);
++    return v;
++}
++void copyPad(unsigned char* out,const unsigned char* in,bool clear) {
++    for(unsigned i=0;i<64;++i) out[i]=clear && i>=0x39 && i<0x3c ? 0 : in[i];
++}
++}
++bool InputLink::receive(const unsigned char* b,unsigned n) {
++    if(!hint || !b || n!=74 || b[0]!='S' || b[1]!=1) return false;
++    unsigned f=read32(b+2);
++    if(f>0x7fffffffu) return false;
++    unsigned char pad[64];
++    copyPad(pad,b+10,clearGone);
++    hint(int(f),read32(b+6),pad);
++    ++received;
++    return true;
++}
++bool InputLink::send(Transport& net,int frame,const unsigned char* pad) {
++    if(!peerAccepts || !pad || frame<0 || net.state()!=Playing) return false;
++    // Do not take the last transmit slot from authoritative game traffic.
++    if(net.tx.head-__atomic_load_n(&net.tx.tail,__ATOMIC_ACQUIRE)>=Slots-1) return false;
++    unsigned char d[74]={'S',1};
++    for(unsigned i=0;i<4;++i) {
++        d[2+i]=unsigned(frame)>>(8*i);
++        d[6+i]=sequence>>(8*i);
++    }
++    copyPad(d+10,pad,clearGone);
++    if(!net.send(d,sizeof d)) return false;
++    ++sequence;
++    ++sent;
++    return true;
++}
++int earlyTarget(int loopFrame,int last,int delay,int elapsed,unsigned field) {
++    if(loopFrame<0 || last< -1 || delay<0 || elapsed<=0 || !field) return -1;
++    unsigned k=1+(unsigned(elapsed)-1)/field;
++    if(k>2) return -1;
++    unsigned target=unsigned(loopFrame)+k+(delay>0?delay-1:0);
++    return target<=0x7fffffffu && target==unsigned(last)+1 ? int(target) : -1;
++}
++}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..2fea523
+index 0000000..6ea2dbb
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,248 @@
+@@ -0,0 +1,253 @@
 +#include "wii/lobby.h"
 +namespace wii {
 +Lobby room;
@@ -504,6 +585,7 @@ index 0000000..2fea523
 +    o.n=0;
 +    o.str(R"(C{"t":"st","v":1,"sp":1,"slot":)"); o.num(l.match.localPort-1);
 +    o.str(R"(,"host":)"); o.flag(l.match.host);
++    if(l.inputs.hint) o.str(R"(,"sg":1)");
 +    const Signals& sig=l.barrier.local;
 +    o.str(R"(,"game":"RSBE01","match":0,"at_s":)"); o.flag(sig.atS);
 +    o.str(R"(,"applied":)"); o.flag(sig.applied);
@@ -587,6 +669,7 @@ index 0000000..2fea523
 +    const Match* m=ticketResult();
 +    if(!m || udp.state()!=Playing || !m->opponent.same(udp.peer) || pollTicket(now)!=RawReady) return false;
 +    net=&udp;
++    inputs=InputLink{};
 +    match=*m;
 +    sequence=0;
 +    agreed=Offer{};
@@ -651,7 +734,10 @@ index 0000000..2fea523
 +        if(!q) break;
 +        const unsigned char* b=q->bytes;
 +        unsigned n=q->size;
-+        if(n==9 && b[0]=='P') {
++        if(n && b[0]=='S') {
++            if(state==BothLocked && barrier.started && !barrier.mismatch)
++                inputs.receive(b,n);
++        } else if(n==9 && b[0]=='P') {
 +            unsigned char pong[9]={'Q'};
 +            for(unsigned j=1;j<9;++j) pong[j]=b[j];
 +            net->send(pong,9);
@@ -685,7 +771,7 @@ index 0000000..2fea523
 +                               agreed.setup.asl==incoming.setup.asl;
 +                        if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
 +                    }
-+                    if(ok) { peerStatus=incoming.status; seen=true; heard=now; }
++                    if(ok) { inputs.peerAccepts=incoming.suggestions; peerStatus=incoming.status; seen=true; heard=now; }
 +                    else remote=previous;
 +                }
 +                if(msg==LeaveMessage) state=Left;
@@ -818,10 +904,10 @@ index 0000000..311d654
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..88c7154
+index 0000000..a759a4b
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
-@@ -0,0 +1,372 @@
+@@ -0,0 +1,376 @@
 +#include "wii/ticket.h"
 +
 +namespace wii {
@@ -1157,6 +1243,10 @@ index 0000000..88c7154
 +            if(!once(flags,16) || !c.string(game) || !game.eq("RSBE01")) return Ignore;
 +        } else if(k.eq("match")) {
 +            if(!once(flags,32) || !c.number(index,0)) return Ignore;
++        } else if(k.eq("sg")) {
++            unsigned version;
++            if(!once(flags,16384) || !c.number(version,0xffffffffu)) return Ignore;
++            extra.suggestions=version>=1;
 +        } else if(k.eq("seed")) {
 +            if(m.host || !once(flags,128) || !c.number(extra.seed,0xffffffffu)) return Ignore;
 +            extra.seeded=true;
@@ -1531,6 +1621,92 @@ index 0000000..3fb0b43
 +    return nullptr;
 +}
 +}
+diff --git a/game-code/PPOnline/tests/test_wii_inputs.py b/game-code/PPOnline/tests/test_wii_inputs.py
+new file mode 100644
+index 0000000..3b36285
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_inputs.py
+@@ -0,0 +1,80 @@
++"""Compare the Wii wire format with the pinned Dolphin implementation."""
++from pathlib import Path
++import subprocess
++import tempfile
++
++src=Path("../../dolphin/Source/Core/Core/Rollback/InputSuggest.cpp").read_text(encoding="utf8")
++def function(signature):
++    start=src.index(signature)
++    return src[start:src.index("\n}",start)+2]
++with tempfile.TemporaryDirectory() as tmp:
++    cpp=Path(tmp)/"check.cpp"
++    cpp.write_text("""
++#include <cstring>
++#include <cassert>
++#include <random>
++#include "wii/inputs.h"
++#include "wii/udp.h"
++using u8=unsigned char;
++using u32=unsigned;
++using s32=int;
++constexpr u8 DATAGRAM='S', VERSION=1;
++constexpr unsigned HEADER_SIZE=10;
++""" + function("void Encode(s32 frame, u32 seq, const u8* input, std::size_t") + "\n" +
++        function("bool Decode(const u8* data, std::size_t size, std::size_t input_bytes") + """
++static wii::Transport net{};
++static u8 pad[64], wire[74];
++static int frame;
++static unsigned seq,count;
++static void check(int f,unsigned s,const u8* p) {
++    assert(f==frame && s==seq && !memcmp(p,pad,64));
++    ++count;
++}
++int main() {
++    std::mt19937 rng(77);
++    wii::InputLink link{};
++    net.set(wii::Playing);
++    assert(!link.send(net,0,pad));
++    link.peerAccepts=true;
++    link.hint=check;
++    for(int i=0;i<100000;++i) {
++        frame=rng()&0x7fffffff;
++        link.sequence=seq=rng();
++        for(auto& b:pad) b=rng();
++        Encode(frame,seq,pad,64,wire);
++        assert(link.receive(wire,74));
++        assert(link.send(net,frame,pad));
++        auto* p=net.tx.front();
++        int f; unsigned s; const u8* in;
++        assert(p && Decode(p->bytes,p->size,64,&f,&s,&in));
++        assert(f==frame && s==seq && !memcmp(in,pad,64));
++        net.tx.pop();
++    }
++    for(unsigned n=0;n<74;++n) assert(!link.receive(wire,n));
++    assert(!link.receive(wire,75));
++    wire[1]=2; assert(!link.receive(wire,74));
++    wire[1]=1; wire[5]=255; assert(!link.receive(wire,74));
++    assert(count==100000 && link.sent==count && link.received==count);
++    link.clearGone=true;
++    memset(pad+57,1,3);
++    assert(link.send(net,frame,pad));
++    for(int i=67;i<=69;++i) assert(net.tx.front()->bytes[i]==0);
++    assert(link.send(net,frame,pad) && link.send(net,frame,pad));
++    assert(!link.send(net,frame,pad) && net.send(pad,64));
++    for(int delay=0;delay<=8;++delay) {
++        int t=42+1+(delay>0?delay-1:0);
++        for(int dt=-1;dt<=33335;++dt) {
++            int k=dt<=0?0:(dt+16666)/16667;
++            for(int last=t-2;last<=t+1;++last) {
++                int expected=k>0 && k<=2 && last+1==t+k-1 ? last+1 : -1;
++                assert(wii::earlyTarget(42,last,delay,dt,16667)==expected);
++            }
++        }
++    }
++}
++""")
++    exe=cpp.with_suffix(".exe")
++    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",cpp,"source/wii/inputs.cpp",
++                    "source/wii/udp.cpp","-o",exe],check=True)
++    subprocess.run([exe],check=True)
++    print("PASS 100000 Dolphin wire round trips, queue reserve, malformed inputs and early timing boundaries")
 diff --git a/game-code/PPOnline/tests/test_wii_mm.py b/game-code/PPOnline/tests/test_wii_mm.py
 new file mode 100644
 index 0000000..7ba9687
@@ -1633,10 +1809,10 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..2d16522
+index 0000000..5b11ff8
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,79 @@
+@@ -0,0 +1,113 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -1677,13 +1853,17 @@ index 0000000..2d16522
 +            if name=="accounts" and s.accounts_healthy(cfg): return
 +            if name=="mm" and b"mm listening" in (s.LOGS/"mm.log").read_bytes(): return
 +        raise RuntimeError(name+" did not start")
-+    def identity(name):
-+        auth=s.account_login(cfg,name)
-+        assert auth, "staging login failed"
-+        req=urllib.request.Request("http://127.0.0.1:18184/v1/me/user-json",
++    sessions={}
++    def read(auth,route):
++        req=urllib.request.Request("http://127.0.0.1:18184/v1/me/"+route,
 +            headers={"Authorization":"Bearer "+auth["token"]})
 +        with urllib.request.urlopen(req,timeout=5) as response:
 +            return json.load(response)
++    def identity(name):
++        auth=s.account_login(cfg,name)
++        assert auth, "staging login failed"
++        sessions[name]=auth
++        return read(auth,"user-json")
 +    try:
 +        pw=s.STAGE/"pgpass.tmp"
 +        pw.write_text(cfg["pg_password"])
@@ -1704,11 +1884,41 @@ index 0000000..2d16522
 +        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
 +        launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
 +        red,blue=identity("Red"),identity("Blue")
-+        staging_pair(red,blue,cfg["mm_port"],2)
++        pc=sessions["Red"]
++        second=identity("Red")
++        wii=sessions["Red"]
++        assert pc["token"]!=wii["token"] and second==red==read(pc,"user-json")
++        prior=read(pc,"matches")
++        assert prior==read(wii,"matches")
++        print("PASS two independent login sessions, same play identity and history")
++        direct=staging_pair(red,blue,cfg["mm_port"],2)
 +        time.sleep(12.5)  # engine.rs FAILED_REQUEUE treats earlier searches as failed P2P
-+        staging_pair(red,blue,cfg["mm_port"],1)
++        unranked=staging_pair(red,blue,cfg["mm_port"],1)
 +        time.sleep(12.5)
 +        two_peers(red,blue,cfg["mm_port"])
++        # Searching and exchanging setup must never manufacture a result.
++        assert read(pc,"matches")==prior==read(wii,"matches")
++        assert read(pc,"user-json")==red==read(wii,"user-json")
++        print("PASS both logins retained, no phantom match results")
++        # These are fixtures on the disposable loopback DB only. Upstream uses
++        # this same endpoint for Direct and Unranked. No ranked tickets.
++        for mid,mode in ((direct,"direct"),(unranked,"unranked")):
++            for index,winner in enumerate((red,blue,red),1):
++                for player in (red,blue,red):  # duplicate delivery after retry
++                    body=dict(uid=player["uid"],playKey=player["playKey"],matchId=mid,
++                              winner=winner["uid"],gameIndex=index,stageId=65,
++                              durationFrames=5400,engine="wii-native" if player is red else "dolphin")
++                    req=urllib.request.Request("http://127.0.0.1:18184/v1/ranked/report-game",
++                        data=json.dumps(body).encode(),headers={"Content-Type":"application/json"})
++                    with urllib.request.urlopen(req,timeout=5) as response:
++                        assert response.status==200
++            history=read(pc,"matches")
++            assert history==read(wii,"matches")
++            for page in (history,read(sessions["Blue"],"matches")):
++                row,=[m for m in page["matches"] if m["matchId"]==mid]
++                assert row["mode"]==mode and not row["ranked"]
++                assert {p["uid"]:p["wins"] for p in row["players"]}=={red["uid"]:2,blue["uid"]:1}
++            print("PASS synthetic",mode,"2-1 score, both accounts, both sessions, retry deduplication")
 +    finally:
 +        for proc in reversed(services):
 +            if proc.poll() is None: proc.terminate()
@@ -1718,10 +1928,10 @@ index 0000000..2d16522
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..953553e
+index 0000000..8f9f2a2
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,388 @@
+@@ -0,0 +1,409 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -1771,7 +1981,24 @@ index 0000000..953553e
 +    return lobby.agreed.configured && lobby.agreed.setup.stage==65 &&
 +        lobby.agreed.setup.asl==0x104 && lobby.agreed.seed==0xfedcba98u;
 +}
-+API int startRoom(unsigned now) { return lobby.start(net,now); }
++static int observed;
++static void receiveHint(int frame,unsigned seq,const unsigned char* pad) {
++    observed=frame==0x1020304 && seq==0 && pad[2]==(blue?1:2) && !pad[0x39] ? 1 : -1;
++}
++API int startRoom(unsigned now) {
++    if(!lobby.start(net,now)) return 0;
++    observed=0;
++    lobby.inputs.hint=receiveHint;
++    lobby.inputs.clearGone=true;
++    return !lobby.suggest(42,nullptr);
++}
++API int exchange() {
++    unsigned char pad[64]={};
++    pad[2]=blue?2:1;
++    pad[0x39]=1;
++    if(!lobby.inputs.sent) lobby.suggest(0x1020304,pad);
++    return observed;
++}
 +API int room(unsigned now) { return lobby.step(now); }
 +API int pick(unsigned kind) {
 +    Pick b={};
@@ -1851,7 +2078,7 @@ index 0000000..953553e
 +}
 +""")
 +units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup"))
++units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","inputs"))
 +objs=[]
 +for f in [wrapper,runtime,*units]:
 +    obj=p/(f.stem+".obj")
@@ -1996,6 +2223,7 @@ index 0000000..953553e
 +            assert any(p["uid"]==red["uid"] and p["ipAddress"]==f"{loop}:{local}" for p in ticket["players"])
 +            print("PASS same match ID, both UDP endpoints and ENet P2P",flush=True)
 +            client.cancel()
++            return ticket["matchId"]
 +
 +def fragments():
 +    client.joined.restype=c.c_void_p
@@ -2100,6 +2328,9 @@ index 0000000..953553e
 +                if not all(cl.configured() for cl in clients): continue
 +                assert all(clients[0].seed(i)==clients[1].seed(i) for i in range(3))
 +                if not all([cl.gate(now) for cl in clients]): continue
++                hints=[cl.exchange() for cl in clients]
++                assert -1 not in hints
++                if hints!=[1,1]: continue
 +                clients[0].leave()
 +                leaving=True
 +            if leaving and room==[3,3]: break
@@ -2109,7 +2340,7 @@ index 0000000..953553e
 +        clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
 +        assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
 +        for cl in clients: cl.cancel()
-+        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, leave")
++        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, leave")
 diff --git a/game-code/PPOnline/tests/test_wii_udp.py b/game-code/PPOnline/tests/test_wii_udp.py
 new file mode 100644
 index 0000000..7a47980
