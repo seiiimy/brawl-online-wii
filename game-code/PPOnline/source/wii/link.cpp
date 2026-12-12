@@ -16,6 +16,8 @@ bool Link::begin(unsigned id,unsigned now) {
     if(!id || id>65535) return false;
     magic=id;
     peer=syncs=next=submitted=acked=received=0;
+    __atomic_store_n(&earlyLimit,0u,__ATOMIC_RELEASE);
+    earlyAcks=0;
     stopped=conflict=sendSync=ackPending=false;
     lastSync=now-200; lastInput=now-16;
     for(unsigned i=0;i<Window;++i) own[i].tag=other[i].tag=0;
@@ -62,7 +64,15 @@ bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
     }
     if(type==3 && variant==1 && n==10) {
         unsigned end=read32(p)+1;
-        if(end>submitted) return false;
+        if(end>submitted) {
+            // The peer may already have consumed the next one or two
+            // early commits. Its cumulative ACK covers our entire submitted
+            // prefix. Never retire a frame before submit() records it.
+            if(end-submitted>2 || end>__atomic_load_n(&earlyLimit,__ATOMIC_ACQUIRE))
+                return false;
+            ++earlyAcks;
+            end=submitted;
+        }
         if(end>acked) acked=end;
         return true;
     }

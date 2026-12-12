@@ -100,6 +100,25 @@ static void checkBackpressure() {
         frame(ack,oldest);
         assert(trial.accept(ack,sizeof ack,net) && trial.acked==oldest+release);
     }
+    assert(trial.begin(12,0));
+    for(int i=0;i<4;++i) assert(trial.accept(response,sizeof response,net));
+    for(unsigned i=0;i<100000;++i) {
+        frame(ack,i+1);
+        if(!i) assert(!trial.accept(ack,sizeof ack,net));
+        trial.queuedEarly(i+1);
+        assert(trial.accept(ack,sizeof ack,net) && trial.acked==i);
+        frame(ack,i+2);
+        assert(!trial.accept(ack,sizeof ack,net));
+        Link::Pad local={},peerPad={};
+        assert(trial.submit(i,{}));
+        frame(remotePad,i);
+        assert(trial.accept(remotePad,sizeof remotePad,net));
+        assert(trial.consume(i,local,peerPad));
+        assert(trial.submitted==i+1 && trial.acked==i);
+    }
+    assert(trial.earlyAcks==100000 && trial.begin(12,0));
+    assert(!trial.earlyLimit && !trial.earlyAcks);
+    puts("PASS 100000 early cumulative ACKs, no future retirement, reset");
     puts("PASS 4096 full resend windows, delayed ACK, stale and future ACK");
 }
 static void checkPackets() {
@@ -165,13 +184,27 @@ static void run() {
             continue;
         }
         auto local=sample(frames,0),other=sample(frames,1);
-        if(wi.submitted==(unsigned)frames) {
+        if(!scenario) {
+            // The pad thread gets every frame to the real GekkoLib peer
+            // before the game thread catches up. No synthetic ACK here.
+            unsigned before=wi.earlyAcks;
+            assert(wi.submitted==(unsigned)frames);
+            assert(net.queueEarly(wi.peer,frames,other.data));
+            wi.queuedEarly(frames);
+            assert(net.send(net.earlyBytes,sizeof net.earlyBytes));
+            net.earlyReady=0;
+            gekko_add_local_input(pc,me,local.data);
+            for(int step=0;step<8 && (wi.earlyAcks==before || wi.received<=(unsigned)frames);++step)
+                gekko_network_poll(pc);
+            assert(wi.earlyAcks>before && wi.acked==(unsigned)frames);
+            assert(wi.submit(frames,other));
+        } else if(wi.submitted==(unsigned)frames) {
             assert(wi.submit(frames,other));
             gekko_add_local_input(pc,me,local.data);
         }
         wi.pump(net,tick*10+9);
         gekko_network_poll(pc);
-        if(wi.received<=(unsigned)frames || wi.acked<=(unsigned)frames) continue;
+        if(wi.received<=(unsigned)frames || (scenario && wi.acked<=(unsigned)frames)) continue;
         auto batch=gekko_update_session(pc,&n);
         for(int i=0;i<n;++i) {
             auto& ev=*batch[i];
@@ -193,6 +226,10 @@ static void run() {
     if(!scenario || frames!=240) printf("PC started=%d sync=%u submitted=%u received=%u acked=%u frames=%d compressed=%d plain=%d\n",
            started,wi.syncs,wi.submitted,wi.received,wi.acked,frames,compressed,plain);
     fflush(stdout);
+    if(!scenario) {
+        assert(wi.earlyAcks>=240);
+        printf("PASS real GekkoLib acknowledged %u early inputs before game-thread submit\n",wi.earlyAcks);
+    }
     assert(frames==240 && plain && (scenario || compressed));
     gekko_destroy(&pc);
 }

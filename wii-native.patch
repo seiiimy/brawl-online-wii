@@ -418,14 +418,15 @@ index 0000000..5db9121
 +}
 diff --git a/game-code/PPOnline/include/wii/link.h b/game-code/PPOnline/include/wii/link.h
 new file mode 100644
-index 0000000..acf2aa9
+index 0000000..05f4dfb
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/link.h
-@@ -0,0 +1,33 @@
+@@ -0,0 +1,41 @@
 +#pragma once
 +#include "wii/udp.h"
 +namespace wii {
-+// Game thread only. A committed frame needs one confirmed pad from each side.
++// The game thread owns the link. The pad thread can publish queuedEarly()
++// while input is active. Each committed frame requires both confirmed pads.
 +struct Link {
 +    using Byte=unsigned char;
 +    struct Pad { Byte data[64]; };
@@ -444,6 +445,13 @@ index 0000000..acf2aa9
 +    struct Cell { Pad pad; unsigned tag; };
 +    Cell own[Window],other[Window];
 +    unsigned magic,peer,syncs,lastSync,lastInput,next,submitted,acked,received;
++    // Single pad-thread producer, game-thread consumer. Exclusive bound
++    // on the early frames actually queued for the current handshake.
++    unsigned earlyLimit,earlyAcks;
++    void queuedEarly(unsigned frame) {
++        if(frame<0x40000000u)
++            __atomic_store_n(&earlyLimit,frame+1,__ATOMIC_RELEASE);
++    }
 +    bool sendSync,ackPending,stopped,conflict;
 +    Byte scratch[1024];
 +    bool begin(unsigned sessionMagic,unsigned now);
@@ -1510,10 +1518,10 @@ index 0000000..d85f118
 +}
 diff --git a/game-code/PPOnline/source/wii/link.cpp b/game-code/PPOnline/source/wii/link.cpp
 new file mode 100644
-index 0000000..2483376
+index 0000000..10d30d4
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/link.cpp
-@@ -0,0 +1,140 @@
+@@ -0,0 +1,150 @@
 +#include "wii/link.h"
 +namespace wii {
 +Link link1v1;
@@ -1532,6 +1540,8 @@ index 0000000..2483376
 +    if(!id || id>65535) return false;
 +    magic=id;
 +    peer=syncs=next=submitted=acked=received=0;
++    __atomic_store_n(&earlyLimit,0u,__ATOMIC_RELEASE);
++    earlyAcks=0;
 +    stopped=conflict=sendSync=ackPending=false;
 +    lastSync=now-200; lastInput=now-16;
 +    for(unsigned i=0;i<Window;++i) own[i].tag=other[i].tag=0;
@@ -1578,7 +1588,15 @@ index 0000000..2483376
 +    }
 +    if(type==3 && variant==1 && n==10) {
 +        unsigned end=read32(p)+1;
-+        if(end>submitted) return false;
++        if(end>submitted) {
++            // The peer may already have consumed the next one or two
++            // early commits. Its cumulative ACK covers our entire submitted
++            // prefix. Never retire a frame before submit() records it.
++            if(end-submitted>2 || end>__atomic_load_n(&earlyLimit,__ATOMIC_ACQUIRE))
++                return false;
++            ++earlyAcks;
++            end=submitted;
++        }
 +        if(end>acked) acked=end;
 +        return true;
 +    }
@@ -3034,10 +3052,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..54f3d43
+index 0000000..c1200f4
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1084 @@
+@@ -0,0 +1,1088 @@
 +#include "wii/substage.h"
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
@@ -3494,8 +3512,10 @@ index 0000000..54f3d43
 +        published=n;
 +        unsigned committed;
 +        if(usingClassic() && early.capture(s.at,fieldTicks,s.pad,committed)) {
-+            if(udp->queueEarly(link1v1.peer,committed,early.candidate[committed&1].data))
++            if(udp->queueEarly(link1v1.peer,committed,early.candidate[committed&1].data)) {
++                link1v1.queuedEarly(committed);
 +                __atomic_store_n(&earlyQueued,earlyQueued+1,__ATOMIC_RELEASE);
++            }
 +        }
 +        unsigned target=__atomic_load_n(&hintTarget,__ATOMIC_ACQUIRE);
 +        if(target && passHints.send(*udp,target,s.pad.data,true))
@@ -3973,6 +3993,8 @@ index 0000000..54f3d43
 +            if(elapsed>=34) ++overTwo;
 +        }
 +        if(tick%600==0) {
++            if(classic) OSReport("[BO-Wii] ack tick=%u early=%u sent=%u acked=%u\n",
++                                  tick,stream.earlyAcks,stream.submitted,stream.acked);
 +            OSReport("[BO-Wii] waits tick=%u start=%u peakAfterStart=%u atLeast17=%u atLeast34=%u\n",
 +                     tick,firstWait,activePeak,overField,overTwo);
 +            if(classic) OSReport("[BO-Wii] early tick=%u used=%u queued=%u\n",tick,earlyTaken,
@@ -4899,10 +4921,10 @@ index 0000000..ca23c37
 +    return len(peer)
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
-index 0000000..e3538b9
+index 0000000..b13f833
 --- /dev/null
 +++ b/game-code/PPOnline/tests/gekko_main.cpp
-@@ -0,0 +1,214 @@
+@@ -0,0 +1,251 @@
 +#include "gekkonet.h"
 +#include "wii/link.h"
 +#include <cassert>
@@ -5005,6 +5027,25 @@ index 0000000..e3538b9
 +        frame(ack,oldest);
 +        assert(trial.accept(ack,sizeof ack,net) && trial.acked==oldest+release);
 +    }
++    assert(trial.begin(12,0));
++    for(int i=0;i<4;++i) assert(trial.accept(response,sizeof response,net));
++    for(unsigned i=0;i<100000;++i) {
++        frame(ack,i+1);
++        if(!i) assert(!trial.accept(ack,sizeof ack,net));
++        trial.queuedEarly(i+1);
++        assert(trial.accept(ack,sizeof ack,net) && trial.acked==i);
++        frame(ack,i+2);
++        assert(!trial.accept(ack,sizeof ack,net));
++        Link::Pad local={},peerPad={};
++        assert(trial.submit(i,{}));
++        frame(remotePad,i);
++        assert(trial.accept(remotePad,sizeof remotePad,net));
++        assert(trial.consume(i,local,peerPad));
++        assert(trial.submitted==i+1 && trial.acked==i);
++    }
++    assert(trial.earlyAcks==100000 && trial.begin(12,0));
++    assert(!trial.earlyLimit && !trial.earlyAcks);
++    puts("PASS 100000 early cumulative ACKs, no future retirement, reset");
 +    puts("PASS 4096 full resend windows, delayed ACK, stale and future ACK");
 +}
 +static void checkPackets() {
@@ -5070,13 +5111,27 @@ index 0000000..e3538b9
 +            continue;
 +        }
 +        auto local=sample(frames,0),other=sample(frames,1);
-+        if(wi.submitted==(unsigned)frames) {
++        if(!scenario) {
++            // The pad thread gets every frame to the real GekkoLib peer
++            // before the game thread catches up. No synthetic ACK here.
++            unsigned before=wi.earlyAcks;
++            assert(wi.submitted==(unsigned)frames);
++            assert(net.queueEarly(wi.peer,frames,other.data));
++            wi.queuedEarly(frames);
++            assert(net.send(net.earlyBytes,sizeof net.earlyBytes));
++            net.earlyReady=0;
++            gekko_add_local_input(pc,me,local.data);
++            for(int step=0;step<8 && (wi.earlyAcks==before || wi.received<=(unsigned)frames);++step)
++                gekko_network_poll(pc);
++            assert(wi.earlyAcks>before && wi.acked==(unsigned)frames);
++            assert(wi.submit(frames,other));
++        } else if(wi.submitted==(unsigned)frames) {
 +            assert(wi.submit(frames,other));
 +            gekko_add_local_input(pc,me,local.data);
 +        }
 +        wi.pump(net,tick*10+9);
 +        gekko_network_poll(pc);
-+        if(wi.received<=(unsigned)frames || wi.acked<=(unsigned)frames) continue;
++        if(wi.received<=(unsigned)frames || (scenario && wi.acked<=(unsigned)frames)) continue;
 +        auto batch=gekko_update_session(pc,&n);
 +        for(int i=0;i<n;++i) {
 +            auto& ev=*batch[i];
@@ -5098,6 +5153,10 @@ index 0000000..e3538b9
 +    if(!scenario || frames!=240) printf("PC started=%d sync=%u submitted=%u received=%u acked=%u frames=%d compressed=%d plain=%d\n",
 +           started,wi.syncs,wi.submitted,wi.received,wi.acked,frames,compressed,plain);
 +    fflush(stdout);
++    if(!scenario) {
++        assert(wi.earlyAcks>=240);
++        printf("PASS real GekkoLib acknowledged %u early inputs before game-thread submit\n",wi.earlyAcks);
++    }
 +    assert(frames==240 && plain && (scenario || compressed));
 +    gekko_destroy(&pc);
 +}
@@ -5174,10 +5233,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..e3332f8
+index 0000000..991ade0
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,145 @@
+@@ -0,0 +1,150 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -5226,6 +5285,9 @@ index 0000000..e3332f8
 +    rec["fileLoads"]=numbers(r"file stage=(\d+) substage=(\d+) index=(\d+)")
 +    rec["capacity"]=numbers(r"capacity tick=(\d+) network=(\d+) fighter1=(\d+) fighter2=(\d+)")
 +    rec["fullHeapAudit"]=numbers(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)")
++    rec["earlyAcks"]=numbers(r"ack tick=(\d+) early=(\d+) sent=(\d+) acked=(\d+)")
++    rec["ackWaits"]=numbers(r"ack wait tick=(\d+) elapsed=(\d+) ack=(\d+)")
++    rec["submitFailures"]=numbers(r"submit failed tick=(\d+) sent=(\d+) ack=(\d+) next=(\d+) received=(\d+) stopped=(\d+) conflict=(\d+)")
 +    rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
 +    rec["heapUsage"]=numbers(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)")
 +    rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
@@ -5273,6 +5335,8 @@ index 0000000..e3332f8
 +    parser.add_argument("--full-set", action="store_true")
 +    parser.add_argument("--stop-on-native-fault", action="store_true",
 +                        help="Keep the failing row and end before launching another Dolphin pair")
++    parser.add_argument("--classic", action="store_true", help="Use Classic on every stage instead of alternating")
++    parser.add_argument("--jitter", action="store_true", help="Apply the controlled loss profile to every stage")
 +    parser.add_argument("--heap-audit", action="store_true",
 +                        help="Check seven restores of both fighter heap copies per sampled window")
 +    parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
@@ -5291,9 +5355,9 @@ index 0000000..e3332f8
 +        flags.extend(["--pc-host"] if args.desktop_host else ["--wii-host", "--unranked"])
 +        if args.heap_audit:
 +            flags.append("--heap-audit")
-+        if i & 1:
++        if args.classic or i & 1:
 +            flags.append("--classic")
-+        if i & 2:
++        if args.jitter or i & 2:
 +            flags.append("--jitter")
 +        if args.rematch:
 +            flags.append("--rematch")

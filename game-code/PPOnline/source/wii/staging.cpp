@@ -454,8 +454,10 @@ extern "C" void boRestorePads() {
         published=n;
         unsigned committed;
         if(usingClassic() && early.capture(s.at,fieldTicks,s.pad,committed)) {
-            if(udp->queueEarly(link1v1.peer,committed,early.candidate[committed&1].data))
+            if(udp->queueEarly(link1v1.peer,committed,early.candidate[committed&1].data)) {
+                link1v1.queuedEarly(committed);
                 __atomic_store_n(&earlyQueued,earlyQueued+1,__ATOMIC_RELEASE);
+            }
         }
         unsigned target=__atomic_load_n(&hintTarget,__ATOMIC_ACQUIRE);
         if(target && passHints.send(*udp,target,s.pad.data,true))
@@ -933,6 +935,8 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             if(elapsed>=34) ++overTwo;
         }
         if(tick%600==0) {
+            if(classic) OSReport("[BO-Wii] ack tick=%u early=%u sent=%u acked=%u\n",
+                                  tick,stream.earlyAcks,stream.submitted,stream.acked);
             OSReport("[BO-Wii] waits tick=%u start=%u peakAfterStart=%u atLeast17=%u atLeast34=%u\n",
                      tick,firstWait,activePeak,overField,overTwo);
             if(classic) OSReport("[BO-Wii] early tick=%u used=%u queued=%u\n",tick,earlyTaken,

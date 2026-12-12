@@ -1,7 +1,8 @@
 #pragma once
 #include "wii/udp.h"
 namespace wii {
-// Game thread only. A committed frame needs one confirmed pad from each side.
+// The game thread owns the link. The pad thread can publish queuedEarly()
+// while input is active. Each committed frame requires both confirmed pads.
 struct Link {
     using Byte=unsigned char;
     struct Pad { Byte data[64]; };
@@ -20,6 +21,13 @@ struct Link {
     struct Cell { Pad pad; unsigned tag; };
     Cell own[Window],other[Window];
     unsigned magic,peer,syncs,lastSync,lastInput,next,submitted,acked,received;
+    // Single pad-thread producer, game-thread consumer. Exclusive bound
+    // on the early frames actually queued for the current handshake.
+    unsigned earlyLimit,earlyAcks;
+    void queuedEarly(unsigned frame) {
+        if(frame<0x40000000u)
+            __atomic_store_n(&earlyLimit,frame+1,__ATOMIC_RELEASE);
+    }
     bool sendSync,ackPending,stopped,conflict;
     Byte scratch[1024];
     bool begin(unsigned sessionMagic,unsigned now);

@@ -20,6 +20,16 @@ loopback services and a disposable Dolphin card. Keep retail profiles out
 of testing. Ranked is excluded. Desktop memory warnings still fail the
 strict check even when both games and the history checks agree.
 
+PC sign-in and the disposable gameplay session were tested together.
+Upstream on_hello_user replaces an older game connection. Do not rely on
+two simultaneous games on one account. The game result reporter in this
+test is part of the staging harness. A released Wii must report its own
+results and keep the same identity through rematches.
+
+See [short stage tests](heap-matrix-results.json) for captured failures and
+subsequent reruns. Check setup, trace, input count, native aborts and PC
+warnings separately. A matching partial trace alone is insufficient.
+
 The following sections record earlier milestones and test procedures.
 
 ## What to test

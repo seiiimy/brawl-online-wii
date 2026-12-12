@@ -35,6 +35,45 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 09:41 Phoenix
+
+Sweep 4 in heap-matrix-results.json used the smaller build before the ACK
+change. Eight of ten samples reached their intended stop and matched. 45
+hit the ACK stall and 33 timed out. Sweep 5 used the updated build with
+--classic --heap-audit --stages 45 33 45 33. Without simulated loss,
+94 and 140 early cumulative ACKs were processed through tick 600.
+The last two used jitter with 250 dropped datagrams in total. None of the
+four samples filled the resend queue or timed out. All 5,310 fighter checks,
+2,985 inputs, RNG and 56 private heap restores matched. Peak waits after
+the first input through tick 600 were 17, 19, 42 and 48 ms. Startup waits
+215, 214, 245 and 236 ms. All four failed desktop memory warnings. No
+claim that the earlier Smashville timeout had the same cause.
+
+### December 12 at 09:35 Phoenix
+
+The smaller pre-ACK-fix build reproduced a stage 45 stall. At frame 484
+the native peer had received 496 inputs but the desktop had only
+acknowledged 420 of 484 normal submissions. The 64-slot resend queue was
+full and four seconds of pumping did not help. A separate stage 33 trial
+timed out waiting for input 356. The stage numbers identify the fixtures,
+not a proven cause.
+
+The pad thread can queue an early packet one or two frames ahead of the
+game thread. The desktop's cumulative ACK then arrived above submitted
+and the Wii rejected even its confirmed prefix. The fix accepts that
+prefix only within the early queue bound. It never frees an unsubmitted
+frame. Early evidence resets on each handshake. See GEKKO.md.
+100,000 synthetic early ACK cases passed. A 256-session transport matrix
+passed 61,440 frames. A separate adapter test subsequently forced early
+delivery against the real GekkoLib peer and verified all 240 such ACKs.
+The staging request was 513,372 bytes, non-staging 433,132 bytes.
+
+Account distinction: the Windows companion and the separate staging game
+session can co-exist. The upstream matchmaker's on_hello_user replaces an
+older online game connection. Simultaneous games are not established.
+Stats here used the staging reporter and local database. Production Wii
+pairing, rollout, diagnostics and console gameplay remain open.
+
 ### December 12 at 09:27 Phoenix
 
 heap-matrix-results.json stores separate short Unranked sweeps. Fresh

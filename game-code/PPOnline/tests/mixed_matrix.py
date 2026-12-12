@@ -46,6 +46,9 @@ def summarize(code, raw):
     rec["fileLoads"]=numbers(r"file stage=(\d+) substage=(\d+) index=(\d+)")
     rec["capacity"]=numbers(r"capacity tick=(\d+) network=(\d+) fighter1=(\d+) fighter2=(\d+)")
     rec["fullHeapAudit"]=numbers(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)")
+    rec["earlyAcks"]=numbers(r"ack tick=(\d+) early=(\d+) sent=(\d+) acked=(\d+)")
+    rec["ackWaits"]=numbers(r"ack wait tick=(\d+) elapsed=(\d+) ack=(\d+)")
+    rec["submitFailures"]=numbers(r"submit failed tick=(\d+) sent=(\d+) ack=(\d+) next=(\d+) received=(\d+) stopped=(\d+) conflict=(\d+)")
     rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
     rec["heapUsage"]=numbers(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)")
     rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
@@ -93,6 +96,8 @@ def main():
     parser.add_argument("--full-set", action="store_true")
     parser.add_argument("--stop-on-native-fault", action="store_true",
                         help="Keep the failing row and end before launching another Dolphin pair")
+    parser.add_argument("--classic", action="store_true", help="Use Classic on every stage instead of alternating")
+    parser.add_argument("--jitter", action="store_true", help="Apply the controlled loss profile to every stage")
     parser.add_argument("--heap-audit", action="store_true",
                         help="Check seven restores of both fighter heap copies per sampled window")
     parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
@@ -111,9 +116,9 @@ def main():
         flags.extend(["--pc-host"] if args.desktop_host else ["--wii-host", "--unranked"])
         if args.heap_audit:
             flags.append("--heap-audit")
-        if i & 1:
+        if args.classic or i & 1:
             flags.append("--classic")
-        if i & 2:
+        if args.jitter or i & 2:
             flags.append("--jitter")
         if args.rematch:
             flags.append("--rematch")

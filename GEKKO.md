@@ -4,7 +4,8 @@ Esta rama se ocupa del protocolo de entradas confirmadas, la integración con Lo
 
 ## Interfaz
 
-- Un único hilo de juego llama a Link. El trabajador UDP solo intercambia paquetes por las colas.
+- El hilo de juego controla Link. El hilo del mando publica el límite de entradas anticipadas mediante queuedEarly cuando el paquete entra en la cola. El trabajador UDP intercambia paquetes por las colas.
+- El cliente de Sarahkittyy puede confirmar un paquete antes de que submit registre esa entrada. Un ACK acumulativo puede avanzar hasta el final del historial enviado. Si adelanta uno o dos fotogramas se exige que ya estén en la cola anticipada. Nunca se descarta una entrada futura ni se acepta un avance mayor.
 - Cada entrada son los 64 bytes de gfPadStatus de un jugador, en el orden de bytes de la memoria del juego. Los índices empiezan en cero.
 - submit recibe un fotograma local por índice, en orden. consume devuelve false mientras falte una entrada confirmada. En ese caso el juego debe esperar sin avanzar la simulación.
 - El cambio a combate sigue pendiente de los hooks del juego, las comprobaciones de carga y la sincronización. No publicar una versión para SD todavía.
