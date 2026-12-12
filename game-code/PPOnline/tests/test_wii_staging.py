@@ -81,6 +81,8 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
             if "--signup-only" in sys.argv: raise SystemExit(0)
         paired=[]
         companion_test_users=[]
+        if "--friends" in sys.argv and not {"--stock","--new-accounts","--desktop","--desktop-menu"}<=set(sys.argv):
+            raise ValueError("Friends requires a disposable desktop menu pair")
         if "--stock" in sys.argv and "--new-accounts" in sys.argv:
             from signup_flow import register, request
             for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
@@ -92,6 +94,17 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
                 assert profile==request("me/user-json",token=pc)
                 paired.append((pc,console,profile))
             red,blue=[entry[2] for entry in paired]
+            if "--friends" in sys.argv:
+                if "--check-companion" not in sys.argv or "--unranked" in sys.argv:
+                    raise ValueError("Friends needs companion Direct")
+                from test_account_window import make_friends
+                if "--decline-only" in sys.argv:
+                    make_friends(companion_test_users,[red,blue],decline_only=True)
+                    raise SystemExit(0)
+                codes=make_friends(companion_test_users,[red,blue])
+                red,blue=[dict(p,connectCode=code) for p,code in zip((red,blue),codes)]
+                if "--friends-only" in sys.argv:
+                    raise SystemExit(0)
             print("PASS two new accounts, verified email and independent PC and game sessions")
         else:
             red,blue=identity("Red"),identity("Blue")

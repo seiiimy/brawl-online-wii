@@ -2,6 +2,7 @@
 import http.client
 import json
 import re
+import unicodedata
 
 
 class AccountError(Exception):
@@ -18,6 +19,7 @@ class Account:
         self.name = self.code = ""
         self.screen = "login"
         self.matches = []
+        self.contacts = []
 
     def _request(self, path, body=None):
         # Fixed destinations. Never follow redirects with a token or password.
@@ -36,6 +38,8 @@ class Account:
                 raise AccountError("Sign in again." if expired else "Check your email and password.")
             if response.status == 429:
                 raise AccountError("Too many attempts. Wait before trying again.")
+            if path.startswith("friends/") and response.status in (400, 404, 409):
+                raise AccountError("Check the code or refresh your friends and requests.")
             if response.status not in (200, 201, 204):
                 raise AccountError({
                     "auth/signup": "Check your email, password and display name or try signing in.",
@@ -99,6 +103,40 @@ class Account:
                                     f"{players[1]['wins']}  {names[1]}")
                 if len(self.matches) == 5:
                     break
+
+    def friends(self, action="refresh", target=""):
+        if self.screen != "ready":
+            raise AccountError("Sign in and activate your connect code first.")
+        if action == "refresh":
+            page = self._request("friends")
+        elif action == "send":
+            # Follow Sarahkittyy's common/src/codes.rs, including full-width keys.
+            raw = unicodedata.normalize("NFKC", target).strip()
+            valid = re.fullmatch(r"([a-zA-Z]{2,4})#([0-9]{1,4})", raw)
+            if not valid or not int(valid[2]):
+                raise AccountError("Enter a connect code such as ABCD#7.")
+            code = f"{valid[1].upper()}#{int(valid[2])}"
+            if len(code) > 8 or code == self.code:
+                raise AccountError("Enter another player's connect code, including the number.")
+            page = self._request("friends/requests", {"to": code})
+        elif action in ("accept", "decline"):
+            if not any(group == "Incoming" and uid == target for group, uid, _, _ in self.contacts):
+                raise AccountError("Select an incoming request.")
+            page = self._request(f"friends/requests/{target}/{action}", {})
+        else:
+            raise AccountError("Unknown friend action.")
+        contacts = []
+        for group in ("incoming", "friends", "outgoing"):
+            rows = page.get(group)
+            if not isinstance(rows, list):
+                raise AccountError("Could not read friends. Refresh to retry.")
+            for row in rows:
+                if not isinstance(row, dict) or not re.fullmatch(
+                        r"[a-f0-9]{8}(?:-[a-f0-9]{4}){3}-[a-f0-9]{12}", str(row.get("uid"))):
+                    raise AccountError("Could not read friends. Refresh to retry.")
+                contacts.append((group.title(), row["uid"], str(row.get("displayName") or ""),
+                                 str(row.get("connectCode") or "")))
+        self.contacts = contacts
 
     def resend(self):
         self._request("auth/verify-email/resend", {})

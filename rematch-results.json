@@ -314,5 +314,70 @@
         "peakTicks": 26437
       }
     ]
+  },
+  {
+    "stage": 33,
+    "mode": "direct",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1586,
+        "fighterChecks": 2932,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1767,
+        "fighterChecks": 3294,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1468,
+        "firstMismatch": null,
+        "resimulated": 25
+      },
+      {
+        "compared": 1649,
+        "firstMismatch": null,
+        "resimulated": 0
+      }
+    ],
+    "relay": [],
+    "classic": [],
+    "waits": [],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout",
+      "Friends UI and Direct codes"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true,
+    "powerPCJournal": [
+      {
+        "windows": 150,
+        "blocks": 14,
+        "peakTicks": 25155
+      },
+      {
+        "windows": 180,
+        "blocks": 211,
+        "peakTicks": 21571
+      }
+    ]
   }
 ]

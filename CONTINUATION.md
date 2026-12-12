@@ -35,6 +35,28 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 07:38 Phoenix
+
+Windows companion preview 4, SHA-256
+6f6ae26952dd941305690cfd10fdede9620ea7f1731a751cdc477aed91f05182,
+adds Friends to preview 3. The packaged app passed --smoke. The real Tk
+buttons tested against disposable local accounts cover sending, incoming
+and outgoing requests, accepting, declining in a separate session and
+copying codes for Direct. The clipboard is redirected into a test list.
+An early test signed in too often. Two simultaneous windows now reuse
+independent sessions. A decline remains private on the service. No live
+users received requests. Run --friends-only and --decline-only separately
+with --stock --desktop --desktop-menu --new-accounts --check-companion
+--friends. Set BO_COMPANION_DIR to this branch's companion directory.
+
+Run 68 used --friends with the run 63 Direct flags. The harness took both
+opponent codes from the UI and played two games in the same session. All
+6,226 fighter checks, 3,117 controller frames, RNG and 330 audit windows
+matched. Both history views, badge, results, retries and independent logout
+passed. The strict desktop warning gate failed. The desktop companion
+supports friend requests and copying a code. It does not initiate a Wii
+invite, install an online build, pair a console or transfer credentials.
+
 ### December 12 at 07:30 Phoenix
 
 New staging-only PowerPC undo audit. Every eight ticks after tick 120,

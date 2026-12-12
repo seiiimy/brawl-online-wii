@@ -11,6 +11,7 @@ from accounts import Account, AccountError
 class AccountWindow(tk.Toplevel):
     def __init__(self, root, *, staging=False):
         super().__init__(root)
+        self.friends_open = False
         self.session = Account(staging=staging)
         self.title("Brawl Online   /   Account")
         self.transient(root)
@@ -45,10 +46,10 @@ class AccountWindow(tk.Toplevel):
             entry.insert(0, value)
             self.fields[title] = entry
 
-        def action(title, fn, primary=False):
-            button = ttk.Button(self, text=title, command=fn,
+        def action(title, fn, primary=False, parent=None):
+            button = ttk.Button(parent if parent is not None else self, text=title, command=fn,
                                 style="Primary.TButton" if primary else "TButton")
-            button.pack(fill="x", pady=3)
+            button.pack(side="left" if parent is not None else "top", fill="x", expand=parent is not None, pady=3)
             self.actions[title] = button
 
         text("BRAWL ONLINE    /    ACCOUNT", 10, "#b4b4b4")
@@ -71,6 +72,10 @@ class AccountWindow(tk.Toplevel):
             next(iter(self.fields.values())).focus_set()
             return
         self.unbind("<Return>")
+        if self.friends_open and account.screen == "ready":
+            self.friends_view(text, field, action, message)
+            return
+        self.friends_open = False
         text(account.name, 20)
         if account.screen == "verify":
             text("Open the verification link in your email, then refresh here.")
@@ -82,6 +87,7 @@ class AccountWindow(tk.Toplevel):
                 account.activate, "", self.fields["Connect code"].get()), True)
         else:
             text(account.code, 16)
+            action("Friends", self.show_friends)
             text("Recent Direct and Unranked games", 11)
             text("\n".join(account.matches) or "Refresh to check for recent games.", 10)
         self.status = text(message, 10, "#ffd695")
@@ -89,6 +95,56 @@ class AccountWindow(tk.Toplevel):
         action("Sign out", lambda: self.start(account.logout, closing=False))
         if self.logout_failed:
             action("Close locally only", self.destroy)
+
+    def show_friends(self):
+        self.friends_open = True
+        self.start(self.session.friends)
+
+    def friends_view(self, text, field, action, message):
+        text("Friends", 18)
+        field("Friend code")
+        action("Send friend request", lambda: self.start(
+            self.session.friends, "Request processed.", "send", self.fields["Friend code"].get()))
+        box = tk.Frame(self, bg="#303030")
+        box.pack(fill="both", expand=True, pady=6)
+        scroll = ttk.Scrollbar(box)
+        scroll.pack(side="right", fill="y")
+        self.roster = tk.Listbox(box, height=6, relief="flat", bg="#303030", fg="white",
+                                 font=("Segoe UI", 11), selectbackground="#475874",
+                                 exportselection=False, yscrollcommand=scroll.set)
+        self.roster.pack(fill="both", expand=True)
+        scroll.configure(command=self.roster.yview)
+        for group, _, name, code in self.session.contacts:
+            self.roster.insert("end", f"  {group}     {name}     {code}")
+        self.status = text(message or "Select a friend or an incoming request.", 10, "#ffd695")
+
+        def selected(operation):
+            indices = self.roster.curselection()
+            if not indices:
+                self.status.configure(text="Select a player first.")
+                return
+            group, uid, _, code = self.session.contacts[indices[0]]
+            if operation == "copy":
+                if group != "Friends" or not code:
+                    self.status.configure(text="Select a friend with a Direct code.")
+                    return
+                self.clipboard_clear()
+                self.clipboard_append(code)
+                self.status.configure(text="Copied the code for Direct.")
+            else:
+                self.start(self.session.friends, "Friends updated.", operation, uid)
+
+        action("Copy Direct code", lambda: selected("copy"), True)
+        decisions = ttk.Frame(self)
+        decisions.pack(fill="x")
+        action("Accept request", lambda: selected("accept"), parent=decisions)
+        action("Decline request", lambda: selected("decline"), parent=decisions)
+        action("Refresh friends", self.show_friends)
+
+        def back():
+            self.friends_open = False
+            self.render()
+        action("Back to account", back)
 
     def toggle(self):
         self.register = not self.register

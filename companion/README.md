@@ -2,7 +2,7 @@
 
 Brawl Online by Sarahkittyy. Wii development by Seimy.
 
-Use [BrawlWiiSetupPreview.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-3) on Windows or run `py -3.12 companion.py`.
+Use [BrawlWiiSetupPreview.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-4) on Windows or run `py -3.12 companion.py`.
 The app installs the official Project+ 3.2.1 Wii base. The network plugin
 is still under test and is excluded. This download contains no game data.
 
@@ -25,9 +25,18 @@ is still under test and is excluded. This download contains no game data.
    For alternate launch requirements see [Project+](https://projectplusgame.com/).
    Setup never formats media, installs system software or configures a USB drive.
 
+## Friends and Direct
+
+After signing in, choose Friends. Use the full connect code, including
+the number, to send a request. Select an incoming request to accept or
+decline. Refresh friends to see responses. Declines are private. Select a
+friend and choose Copy Direct code to use their code in Brawl Online.
+Copying a code does not start a search or send an invitation. The desktop
+client or test fixture still handles the Direct match.
+
 ## Account preview in this branch
 
-Preview 3 includes the desktop account screen. The app is a community port of Sarahkittyy's
+Preview 4 includes the desktop account and Friends screens. The app is a community port of Sarahkittyy's
 Brawl Online, with Wii development by Seimy. The Account window uses
 brawlonline.net over HTTPS. Local testing used only the temporary server.
 

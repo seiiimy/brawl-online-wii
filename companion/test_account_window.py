@@ -112,3 +112,69 @@ def check_history(credentials, mode, native_name):
         print("PASS both companion history views show the completed game and only the correct Wii badge")
     finally:
         root.destroy()
+
+
+def make_friends(credentials, profiles, decline_only=False):
+    """Use disposable staging profiles only. Never change the system clipboard."""
+    root = tk.Tk()
+    root.withdraw()
+    codes = []
+    windows = []
+    try:
+        def click(label):
+            window.actions[label].invoke()
+            limit = time.monotonic()+20
+            while window.busy:
+                root.update()
+                if time.monotonic()>limit:
+                    raise TimeoutError("Friends action timed out")
+                time.sleep(.01)
+
+        for index in (0,1):
+            window = AccountWindow(root, staging=True)
+            window.withdraw()
+            window.clipboard_clear = lambda: None
+            window.clipboard_append = codes.append
+            auth = credentials[index]
+            window.fields["Email"].insert(0,auth["email"])
+            window.fields["Password"].insert(0,auth["password"])
+            click("Sign in")
+            assert window.session.screen=="ready", window.status["text"]
+            windows.append(window)
+        for index in ((0,1) if decline_only else (0,1,0)):
+            window=windows[index]
+            code=profiles[1-index]["connectCode"]
+            click("Friends")
+            if index==0 and not window.session.contacts:
+                window.fields["Friend code"].insert(0,window.session.code)
+                click("Send friend request")
+                assert not window.session.contacts
+                window.fields["Friend code"].insert(0,code.lower())
+                click("Send friend request")
+                assert window.session.contacts[0][0]=="Outgoing",window.status["text"]
+            elif index==1 and not codes:
+                assert window.session.contacts[0][0]=="Incoming",window.status["text"]
+                window.roster.selection_set(0)
+                click("Decline request" if decline_only else "Accept request")
+                if decline_only:
+                    assert not window.session.contacts
+            if window.session.contacts and window.session.contacts[0][0]=="Friends":
+                click("Refresh friends")
+                assert window.roster.size()==1 and code in window.roster.get(0)
+                window.roster.selection_set(0)
+                click("Copy Direct code")
+                assert codes[-1]==code
+            click("Back to account")
+        for window in windows:
+            click("Sign out")
+            assert not window.session.contacts and window.session.screen=="login"
+            window.destroy()
+        if decline_only:
+            assert not codes
+            print("PASS silent decline")
+            return
+        assert codes==[p["connectCode"] for p in profiles]
+        print("PASS companion friend request, accept and both Direct codes")
+        return codes
+    finally:
+        root.destroy()
