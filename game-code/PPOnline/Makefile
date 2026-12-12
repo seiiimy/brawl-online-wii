@@ -57,6 +57,9 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 CXXFLAGS	:= $(CCFLAGS)
 ifeq ($(WII_NATIVE),1)
 dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
+ifeq ($(WII_STAGING),1)
+CXXFLAGS += -DWII_STAGING=1
+endif
 endif
 LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
 

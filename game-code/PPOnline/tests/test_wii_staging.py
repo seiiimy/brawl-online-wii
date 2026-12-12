@@ -69,6 +69,10 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
         launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
         red,blue=identity("Red"),identity("Blue")
+        if "--stock" in sys.argv:
+            from stock_pair import run_pair
+            run_pair(red,blue,"--unranked" in sys.argv)
+            raise SystemExit(0)
         pc=sessions["Red"]
         second=identity("Red")
         wii=sessions["Red"]

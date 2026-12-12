@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..096fd09 100644
+index 3b0d43e..dca0158 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -37,17 +37,20 @@ index 3b0d43e..096fd09 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +55,9 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,12 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
 +ifeq ($(WII_NATIVE),1)
 +dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
++ifeq ($(WII_STAGING),1)
++CXXFLAGS += -DWII_STAGING=1
++endif
 +endif
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -67,7 +88,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +91,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -56,7 +59,7 @@ index 3b0d43e..096fd09 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +98,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +101,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -65,7 +68,7 @@ index 3b0d43e..096fd09 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +155,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +158,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -132,20 +135,23 @@ index 0000000..d7d60a7
 +void* memset(void*, int, size_t);
 diff --git a/game-code/PPOnline/include/wii/dol.inc b/game-code/PPOnline/include/wii/dol.inc
 new file mode 100644
-index 0000000..37145b5
+index 0000000..d2236e6
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/dol.inc
-@@ -0,0 +1,10 @@
-+DOL(socket)
-+DOL(bind)
-+DOL(sendto)
-+DOL(recvfrom)
-+DOL(closesocket)
-+DOL(CanReceiveOnSocket)
+@@ -0,0 +1,13 @@
++DOL(IOS_Open)
++DOL(IOS_Close)
++DOL(IOS_Ioctl)
++DOL(IOS_Ioctlv)
 +DOL(OSCreateThread)
 +DOL(OSResumeThread)
 +DOL(OSSleepTicks)
 +DOL(OSJoinThread)
++DOL(read__14gfFileIOHandleFPCcQ25Heaps8HeapTypei)
++DOL(getSize__14gfFileIOHandleFv)
++DOL(getBuffer__14gfFileIOHandleFv)
++DOL(release__14gfFileIOHandleFv)
++DOL(__dt__14gfFileIOHandleFv)
 diff --git a/game-code/PPOnline/include/wii/inputs.h b/game-code/PPOnline/include/wii/inputs.h
 new file mode 100644
 index 0000000..0524c4d
@@ -569,20 +575,23 @@ index 6add234..d6cf0cc 100644
 +#include "wii/dol.inc"
 +#endif
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 132efa7..03d49d0 100644
+index 132efa7..b756cf5 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
-@@ -12,6 +12,9 @@
+@@ -12,6 +12,12 @@
  //                          on the controller they locked in with
  //   ResFont code map lookup 0x8015E410 replace -> a character the font lacks is drawn as a
  //                          fullwidth form or a lookalike it has (Text::fallbackChar)
 +#ifdef WII_NATIVE
 +#include "wii/menu.h"
++#ifdef WII_STAGING
++namespace wii { void stagingTick(unsigned); }
++#endif
 +#endif
  #include <gf/gf_scene.h>
  #include <memory.h>
  #include <mu/mu_msg.h>
-@@ -150,6 +153,19 @@ namespace Online {
+@@ -150,6 +156,22 @@ namespace Online {
          PPOM::g_block.debug.frames++;
          useOwnTracklists();
          Build::publish();
@@ -597,6 +606,9 @@ index 132efa7..03d49d0 100644
 +        ms+=elapsed/60750;
 +        rest+=elapsed%60750;
 +        if(rest>=60750) { ++ms; rest-=60750; }
++#ifdef WII_STAGING
++        wii::stagingTick(ms);
++#endif
 +        wii::menu.tick(PPOM::g_block.mailbox,ms);
 +#endif
          OnlineMenu::tick();
@@ -604,50 +616,70 @@ index 132efa7..03d49d0 100644
          SssPortraits::tick();
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
-index 0000000..a0d8808
+index 0000000..340c4ad
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/dwc_udp.cpp
-@@ -0,0 +1,69 @@
+@@ -0,0 +1,89 @@
 +#include "wii/udp.h"
 +#include <revolution/types.h>
-+#include <DWC/nonport.h>
-+// DWC ABI from BrawlHeaders nt/d_net_connect.h. Avoid the nested SO.h C linkage.
-+enum { AF_INET = 2, SOCK_DGRAM = 2, INADDR_ANY = 0, MSG_DONTWAIT = 0x40 };
-+struct sockaddr_in { short sin_family; unsigned short sin_port; struct { u32 s_addr; } sin_addr; };
 +#include <OS/OSThread.h>
-+
++#include <OS/OSError.h>
++#include <IPC/ipcclt.h>
 +namespace wii {
 +namespace {
-+static_assert(sizeof(sockaddr_in) == 8, "Brawl DWC address ABI");
-+struct Dwc {
-+    int fd;
++// Brawl's DWC wrappers are inactive on the offline P+ boot path. Open
++// the IOS UDP device on our sole network thread. IPC buffers own their
++// cache lines and never alias the game-side rings.
++enum { Bind=2,Close=3,Recv=12,Send=13,Socket=15,Nonblocking=4 };
++alignas(32) char path[32]="/dev/net/ip/top";
++alignas(32) IPCIOVector vec[4];
++alignas(32) unsigned arg[8];
++alignas(32) unsigned addr[8];
++alignas(32) unsigned char payload[1504];
++struct IosUdp {
++    int device,fd;
 +    bool bindPort(unsigned short port) {
-+        fd = socket(AF_INET, SOCK_DGRAM, 0);
-+        sockaddr_in local = {AF_INET, port, {INADDR_ANY}};
-+        return fd >= 0 && bind(fd, (sockaddr*)&local, sizeof(local)) == 0;
++        device=IOS_Open(path,IPC_OPEN_NONE);
++        if(device<0) { OSReport("[BO-Wii] net open %d\n",device); return false; }
++        arg[0]=2; arg[1]=2; arg[2]=0;
++        fd=IOS_Ioctl(device,Socket,arg,12,nullptr,0);
++        if(fd<0) { OSReport("[BO-Wii] socket %d\n",fd); return false; }
++        arg[0]=fd; arg[1]=1; arg[2]=0x08020000|port; arg[3]=0;
++        int rc=IOS_Ioctl(device,Bind,arg,16,nullptr,0);
++        OSReport("[BO-Wii] UDP bind result=%d port=%u\n",rc,unsigned(port));
++        return rc==0;
 +    }
-+    int write(Endpoint to, const void* bytes, unsigned n) {
-+        sockaddr_in dst = {AF_INET, to.port, {to.ip}};
-+        return (int)sendto(fd, bytes, n, 0, (sockaddr*)&dst, sizeof(dst));
++    int write(Endpoint to,const void* bytes,unsigned n) {
++        if(n>MaxUdp) return -1;
++        for(unsigned i=0;i<n;++i) payload[i]=((const unsigned char*)bytes)[i];
++        arg[0]=fd; arg[1]=Nonblocking; arg[2]=1;
++        arg[3]=0x08020000|to.port; arg[4]=to.ip;
++        vec[0]={payload,n}; vec[1]={arg,20};
++        return IOS_Ioctlv(device,Send,2,0,vec);
 +    }
-+    int read(Endpoint& from, void* bytes, unsigned n) {
-+        if (!CanReceiveOnSocket(fd)) return 0;
-+        sockaddr_in src = {};
-+        u32 len = sizeof(src);
-+        int got = (int)recvfrom(fd, bytes, n, MSG_DONTWAIT, (sockaddr*)&src, &len);
-+        if (got <= 0 || len != sizeof(src) || src.sin_family != AF_INET) return -1;
-+        from.ip = src.sin_addr.s_addr;
-+        from.port = src.sin_port;
++    int read(Endpoint& from,void* bytes,unsigned n) {
++        if(n>sizeof(payload)) return -1;
++        arg[0]=fd; arg[1]=Nonblocking;
++        addr[0]=0x08020000; addr[1]=0;
++        vec[0]={arg,8}; vec[1]={payload,n}; vec[2]={addr,8};
++        int got=IOS_Ioctlv(device,Recv,1,2,vec);
++        if(got==-6) return 0;
++        if(got<=0 || unsigned(got)>n || ((addr[0]>>16)&255)!=2) return -1;
++        from={addr[1],(unsigned short)addr[0]};
++        for(int i=0;i<got;++i) ((unsigned char*)bytes)[i]=payload[i];
 +        return got;
 +    }
-+    void closePort() { if (fd >= 0) closesocket(fd); fd = -1; }
++    void closePort() {
++        if(fd>=0) { arg[0]=fd; IOS_Ioctl(device,Close,arg,4,nullptr,0); fd=-1; }
++        if(device>=0) { IOS_Close(device); device=-1; }
++    }
 +};
 +alignas(32) unsigned char stack[8192];
 +alignas(32) OSThread thread;
 +Transport session;
 +bool active;
 +void* worker(void*) {
-+    Dwc io = {-1};
++    IosUdp io = {-1,-1};
 +    while (session.step(io)) OSSleepTicks(60750); // ~1 ms on Wii
 +    return nullptr;
 +}
@@ -1995,6 +2027,142 @@ index 0000000..cebc639
 +    return true;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
+new file mode 100644
+index 0000000..f3a33eb
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/staging.cpp
+@@ -0,0 +1,130 @@
++#ifdef WII_STAGING
++#include "wii/menu.h"
++#include "wii/link.h"
++#include "wii/play.h"
++#include <OS/OSError.h>
++#include <gf/gf_file_io_handle.h>
++#include <memory.h>
++
++namespace wii {
++namespace {
++// Explicit emulator fixture. Never contacts a public server. No profile
++// files, credentials or server addresses are baked into the build.
++struct Fixture {
++    unsigned version;
++    unsigned seat;
++    char uid[64],key[256];
++};
++Fixture cfg;
++Transport* udp;
++bool initialized,attached,requested;
++unsigned startTime;
++Identity id;
++// Exercise real UDP and input correction with an independent test state.
++// This does not use or modify fighter simulation or Brawl saves.
++Play probe;
++unsigned value,expected,saves[7],frame,hints;
++bool save(void*,int slot,int) { saves[slot]=value; return true; }
++bool load(void*,int slot,int) { value=saves[slot]; return true; }
++bool step(void*,int,const unsigned char* a,const unsigned char* b,bool) {
++    value=value*1664525+a[0]+b[0]+b[63]; return true;
++}
++void hint(int f,unsigned seq,const unsigned char* p) {
++    if(probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
++       probe.sim.remote.suggest(f,seq,p)) ++hints;
++}
++void exercise(unsigned now) {
++    if(room.state==Present && !room.local.ready) {
++        Pick p={};
++        p.ready=true; p.game=1; p.kind=p.css=cfg.seat?7:3;
++        p.stage=65; p.asl=0x104; p.costume=2;
++        room.inputs.hint=hint;
++        room.select(p);
++    }
++    if(room.state!=BothLocked) return;
++    bool host=room.match.host;
++    if(!room.agreed.configured) {
++        if(host) room.configure(0xfedcba98u,65,0x104);
++        return;
++    }
++    if(!room.inputsActive && !room.connectInputs(cfg.seat?55:99,now)) return;
++    Barrier& b=room.barrier;
++    if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
++    if(!host && room.peerStatus.atS) b.local.applied=true;
++    if(b.countdown) b.local.atStart=true;
++    Link& link=link1v1;
++    if(!b.observe(room.peerStatus,host,now,10,link.ready()) || frame>=600) return;
++    if(!probe.link && !probe.start(link,{nullptr,save,load,step})) return;
++    if(!probe.reconcile()) return;
++    unsigned next=probe.sim.next;
++    if(next<600 && link.submitted==next) {
++        Link::Pad p={};
++        p.data[0]=next; p.data[63]=cfg.seat;
++        if(!link.submit(next,p)) return;
++        // A synthetic advance sample, deliberately stale every 13th frame.
++        if(next+1<600) {
++            p.data[0]=next+(next%13!=0);
++            room.suggest(next+1,p.data);
++        }
++    }
++    if(next<600) probe.advance();
++    // Compare the state before the first outstanding speculative frame.
++    while(frame<link.next) {
++        expected=expected*1664525+2*(frame&255)+1-cfg.seat;
++        ++frame;
++    }
++    unsigned confirmed=frame==unsigned(probe.sim.next)?value:saves[frame%7];
++    if(confirmed!=expected || probe.sim.fault) {
++        OSReport("[BO-Wii] mismatch frame=%u\n",frame); frame=601; return;
++    }
++    if(frame==600)
++        OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
++                 frame,probe.sim.corrections,hints,probe.sim.maxDepth,probe.sim.stalls);
++}
++bool loadFixture() {
++    gfFileIOHandle h;
++    h.read("plugins/bo-test.bin",Heaps::MenuInstance,0);
++    void* p=h.getBuffer();
++    bool ok=p && h.getSize()==sizeof(cfg);
++    if(ok) memcpy(&cfg,p,sizeof(cfg));
++    if(p) free(p);
++    h.release();
++    return ok && (cfg.version==1 || cfg.version==2) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
++           !cfg.uid[63] && !cfg.key[255];
++}
++}
++void stagingTick(unsigned ms) {
++    if(!initialized) {
++        initialized=true;
++        if(!loadFixture()) { OSReport("[BO-Wii] missing loopback fixture\n"); return; }
++        udp=startUdp({0x7f000001,43314},43321+cfg.seat);
++        OSReport("[BO-Wii] startup seat=%u udp=%d\n",cfg.seat,udp!=nullptr);
++    }
++    if(!udp) return;
++    if(udp->state()==Failed) { OSReport("[BO-Wii] bind failed\n"); udp=nullptr; return; }
++    if(!attached && udp->state()==Searching) {
++        id={cfg.uid,cfg.key,cfg.seat?"BLUE#1":"RED#1",cfg.seat?"Blue":"Red",
++            "0.1.0","dev","Project+:00000000000000000000000000000000"};
++        attached=menu.attach(*udp,id,cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        startTime=ms;
++        OSReport("[BO-Wii] attached=%d\n",attached);
++    }
++    if(!attached) return;
++    if(!requested && ms-startTime>8000 && menu.ticket==Off) {
++        PPOM::FindOpponent q={};
++        q.mode=cfg.version==2?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
++        const char* code=cfg.seat?"RED#1":"BLUE#1";
++        for(int i=0;code[i];++i) q.code[i]=code[i];
++        PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
++        requested=true;
++    }
++    if(menu.inRoom) exercise(ms);
++    static unsigned previous;
++    unsigned current=unsigned(menu.ticket)*16+(menu.inRoom?unsigned(room.state)+1:0);
++    if(current!=previous) {
++        previous=current;
++        OSReport("[BO-Wii] ticket=%u room=%d\n",unsigned(menu.ticket),menu.inRoom?int(room.state):-1);
++    }
++}
++}
++#endif
 diff --git a/game-code/PPOnline/source/wii/ticket.cpp b/game-code/PPOnline/source/wii/ticket.cpp
 new file mode 100644
 index 0000000..361a625
@@ -2472,6 +2640,58 @@ index 0000000..e236472
 +        parser.add_argument(key,type=Path)
 +    a=parser.parse_args()
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
+diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
+new file mode 100644
+index 0000000..4f6e032
+--- /dev/null
++++ b/game-code/PPOnline/tests/stock_pair.py
+@@ -0,0 +1,46 @@
++"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
++import os
++import time
++import struct
++from pathlib import Path
++from concurrent.futures import ThreadPoolExecutor
++import tempfile
++import subprocess
++import shutil
++
++from prepare_dolphin_wii import prepare,patch_sd
++
++def run_pair(red,blue,unranked=False):
++    dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
++    runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
++    iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
++    rel=Path(os.environ["PPHARNESS_PLUGIN"]).resolve(strict=True)
++    netplay=Path(os.environ["APPDATA"])/"Brawl Online/netplay"
++    evidence=Path(tempfile.mkdtemp(prefix="bo-evidence-"))
++    print("Evidence",evidence,flush=True)
++    def seat(i):
++        auth=[red,blue][i]
++        uid,key=auth["uid"].encode(),auth["playKey"].encode()
++        assert 0<len(uid)<64 and 0<len(key)<256
++        with tempfile.TemporaryDirectory(prefix="bo-sim-") as base:
++            user=Path(base)/"user"
++            prepare(netplay,iso,rel,user)
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",2 if unranked else 1,i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
++            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = True\n")
++            out=evidence/str(i)
++            out.mkdir()
++            subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
++                            "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
++                            "-Seconds","90","-ShotEvery","30","-ShotDir",out],check=True)
++            time.sleep(2)  # Allow the stopped process to release shader files.
++            log=(user/"Logs/dolphin.log").read_text(errors="replace")
++            relevant=[l for l in log.splitlines() if any(w in l for w in
++                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO")) and auth["playKey"] not in l]
++            (out/"network.log").write_text("\n".join(relevant[:200]),encoding="utf8")
++            print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
++            return any("verified=600" in l and " hints=0" not in l and " corrections=0 " not in l for l in relevant)
++    with ThreadPoolExecutor(2) as pool:
++        ok=list(pool.map(seat,(0,1)))
++    if not all(ok):
++        raise RuntimeError(f"Native P2P not confirmed {ok}")
++    print("PASS native stock Dolphin and 600 synthetic frames on both sides")
 diff --git a/game-code/PPOnline/tests/test_wii_gekko.py b/game-code/PPOnline/tests/test_wii_gekko.py
 new file mode 100644
 index 0000000..536ff12
@@ -2829,10 +3049,10 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..decfba7
+index 0000000..28911fc
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,116 @@
+@@ -0,0 +1,120 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -2904,6 +3124,10 @@ index 0000000..decfba7
 +        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
 +        launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
 +        red,blue=identity("Red"),identity("Blue")
++        if "--stock" in sys.argv:
++            from stock_pair import run_pair
++            run_pair(red,blue,"--unranked" in sys.argv)
++            raise SystemExit(0)
 +        pc=sessions["Red"]
 +        second=identity("Red")
 +        wii=sessions["Red"]

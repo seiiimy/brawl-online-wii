@@ -14,6 +14,9 @@
 //                          fullwidth form or a lookalike it has (Text::fallbackChar)
 #ifdef WII_NATIVE
 #include "wii/menu.h"
+#ifdef WII_STAGING
+namespace wii { void stagingTick(unsigned); }
+#endif
 #endif
 #include <gf/gf_scene.h>
 #include <memory.h>
@@ -164,6 +167,9 @@ namespace Online {
         ms+=elapsed/60750;
         rest+=elapsed%60750;
         if(rest>=60750) { ++ms; rest-=60750; }
+#ifdef WII_STAGING
+        wii::stagingTick(ms);
+#endif
         wii::menu.tick(PPOM::g_block.mailbox,ms);
 #endif
         OnlineMenu::tick();

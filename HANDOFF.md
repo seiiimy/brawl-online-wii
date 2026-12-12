@@ -1,7 +1,8 @@
 ﻿# Wii crossplay handoff, 12 December 2026
 
 **No instalar en consola.** La prueba en Dolphin llega al menu Online.
-El inicio de sesion y la conexion real dentro de Brawl siguen pendientes.
+Dos instancias de Dolphin sin modificar se conectaron por Direct y Unranked
+con cuentas temporales locales. La simulacion de prueba no es una partida.
 Las dos partidas terminadas y el cambio de escenario se verificaron entre dos clientes de PC.
 
 ## What to test
@@ -9,7 +10,7 @@ Las dos partidas terminadas y el cambio de escenario se verificaron entre dos cl
 Use the README build steps on Sarah's 8a80bbbc37117056c940709a917b05b4c3c7bb7d.
 Build in a path without spaces with Python 3.12, GNU Make and Bash.
 The native loader uses the existing Network heap and fails if absent.
-The combined REL was 398056 bytes and requested 424460 of 600000.
+The staging REL is 405232 bytes and requests 433060 of 600000.
 This budget does not establish safe runtime headroom for costumes or snapshots.
 
 From the patched upstream root on Windows, with the launcher already installed,
@@ -68,6 +69,31 @@ on loopback with simulated network conditions. They bypass matchmaking.
 The first two were frame-limited. The timed pair used bad_wifi, delay 1,
 one minute and two matches on a single connection. Both reached game set.
 All four segments had zero pad and checksum mismatches.
+
+## Native network test
+
+Use WII_NATIVE=1 and WII_STAGING=1 together for disposable profiles only.
+The staging build reads a temporary test fixture and only connects to loopback.
+It does not sign into an existing profile. Keep these profiles private.
+The new IOS socket backend replaces an inactive DWC path on offline boot.
+Use the dependencies and paths from test_wii_staging.py and stock_pair.py,
+including BO_STOCK_DOLPHIN, BO_HIDDEN_RUNNER, PPHARNESS_ISO and PPHARNESS_PLUGIN.
+The hidden runner must launch the indicated executable and terminate it at timeout.
+
+    py -3.12 tests/test_wii_staging.py --stock
+    py -3.12 tests/test_wii_staging.py --stock --unranked
+
+Stock Dolphin 2609b, two local server accounts, a matchmaker and real UDP
+on one PC. Both Direct and Unranked confirmed 600 sequential synthetic
+inputs per side. Direct saw 361 and 360 corrections, Unranked 353 and 352.
+The newer pipelined harness feeds suggestions into prediction and injects
+stale hints every thirteenth sample. Direct confirmed 600 frames per side
+with 599 accepted hints each, 287 and 47 corrections, maximum correction
+depth 4 and 2, and no prediction-window stalls. Timing varies between runs.
+This checks a small integer simulation. It does not save or replay fighters,
+measure controller sampling time or establish game performance.
+
+See [Windows setup](companion/README.md) for the offline Wii card base.
 
 ## Required before a Wii test
 
