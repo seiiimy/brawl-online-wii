@@ -21,7 +21,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         # Desktop only. Match the Qt default and record the known Wi-Fi
         # CSS warnings (docs/game-code.md). Never change stock Wii checks.
         cfg["Interface"]={"UsePanicHandlers":False}
-    inst=G.make_instance("wii-desktop-peer",dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
+    inst=G.make_instance("wii-desktop-peer-"+evidence.name,dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
     user=inst.user_dir
     inst.boot="netplay"
     path=user/"Online/user.json"
@@ -80,7 +80,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             from test_online_game import Game,ppom
             from ppharness import brawl as B
             inst.client=c
-            g=Game(inst,SimpleNamespace(display_name="Blue"),evidence)
+            g=Game(inst,SimpleNamespace(display_name="Red" if evidence.name=="desktop-0" else "Blue"),evidence)
             g.shot=lambda name: print("Desktop menu",name,flush=True)
             c.online_session_backend("gameplay")
             if "--stream" in sys.argv:
@@ -158,6 +158,11 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                             # Stop the session before quitting Dolphin so the desktop
                             # flushes the last buffered GPRU controller records.
                             c.call("gprb_stop")
+                            until=time.monotonic()+5
+                            while c.call("gprb_status").get("phase")=="running":
+                                if time.monotonic()>=until:
+                                    raise RuntimeError("desktop session did not stop")
+                                time.sleep(.05)
                             return True
                     if phase not in phases:
                         print("Desktop phase",phase,flush=True)

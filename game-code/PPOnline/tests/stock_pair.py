@@ -109,7 +109,15 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     print("Evidence",evidence,flush=True)
     identities=[None,None]
     stop=evidence/"finished"
+    control="--desktop-control" in sys.argv
+    if control and (not desktop or "--desktop-menu" not in sys.argv or forced):
+        raise ValueError("desktop control requires two automatic desktop seats")
     def seat(i):
+        if control:
+            from desktop_peer import search
+            folder=evidence/f"desktop-{i}"
+            folder.mkdir()
+            return search(netplay,(red,blue)[i],(blue,red)[i]["connectCode"],runner,folder,unranked)
         if desktop and i:
             from desktop_peer import search
             try:
@@ -152,7 +160,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                             "-StopFile",stop,"-Seconds","360" if game else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out],check=True)
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
-            if game:
+            if game or (desktop and "--full-set" in sys.argv):
                 found=re.findall(r"\[BO-Result\] id=([^\s]{1,127}) port=([12])",log)
                 if len(found)==1:
                     identities[i]=found[0]
@@ -175,6 +183,8 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 print("Wii states",[line.split("[BO-Wii] ")[-1] for line in relevant
                      if "[BO-Wii] ticket=" in line or "desktop lobby" in line])
                 if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
+                    addresses=re.findall(r"(?:SRR0|DAR|DSISR|PC)\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})",log)
+                    print("Wii fault addresses",addresses[-12:])
                     raise ValueError("Wii memory fault")
                 if "--desktop-menu" in sys.argv and "desktop match frame=" not in log:
                     raise ValueError("Wii gameplay entry missing")
@@ -197,6 +207,13 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             return any("verified=600" in l and " hints=0" not in l for l in relevant)
     with relay(jitter), ThreadPoolExecutor(2) as pool:
         ok=list(pool.map(seat,(0,1)))
+    if control:
+        if not all(ok):
+            raise RuntimeError(f"Desktop control incomplete {ok}")
+        warnings=[i for i in (0,1) if (evidence/f"desktop-{i}/desktop-unexpected-warning").exists()]
+        if warnings: raise ValueError(f"desktop-only baseline memory warning at seats {warnings}")
+        print("PASS desktop-only control")
+        return None
     if not all(ok):
         raise RuntimeError(f"Native P2P not confirmed {ok}")
     if desktop:
@@ -220,6 +237,8 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                     raise ValueError("game state parity failed")
             if "--full-set" in sys.argv and "[BO-Wii] final frame=" not in log:
                 raise ValueError("no native Game Set")
+        if "--full-set" in sys.argv and "--stream" in sys.argv:
+            return evidence,identities,red["uid"]
         if (evidence/"desktop-unexpected-warning").exists():
             raise ValueError("unexpected desktop memory warning")
         if "--desktop-menu" not in sys.argv:

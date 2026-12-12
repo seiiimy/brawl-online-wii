@@ -89,7 +89,14 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         if "--stock" in sys.argv:
             from stock_pair import run_pair
             result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv,"--desktop" in sys.argv)
-            if paired and result:
+            if result and len(result)==3:
+                if not paired: raise RuntimeError("mixed history requires --new-accounts")
+                evidence,ids,native_uid=result
+                from stock_stats import report
+                reports=s.psql(cfg,"SELECT match_id,reporter,winner,stage_id FROM game_reports WHERE game_index=1")
+                report(evidence,ids,paired,"unranked" if "--unranked" in sys.argv else "direct",
+                       native_uid=native_uid,desktop_reports=reports)
+            elif paired and result:
                 from stock_stats import report
                 report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")
             for pc,console,profile in paired:
@@ -99,6 +106,8 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
                 request("me",token=console,expect=401)
                 assert profile==request("me/user-json",token=pc)
             if paired: print("PASS both sessions retained and PC survives game logout")
+            if result and len(result)==3 and (evidence/"desktop-unexpected-warning").exists():
+                raise ValueError("unexpected desktop memory warning")
             raise SystemExit(0)
         pc=sessions["Red"]
         second=identity("Red")

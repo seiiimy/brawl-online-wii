@@ -35,6 +35,42 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 06:34 Phoenix
+
+Both hosts now reach gameplay. Replace --pc-host with --wii-host to
+reverse roles. The staging host takes a bounded snapshot of 71 scheduler
+lists and sends names and sync counters only during the barrier. The
+installed desktop uses 1193-byte pieces. The 541-byte path for newer
+builds needs separate coverage for large messages. Earlier run 40
+faulted during stage load. Reducing staging memory by 40 KB let the
+next runs proceed, but the root cause has not been established.
+
+Direct run 37 matched through Game Set at 4-0. The trace excludes the
+post-game animation, where poses continue with a frozen frame counter.
+The old instrumentation omitted the eliminated fighter for the last two
+frames. Current capture includes those observations. Run 39 exposed
+another incomplete pass log. The recorder now waits for the CPU to end
+the session. Runs 41 and 42 exercised both controllers with Wii hosting.
+Run 44 reached Game Set in Unranked with 3,002 fighter checks, 1,501 RNG
+triples, 1,562 confirmed controller frames and 42 desktop resimulation
+frames. No mismatches. The desktop reported the winner and stage to
+local accounts independently. The harness submitted the native result
+twice to verify deduplication. The correct score and one Wii badge
+appeared in all four sessions. Both desktop tokens survived game logout.
+This uses disposable PostgreSQL and file-only verification mail. No
+login or upload UI on the Wii has been verified.
+
+Direct repeat 45 reached Game Set, with 2,630 matching fighter checks
+and 1,376 matching controller frames. RNG diverged by one draw on the
+desktop at game frame 149. The independent RNG gate failed the run
+and withheld the Wii history report. Investigate before relying on the
+other Direct samples. Keep the desktop warnings visible. Both installed desktop clients in
+the control run (43) also raised 0x800ccebc in Unranked. Reproduce with
+--stock --new-accounts --desktop --desktop-menu --desktop-control --unranked.
+Other desktop PCs appeared on returning to CSS, and 0x806bf3b8 in Direct.
+The harness fails on those even when gameplay and stats agree.
+See mixed-gameplay-results.json for per-run evidence.
+
 ### December 12 at 06:24 Phoenix
 
 The new staging hook at 0x800171b4 submits pads once before simulation.
@@ -68,7 +104,7 @@ options to tests/test_wii_staging.py in a single process at a time.
 
 Add --unranked for the second mode, --full-set for one game to Game Set,
 or --pc-pad-only to keep the emulated Wii pad neutral. Without --both-pads
-only the stock Dolphin controller moves. The Wii host remains setup only.
+only the stock Dolphin controller moves. Both hosting directions use staging rules.
 The game uses staging rules (4 stocks and 1 minute) and controlled inputs.
 The PC's desync flag alone cannot establish parity. The Wii does not yet
 exchange confirmed fighter checksums with the desktop. Check the independent

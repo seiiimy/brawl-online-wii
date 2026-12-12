@@ -14,7 +14,11 @@ bool Pick::valid() const {
 }
 namespace {
 struct Out {
+#ifdef WII_STAGING
+    char data[16386];
+#else
     char data[1082];
+#endif
     unsigned n;
     void put(char c) { if(n<sizeof(data)) data[n++]=c; }
     void str(const char* s) { while(*s) put(*s++); }
@@ -29,8 +33,51 @@ struct Out {
     void flag(bool b) { str(b?"true":"false"); }
     bool send(Transport& net) { return n<sizeof(data) && net.send(data,n); }
 };
+#ifdef WII_STAGING
+bool startFields(Out& o,const StartData& s) {
+    if(s.flags!=15 || s.used>sizeof s.names) return false;
+    o.str(R"(,"ports":3,"sync":{"game_frame":")");
+    for(unsigned x:s.frame) o.hex(x,8);
+    o.str(R"(","app":)"); o.num(s.app);
+    o.str(R"(,"serial":)"); o.num(s.serial);
+    o.str(R"(,"rng":[)");
+    for(unsigned i=0;i<3;++i) { if(i) o.put(','); o.num(s.rng[i]); }
+    o.put(']');
+    if(s.positions) {
+        o.str(R"(,"start_pos":[)");
+        for(unsigned i=0;i<4;++i) { if(i) o.put(','); o.num(s.points[i]); }
+        o.put(']');
+    }
+    o.str(R"(},"holds":[0,0,0,0],"tasks":[)");
+    unsigned cursor=0,count=0;
+    for(unsigned list=0;list<71;++list) {
+        if(list) o.put(',');
+        o.put('[');
+        bool first=true;
+        while(true) {
+            if(cursor>=s.used) return false;
+            unsigned n=(unsigned char)s.names[cursor++];
+            if(n==255) break;
+            if(n>48 || cursor+n>s.used || ++count>768) return false;
+            if(!first) o.put(',');
+            first=false;
+            o.put('"');
+            while(n--) {
+                unsigned char c=s.names[cursor++];
+                if(c<32 || c>=127 || c=='"' || c=='\\') return false;
+                o.put(c);
+            }
+            o.put('"');
+        }
+        o.put(']');
+    }
+    o.put(']');
+    return count && count==s.count && cursor==s.used;
+}
+#endif
+// Shared on the single game thread only.
+static Out o;
 bool announce(Lobby& l) {
-    Out o;
     o.n=0;
     o.str(R"(C{"t":"st","v":1,"sp":1,"slot":)"); o.num(l.match.localPort-1);
     o.str(R"(,"host":)"); o.flag(l.match.host);
@@ -43,6 +90,9 @@ bool announce(Lobby& l) {
     o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
     if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
     if(l.match.host && l.agreed.configured) {
+#ifdef WII_STAGING
+        if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
+#endif
         if(l.haveInit) {
             o.str(R"(,"init_match":0,"init":")");
             for(unsigned char b:l.init) o.hex(b,2);
@@ -78,17 +128,19 @@ bool announce(Lobby& l) {
     for(unsigned char b:p.controls) { o.put(hex[b>>4]); o.put(hex[b&15]); }
     o.str("\"}}");
     // Older desktop builds cannot reassemble 548-byte pieces.
-    if(o.n<=548 || !l.peerSmallPieces) return o.send(*l.net);
+    const unsigned stride=l.peerSmallPieces?541:1193;
+    if(o.n<=stride+7) return o.send(*l.net);
     if(o.n>=sizeof(o.data)) return false;
     // Strip C. F headers contain the little-endian message ID, index and count.
     unsigned id=++l.sequence;
-    unsigned char part[548]={'F'};
+    unsigned char part[1200]={'F'};
     for(unsigned j=0;j<4;++j) part[1+j]=(unsigned char)(id>>(8*j));
-    part[6]=2;
-    for(unsigned index=0;index<2;++index) {
+    part[6]=(o.n-2)/stride+1;
+    for(unsigned index=0;index<part[6];++index) {
         part[5]=(unsigned char)index;
-        unsigned len=index?o.n-542:541;
-        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*541+j];
+        unsigned len=o.n-1-index*stride;
+        if(len>stride) len=stride;
+        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*stride+j];
         if(!l.net->send(part,len+7)) return false;
     }
     return true;
@@ -289,7 +341,6 @@ RoomState Lobby::step(unsigned now) {
 }
 void Lobby::leave() {
     if(state==Left || state==Silent) return;
-    Out o;
     o.n=0;
     o.str(R"(C{"t":"leave","v":1,"slot":)"); o.num(match.localPort-1); o.put('}');
     for(unsigned i=0;i<3;++i) if(!o.send(*net)) break;

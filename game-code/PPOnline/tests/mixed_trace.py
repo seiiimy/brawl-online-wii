@@ -16,16 +16,29 @@ def audit(evidence):
     rows=json.loads((evidence/"frames.json").read_text())
     desktop=unique((r[0],r) for r in rows)
     log=(evidence/"0/network.log").read_text()
+    # During the Game Set animation the counter freezes while poses
+    # continue to change. Bound observations at the reported game result.
+    results=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([a-f0-9]+),([a-f0-9]+)",log)
+    final=None
+    if results:
+        (f,stage,a,b,da,db),=results
+        final=int(f)
+        pc=desktop[final][11]
+        if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
+            raise ValueError("different Game Set outcomes")
     fighters=unique(((int(f),int(p)),(int(s),int(d,16))) for p,s,f,d in re.findall(
-        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log))
+        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log) if final is None or int(f)<=final)
     poses=unique(((int(f),int(p)),(int(x,16),int(y,16),int(a))) for f,p,x,y,a in re.findall(
-        r"pose frame=(\d+) port=(\d+) x=([a-f0-9]+) y=([a-f0-9]+) lr=[a-f0-9]+ action=(\d+)",log))
+        r"pose frame=(\d+) port=(\d+) x=([a-f0-9]+) y=([a-f0-9]+) lr=[a-f0-9]+ action=(\d+)",log) if final is None or int(f)<=final)
     seeds=unique((int(f),[int(x,16) for x in (a,b,c)]) for f,a,b,c in re.findall(
         r"state frame=(\d+) rng=([a-f0-9]+),([a-f0-9]+),([a-f0-9]+)",log))
     # boLoopTick captures the RNG at entry to F (desktop end of F-1).
     # tickMatch captures fighters after simulation of F (desktop end of F).
     first=180
     last=min(max(desktop),max(seeds))
+    if final is not None:
+        if last<final: raise ValueError("incomplete Game Set trace")
+        last=final
     if last<360:
         raise ValueError("insufficient mixed simulation evidence")
     mismatches=[]
@@ -42,6 +55,11 @@ def audit(evidence):
         for port in range(2):
             key=frame,port
             pc=row[11][6*port:6*port+6]
+            if final and pc[2]==0 and key not in fighters and key not in poses:
+                # Legacy captures omit a fighter after its last stock.
+                # Require the independently recorded result for that slot.
+                if frame>=final-1 and int((a,b)[port])==0:
+                    continue
             if key not in fighters or key not in poses:
                 missing.append(frame)
                 continue

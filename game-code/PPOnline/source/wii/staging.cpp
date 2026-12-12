@@ -326,6 +326,51 @@ struct GameScheduler {
         p[1]=next;
     }
 };
+static bool captureStart() {
+    StartData& s=room.startData;
+    s.flags=s.used=s.count=0;
+    unsigned app=*(volatile unsigned*)0x8059ffac;
+    unsigned stage=*(volatile unsigned*)0x80b8a428;
+    GameScheduler local={*(volatile unsigned*)0x805a0068};
+    if(!validRange(app,0x104) || !validRange(local.base,0x130)) return false;
+    s.positions=validRange(stage,0x1c4);
+    if(s.positions) for(unsigned i=0;i<4;++i)
+        s.points[i]=*(volatile unsigned*)(stage+0x1b4+4*i);
+    for(unsigned i=0;i<6;++i) s.frame[i]=((volatile unsigned*)0x901812a0)[i];
+    if(s.frame[1]!=1 || s.frame[5]<=1) return false;
+    s.app=*(volatile unsigned*)(app+0x100);
+    s.rng[0]=*(volatile unsigned*)0x805a00bc;
+    s.rng[1]=*(volatile unsigned*)0x805a0424;
+    s.rng[2]=*(volatile unsigned*)0x8059ff58;
+    s.serial=*(volatile unsigned*)0x8059c668;
+    for(unsigned list=0;list<71;++list) {
+        unsigned node,prev=0;
+        if(!local.head(list,node)) return false;
+        while(node) {
+            unsigned next;
+            if(!local.next(list,node,prev,next) || ++s.count>768 ||
+               s.used+49>sizeof s.names) return false;
+            unsigned addr=*(volatile unsigned*)node;
+            if(addr && !validRange(addr&~3u,52)) return false;
+            unsigned length=s.used++;
+            const char* name=(const char*)addr;
+            unsigned n=0;
+            while(addr && name[n]) {
+                unsigned char ch=name[n++];
+                if(n>48 || ch<32 || ch>=127 || ch==92 || ch==34) return false;
+                s.names[s.used++]=ch;
+            }
+            s.names[length]=char(n);
+            prev=node;
+            node=next;
+        }
+        if(s.used>=sizeof s.names) return false;
+        s.names[s.used++]=char(255);
+    }
+    s.flags=15;
+    OSReport("[BO-Wii] host captured tasks=%u bytes=%u\n",s.count,s.used);
+    return s.count!=0;
+}
 static bool applyStart() {
     const auto& s=room.startData;
     if(!room.haveStart || s.flags!=15 || s.holds[0] || s.holds[1] ||
@@ -396,10 +441,13 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
         const unsigned char suffix[]={0,0,0,120,2};
         memcpy(values+size,suffix,5);
         auto hash=XXH3_64bits(buffer,133+size+5);
-        if(!room.match.host && !room.barrier.local.atS) {
+        if(!room.barrier.local.atS) {
             unsigned persistent=*(volatile unsigned*)0x901812b4;
             OSReport("[BO-Wii] frame one persistent=%u\n",persistent);
-            if(persistent>1 && room.barrier.enter(unsigned(hash>>32),unsigned(hash),false)) {
+            bool host=room.match.host;
+            if(host && persistent>1) room.haveStart=captureStart();
+            if(persistent>1 && (!host || room.haveStart) &&
+               room.barrier.enter(unsigned(hash>>32),unsigned(hash),host)) {
                 unsigned start,now;
                 asm volatile("mftb %0":"=r"(start));
                 do {
@@ -412,7 +460,7 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
                 OSReport("[BO-Wii] host sync=%u packets=%u flags=%u names=%u bytes=%u peer=%u mask=%x\n",
                          room.haveStart,room.startPackets,room.startData.flags,room.startData.count,
                          room.startData.used,room.peerStatus.atS,room.parts.mask);
-                if(room.haveStart && applyStart()) {
+                if(room.haveStart && (host || applyStart())) {
                     auto& barrier=room.barrier;
                     barrier.local.applied=true;
                     room.sent-=50;
@@ -420,7 +468,7 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
                         asm volatile("mftb %0":"=r"(now));
                         unsigned elapsed=(now-start)/60750;
                         if(elapsed>4000 || room.step(clockMs+elapsed)!=BothLocked) break;
-                        barrier.observe(room.peerStatus,false,clockMs+elapsed,room.rtt,false);
+                        barrier.observe(room.peerStatus,host,clockMs+elapsed,room.rtt,false);
                         if(barrier.countdown || barrier.mismatch) break;
                         OSSleepTicks(60750);
                     }
@@ -441,7 +489,7 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
         OSReport("[BO-Wii] code offset=%d data=%s\n",i,hex);
     }
 }
-bool traceDesktop() { return cfg.version>=19 && !room.match.host; }
+bool traceDesktop() { return cfg.version>=19; }
 void stagingInit(unsigned char* init) {
     if(cfg.version<19 || !menu.inRoom) return;
     // Seed before scene creation as well as taking the validated host
@@ -469,7 +517,7 @@ static bool desktopStart() {
         asm volatile("mftb %0":"=r"(now));
         unsigned elapsed=(now-start)/60750;
         if(elapsed>6000 || room.step(clockMs+elapsed)!=BothLocked) break;
-        if(b.observe(room.peerStatus,false,clockMs+elapsed,room.rtt,link1v1.ready())) {
+        if(b.observe(room.peerStatus,room.match.host,clockMs+elapsed,room.rtt,link1v1.ready())) {
             // The first pad poll is still in this callback. Its clock must
             // include the time already spent at the start barrier.
             clockMs+=elapsed;
@@ -487,7 +535,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     static bool failed;
     bool desktop=cfg.version>=19;
     if(desktop && mm && room.barrier.countdown) return;
-    if(desktop && (room.match.host || !room.barrier.countdown || game<120)) {
+    if(desktop && (!room.barrier.countdown || game<120)) {
         if(game==1 && last!=1) inspectSetup(mm,rules);
         if(room.match.host && !room.haveInit && mm) {
             memcpy(room.init,mm+8,sizeof room.init);

@@ -695,10 +695,10 @@ index 0000000..61af119
 +}
 diff --git a/game-code/PPOnline/include/wii/udp.h b/game-code/PPOnline/include/wii/udp.h
 new file mode 100644
-index 0000000..c03ee2f
+index 0000000..4f01688
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/udp.h
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,122 @@
 +#pragma once
 +
 +namespace wii {
@@ -710,7 +710,11 @@ index 0000000..c03ee2f
 +    bool same(Endpoint b) const { return ip == b.ip && port == b.port; }
 +};
 +
++#ifdef WII_STAGING
++enum { MaxUdp = 1472, Slots = 8 };
++#else
 +enum { MaxUdp = 1472, Slots = 4 };
++#endif
 +struct Packet {
 +    Endpoint source;
 +    unsigned size;
@@ -972,7 +976,7 @@ index 132efa7..df860de 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..7aa4b8c 100644
+index 63937a7..ebf31b0 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -1001,7 +1005,7 @@ index 63937a7..7aa4b8c 100644
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
 +#ifdef WII_STAGING
-+            if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && *stocks>0) {
++            if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
 +                OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
 +                // Same read-only chain as the desktop harness read_entry.
 +                u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
@@ -1371,10 +1375,10 @@ index 0000000..414910b
 +}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..9dd65f0
+index 0000000..1b0dde2
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,349 @@
 +#include "wii/lobby.h"
 +#include "wii/link.h"
 +namespace wii {
@@ -1391,7 +1395,11 @@ index 0000000..9dd65f0
 +}
 +namespace {
 +struct Out {
++#ifdef WII_STAGING
++    char data[16386];
++#else
 +    char data[1082];
++#endif
 +    unsigned n;
 +    void put(char c) { if(n<sizeof(data)) data[n++]=c; }
 +    void str(const char* s) { while(*s) put(*s++); }
@@ -1406,8 +1414,51 @@ index 0000000..9dd65f0
 +    void flag(bool b) { str(b?"true":"false"); }
 +    bool send(Transport& net) { return n<sizeof(data) && net.send(data,n); }
 +};
++#ifdef WII_STAGING
++bool startFields(Out& o,const StartData& s) {
++    if(s.flags!=15 || s.used>sizeof s.names) return false;
++    o.str(R"(,"ports":3,"sync":{"game_frame":")");
++    for(unsigned x:s.frame) o.hex(x,8);
++    o.str(R"(","app":)"); o.num(s.app);
++    o.str(R"(,"serial":)"); o.num(s.serial);
++    o.str(R"(,"rng":[)");
++    for(unsigned i=0;i<3;++i) { if(i) o.put(','); o.num(s.rng[i]); }
++    o.put(']');
++    if(s.positions) {
++        o.str(R"(,"start_pos":[)");
++        for(unsigned i=0;i<4;++i) { if(i) o.put(','); o.num(s.points[i]); }
++        o.put(']');
++    }
++    o.str(R"(},"holds":[0,0,0,0],"tasks":[)");
++    unsigned cursor=0,count=0;
++    for(unsigned list=0;list<71;++list) {
++        if(list) o.put(',');
++        o.put('[');
++        bool first=true;
++        while(true) {
++            if(cursor>=s.used) return false;
++            unsigned n=(unsigned char)s.names[cursor++];
++            if(n==255) break;
++            if(n>48 || cursor+n>s.used || ++count>768) return false;
++            if(!first) o.put(',');
++            first=false;
++            o.put('"');
++            while(n--) {
++                unsigned char c=s.names[cursor++];
++                if(c<32 || c>=127 || c=='"' || c=='\\') return false;
++                o.put(c);
++            }
++            o.put('"');
++        }
++        o.put(']');
++    }
++    o.put(']');
++    return count && count==s.count && cursor==s.used;
++}
++#endif
++// Shared on the single game thread only.
++static Out o;
 +bool announce(Lobby& l) {
-+    Out o;
 +    o.n=0;
 +    o.str(R"(C{"t":"st","v":1,"sp":1,"slot":)"); o.num(l.match.localPort-1);
 +    o.str(R"(,"host":)"); o.flag(l.match.host);
@@ -1420,6 +1471,9 @@ index 0000000..9dd65f0
 +    o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
 +    if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
 +    if(l.match.host && l.agreed.configured) {
++#ifdef WII_STAGING
++        if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
++#endif
 +        if(l.haveInit) {
 +            o.str(R"(,"init_match":0,"init":")");
 +            for(unsigned char b:l.init) o.hex(b,2);
@@ -1455,17 +1509,19 @@ index 0000000..9dd65f0
 +    for(unsigned char b:p.controls) { o.put(hex[b>>4]); o.put(hex[b&15]); }
 +    o.str("\"}}");
 +    // Older desktop builds cannot reassemble 548-byte pieces.
-+    if(o.n<=548 || !l.peerSmallPieces) return o.send(*l.net);
++    const unsigned stride=l.peerSmallPieces?541:1193;
++    if(o.n<=stride+7) return o.send(*l.net);
 +    if(o.n>=sizeof(o.data)) return false;
 +    // Strip C. F headers contain the little-endian message ID, index and count.
 +    unsigned id=++l.sequence;
-+    unsigned char part[548]={'F'};
++    unsigned char part[1200]={'F'};
 +    for(unsigned j=0;j<4;++j) part[1+j]=(unsigned char)(id>>(8*j));
-+    part[6]=2;
-+    for(unsigned index=0;index<2;++index) {
++    part[6]=(o.n-2)/stride+1;
++    for(unsigned index=0;index<part[6];++index) {
 +        part[5]=(unsigned char)index;
-+        unsigned len=index?o.n-542:541;
-+        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*541+j];
++        unsigned len=o.n-1-index*stride;
++        if(len>stride) len=stride;
++        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*stride+j];
 +        if(!l.net->send(part,len+7)) return false;
 +    }
 +    return true;
@@ -1666,7 +1722,6 @@ index 0000000..9dd65f0
 +}
 +void Lobby::leave() {
 +    if(state==Left || state==Silent) return;
-+    Out o;
 +    o.n=0;
 +    o.str(R"(C{"t":"leave","v":1,"slot":)"); o.num(match.localPort-1); o.put('}');
 +    for(unsigned i=0;i<3;++i) if(!o.send(*net)) break;
@@ -2662,10 +2717,10 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..1170204
+index 0000000..b9475d4
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,718 @@
+@@ -0,0 +1,766 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/menu_key.h"
@@ -2994,6 +3049,51 @@ index 0000000..1170204
 +        p[1]=next;
 +    }
 +};
++static bool captureStart() {
++    StartData& s=room.startData;
++    s.flags=s.used=s.count=0;
++    unsigned app=*(volatile unsigned*)0x8059ffac;
++    unsigned stage=*(volatile unsigned*)0x80b8a428;
++    GameScheduler local={*(volatile unsigned*)0x805a0068};
++    if(!validRange(app,0x104) || !validRange(local.base,0x130)) return false;
++    s.positions=validRange(stage,0x1c4);
++    if(s.positions) for(unsigned i=0;i<4;++i)
++        s.points[i]=*(volatile unsigned*)(stage+0x1b4+4*i);
++    for(unsigned i=0;i<6;++i) s.frame[i]=((volatile unsigned*)0x901812a0)[i];
++    if(s.frame[1]!=1 || s.frame[5]<=1) return false;
++    s.app=*(volatile unsigned*)(app+0x100);
++    s.rng[0]=*(volatile unsigned*)0x805a00bc;
++    s.rng[1]=*(volatile unsigned*)0x805a0424;
++    s.rng[2]=*(volatile unsigned*)0x8059ff58;
++    s.serial=*(volatile unsigned*)0x8059c668;
++    for(unsigned list=0;list<71;++list) {
++        unsigned node,prev=0;
++        if(!local.head(list,node)) return false;
++        while(node) {
++            unsigned next;
++            if(!local.next(list,node,prev,next) || ++s.count>768 ||
++               s.used+49>sizeof s.names) return false;
++            unsigned addr=*(volatile unsigned*)node;
++            if(addr && !validRange(addr&~3u,52)) return false;
++            unsigned length=s.used++;
++            const char* name=(const char*)addr;
++            unsigned n=0;
++            while(addr && name[n]) {
++                unsigned char ch=name[n++];
++                if(n>48 || ch<32 || ch>=127 || ch==92 || ch==34) return false;
++                s.names[s.used++]=ch;
++            }
++            s.names[length]=char(n);
++            prev=node;
++            node=next;
++        }
++        if(s.used>=sizeof s.names) return false;
++        s.names[s.used++]=char(255);
++    }
++    s.flags=15;
++    OSReport("[BO-Wii] host captured tasks=%u bytes=%u\n",s.count,s.used);
++    return s.count!=0;
++}
 +static bool applyStart() {
 +    const auto& s=room.startData;
 +    if(!room.haveStart || s.flags!=15 || s.holds[0] || s.holds[1] ||
@@ -3064,10 +3164,13 @@ index 0000000..1170204
 +        const unsigned char suffix[]={0,0,0,120,2};
 +        memcpy(values+size,suffix,5);
 +        auto hash=XXH3_64bits(buffer,133+size+5);
-+        if(!room.match.host && !room.barrier.local.atS) {
++        if(!room.barrier.local.atS) {
 +            unsigned persistent=*(volatile unsigned*)0x901812b4;
 +            OSReport("[BO-Wii] frame one persistent=%u\n",persistent);
-+            if(persistent>1 && room.barrier.enter(unsigned(hash>>32),unsigned(hash),false)) {
++            bool host=room.match.host;
++            if(host && persistent>1) room.haveStart=captureStart();
++            if(persistent>1 && (!host || room.haveStart) &&
++               room.barrier.enter(unsigned(hash>>32),unsigned(hash),host)) {
 +                unsigned start,now;
 +                asm volatile("mftb %0":"=r"(start));
 +                do {
@@ -3080,7 +3183,7 @@ index 0000000..1170204
 +                OSReport("[BO-Wii] host sync=%u packets=%u flags=%u names=%u bytes=%u peer=%u mask=%x\n",
 +                         room.haveStart,room.startPackets,room.startData.flags,room.startData.count,
 +                         room.startData.used,room.peerStatus.atS,room.parts.mask);
-+                if(room.haveStart && applyStart()) {
++                if(room.haveStart && (host || applyStart())) {
 +                    auto& barrier=room.barrier;
 +                    barrier.local.applied=true;
 +                    room.sent-=50;
@@ -3088,7 +3191,7 @@ index 0000000..1170204
 +                        asm volatile("mftb %0":"=r"(now));
 +                        unsigned elapsed=(now-start)/60750;
 +                        if(elapsed>4000 || room.step(clockMs+elapsed)!=BothLocked) break;
-+                        barrier.observe(room.peerStatus,false,clockMs+elapsed,room.rtt,false);
++                        barrier.observe(room.peerStatus,host,clockMs+elapsed,room.rtt,false);
 +                        if(barrier.countdown || barrier.mismatch) break;
 +                        OSSleepTicks(60750);
 +                    }
@@ -3109,7 +3212,7 @@ index 0000000..1170204
 +        OSReport("[BO-Wii] code offset=%d data=%s\n",i,hex);
 +    }
 +}
-+bool traceDesktop() { return cfg.version>=19 && !room.match.host; }
++bool traceDesktop() { return cfg.version>=19; }
 +void stagingInit(unsigned char* init) {
 +    if(cfg.version<19 || !menu.inRoom) return;
 +    // Seed before scene creation as well as taking the validated host
@@ -3137,7 +3240,7 @@ index 0000000..1170204
 +        asm volatile("mftb %0":"=r"(now));
 +        unsigned elapsed=(now-start)/60750;
 +        if(elapsed>6000 || room.step(clockMs+elapsed)!=BothLocked) break;
-+        if(b.observe(room.peerStatus,false,clockMs+elapsed,room.rtt,link1v1.ready())) {
++        if(b.observe(room.peerStatus,room.match.host,clockMs+elapsed,room.rtt,link1v1.ready())) {
 +            // The first pad poll is still in this callback. Its clock must
 +            // include the time already spent at the start barrier.
 +            clockMs+=elapsed;
@@ -3155,7 +3258,7 @@ index 0000000..1170204
 +    static bool failed;
 +    bool desktop=cfg.version>=19;
 +    if(desktop && mm && room.barrier.countdown) return;
-+    if(desktop && (room.match.host || !room.barrier.countdown || game<120)) {
++    if(desktop && (!room.barrier.countdown || game<120)) {
 +        if(game==1 && last!=1) inspectSetup(mm,rules);
 +        if(room.match.host && !room.haveInit && mm) {
 +            memcpy(room.init,mm+8,sizeof room.init);
@@ -3755,10 +3858,10 @@ index 0000000..5fa6083
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..2bd554c
+index 0000000..bf84cc5
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,239 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -3782,7 +3885,7 @@ index 0000000..2bd554c
 +        # Desktop only. Match the Qt default and record the known Wi-Fi
 +        # CSS warnings (docs/game-code.md). Never change stock Wii checks.
 +        cfg["Interface"]={"UsePanicHandlers":False}
-+    inst=G.make_instance("wii-desktop-peer",dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
++    inst=G.make_instance("wii-desktop-peer-"+evidence.name,dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
 +    user=inst.user_dir
 +    inst.boot="netplay"
 +    path=user/"Online/user.json"
@@ -3841,7 +3944,7 @@ index 0000000..2bd554c
 +            from test_online_game import Game,ppom
 +            from ppharness import brawl as B
 +            inst.client=c
-+            g=Game(inst,SimpleNamespace(display_name="Blue"),evidence)
++            g=Game(inst,SimpleNamespace(display_name="Red" if evidence.name=="desktop-0" else "Blue"),evidence)
 +            g.shot=lambda name: print("Desktop menu",name,flush=True)
 +            c.online_session_backend("gameplay")
 +            if "--stream" in sys.argv:
@@ -3919,6 +4022,11 @@ index 0000000..2bd554c
 +                            # Stop the session before quitting Dolphin so the desktop
 +                            # flushes the last buffered GPRU controller records.
 +                            c.call("gprb_stop")
++                            until=time.monotonic()+5
++                            while c.call("gprb_status").get("phase")=="running":
++                                if time.monotonic()>=until:
++                                    raise RuntimeError("desktop session did not stop")
++                                time.sleep(.05)
 +                            return True
 +                    if phase not in phases:
 +                        print("Desktop phase",phase,flush=True)
@@ -4155,10 +4263,10 @@ index 0000000..188fa6e
 +}
 diff --git a/game-code/PPOnline/tests/mixed_trace.py b/game-code/PPOnline/tests/mixed_trace.py
 new file mode 100644
-index 0000000..98d7596
+index 0000000..bb22841
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_trace.py
-@@ -0,0 +1,84 @@
+@@ -0,0 +1,102 @@
 +"""Compare the installed desktop's corrected trace with Wii game observations."""
 +import json
 +import re
@@ -4177,16 +4285,29 @@ index 0000000..98d7596
 +    rows=json.loads((evidence/"frames.json").read_text())
 +    desktop=unique((r[0],r) for r in rows)
 +    log=(evidence/"0/network.log").read_text()
++    # During the Game Set animation the counter freezes while poses
++    # continue to change. Bound observations at the reported game result.
++    results=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([a-f0-9]+),([a-f0-9]+)",log)
++    final=None
++    if results:
++        (f,stage,a,b,da,db),=results
++        final=int(f)
++        pc=desktop[final][11]
++        if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
++            raise ValueError("different Game Set outcomes")
 +    fighters=unique(((int(f),int(p)),(int(s),int(d,16))) for p,s,f,d in re.findall(
-+        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log))
++        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log) if final is None or int(f)<=final)
 +    poses=unique(((int(f),int(p)),(int(x,16),int(y,16),int(a))) for f,p,x,y,a in re.findall(
-+        r"pose frame=(\d+) port=(\d+) x=([a-f0-9]+) y=([a-f0-9]+) lr=[a-f0-9]+ action=(\d+)",log))
++        r"pose frame=(\d+) port=(\d+) x=([a-f0-9]+) y=([a-f0-9]+) lr=[a-f0-9]+ action=(\d+)",log) if final is None or int(f)<=final)
 +    seeds=unique((int(f),[int(x,16) for x in (a,b,c)]) for f,a,b,c in re.findall(
 +        r"state frame=(\d+) rng=([a-f0-9]+),([a-f0-9]+),([a-f0-9]+)",log))
 +    # boLoopTick captures the RNG at entry to F (desktop end of F-1).
 +    # tickMatch captures fighters after simulation of F (desktop end of F).
 +    first=180
 +    last=min(max(desktop),max(seeds))
++    if final is not None:
++        if last<final: raise ValueError("incomplete Game Set trace")
++        last=final
 +    if last<360:
 +        raise ValueError("insufficient mixed simulation evidence")
 +    mismatches=[]
@@ -4203,6 +4324,11 @@ index 0000000..98d7596
 +        for port in range(2):
 +            key=frame,port
 +            pc=row[11][6*port:6*port+6]
++            if final and pc[2]==0 and key not in fighters and key not in poses:
++                # Legacy captures omit a fighter after its last stock.
++                # Require the independently recorded result for that slot.
++                if frame>=final-1 and int((a,b)[port])==0:
++                    continue
 +            if key not in fighters or key not in poses:
 +                missing.append(frame)
 +                continue
@@ -4472,10 +4598,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..aa1de48
+index 0000000..0f8b0d4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,234 @@
+@@ -0,0 +1,253 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -4587,7 +4713,15 @@ index 0000000..aa1de48
 +    print("Evidence",evidence,flush=True)
 +    identities=[None,None]
 +    stop=evidence/"finished"
++    control="--desktop-control" in sys.argv
++    if control and (not desktop or "--desktop-menu" not in sys.argv or forced):
++        raise ValueError("desktop control requires two automatic desktop seats")
 +    def seat(i):
++        if control:
++            from desktop_peer import search
++            folder=evidence/f"desktop-{i}"
++            folder.mkdir()
++            return search(netplay,(red,blue)[i],(blue,red)[i]["connectCode"],runner,folder,unranked)
 +        if desktop and i:
 +            from desktop_peer import search
 +            try:
@@ -4630,7 +4764,7 @@ index 0000000..aa1de48
 +                            "-StopFile",stop,"-Seconds","360" if game else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out],check=True)
 +            time.sleep(2)  # Allow the stopped process to release shader files.
 +            log=(user/"Logs/dolphin.log").read_text(errors="replace")
-+            if game:
++            if game or (desktop and "--full-set" in sys.argv):
 +                found=re.findall(r"\[BO-Result\] id=([^\s]{1,127}) port=([12])",log)
 +                if len(found)==1:
 +                    identities[i]=found[0]
@@ -4653,6 +4787,8 @@ index 0000000..aa1de48
 +                print("Wii states",[line.split("[BO-Wii] ")[-1] for line in relevant
 +                     if "[BO-Wii] ticket=" in line or "desktop lobby" in line])
 +                if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
++                    addresses=re.findall(r"(?:SRR0|DAR|DSISR|PC)\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})",log)
++                    print("Wii fault addresses",addresses[-12:])
 +                    raise ValueError("Wii memory fault")
 +                if "--desktop-menu" in sys.argv and "desktop match frame=" not in log:
 +                    raise ValueError("Wii gameplay entry missing")
@@ -4675,6 +4811,13 @@ index 0000000..aa1de48
 +            return any("verified=600" in l and " hints=0" not in l for l in relevant)
 +    with relay(jitter), ThreadPoolExecutor(2) as pool:
 +        ok=list(pool.map(seat,(0,1)))
++    if control:
++        if not all(ok):
++            raise RuntimeError(f"Desktop control incomplete {ok}")
++        warnings=[i for i in (0,1) if (evidence/f"desktop-{i}/desktop-unexpected-warning").exists()]
++        if warnings: raise ValueError(f"desktop-only baseline memory warning at seats {warnings}")
++        print("PASS desktop-only control")
++        return None
 +    if not all(ok):
 +        raise RuntimeError(f"Native P2P not confirmed {ok}")
 +    if desktop:
@@ -4698,6 +4841,8 @@ index 0000000..aa1de48
 +                    raise ValueError("game state parity failed")
 +            if "--full-set" in sys.argv and "[BO-Wii] final frame=" not in log:
 +                raise ValueError("no native Game Set")
++        if "--full-set" in sys.argv and "--stream" in sys.argv:
++            return evidence,identities,red["uid"]
 +        if (evidence/"desktop-unexpected-warning").exists():
 +            raise ValueError("unexpected desktop memory warning")
 +        if "--desktop-menu" not in sys.argv:
@@ -4712,10 +4857,10 @@ index 0000000..aa1de48
 +        return evidence,identities
 diff --git a/game-code/PPOnline/tests/stock_stats.py b/game-code/PPOnline/tests/stock_stats.py
 new file mode 100644
-index 0000000..e60df1a
+index 0000000..e62f687
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_stats.py
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,67 @@
 +"""Submit only matching 1v1 stock results to the disposable local service."""
 +import math
 +import re
@@ -4727,7 +4872,7 @@ index 0000000..e60df1a
 +    if len(rows)!=1:
 +        raise ValueError("expected one completed stock game")
 +    frame,stage,a,b,da,db=rows[0]
-+    if re.findall(r"game set frame=(\d+)",log)!=[frame] or int(frame)<240 or stage!="1":
++    if re.findall(r"game set frame=(\d+)",log)!=[frame] or int(frame)<240 or not 1<=int(stage)<=127:
 +        raise ValueError("unexpected match settings or end frame")
 +    stocks=(int(a),int(b))
 +    damage=struct.unpack(">ff",bytes.fromhex(da+db))
@@ -4738,14 +4883,22 @@ index 0000000..e60df1a
 +    winner=None if draw else int(stocks[1]>stocks[0] or (stocks[0]==stocks[1] and damage[1]<damage[0]))
 +    return int(frame),int(stage),stocks,damage,winner
 +
-+def report(evidence,identities,paired,mode):
-+    if mode not in ("direct","unranked") or len(identities)!=2 or None in identities:
++def report(evidence,identities,paired,mode,*,native_uid=None,desktop_reports=None):
++    if mode not in ("direct","unranked") or len(identities)!=2 or (native_uid is None and None in identities):
 +        raise ValueError("missing match assignment")
-+    (mid,a),(other,b)=identities
++    mixed=native_uid is not None
++    if mixed:
++        paired=sorted(paired,key=lambda pair:pair[2]["uid"]!=native_uid)
++        if paired[0][2]["uid"]!=native_uid or identities[0] is None or identities[1] is not None:
++            raise ValueError("missing native result identity")
++        mid,a=identities[0]
++        other,b=mid,str(3-int(a))
++    else:
++        (mid,a),(other,b)=identities
 +    if mid!=other or not mid or {a,b}!={"1","2"}:
 +        raise ValueError("conflicting match assignments")
-+    results=[outcome((evidence/str(i)/"network.log").read_text(encoding="utf8")) for i in range(2)]
-+    if results[0]!=results[1]:
++    results=[outcome((evidence/str(i)/"network.log").read_text(encoding="utf8")) for i in range(1 if mixed else 2)]
++    if not mixed and results[0]!=results[1]:
 +        raise ValueError("conflicting end states")
 +    frames,stage,stocks,damage,port=results[0]
 +    winner=None if port is None else paired[[a,b].index(str(port+1))][2]["uid"]
@@ -4754,7 +4907,14 @@ index 0000000..e60df1a
 +        raise ValueError("expected two different accounts")
 +    players=[dict(uid=paired[i][2]["uid"],stocksRemaining=stocks[int(slot)-1],
 +                  damage=damage[int(slot)-1]) for i,slot in enumerate((a,b))]
-+    for i in (0,1,0):
++    if mixed:
++        # Only submit the Wii result. The desktop client must report for
++        # itself to the disposable local service before checking history.
++        rows=[r.split("|") for r in desktop_reports.splitlines() if r]
++        if len(rows)!=1 or rows[0][:4]!=[mid,paired[1][2]["uid"],winner or "",str(stage)]:
++            raise ValueError("missing or conflicting independent desktop game report")
++        print("PASS desktop submitted matching winner and stage",flush=True)
++    for i in ((0,0) if mixed else (0,1,0)):
 +        player=paired[i][2]
 +        request("ranked/report-game",dict(uid=player["uid"],playKey=player["playKey"],
 +            matchId=mid,winner=winner,gameIndex=1,stageId=stage,durationFrames=frames,players=players,engine="wii-native"))
@@ -4764,7 +4924,8 @@ index 0000000..e60df1a
 +            row,=[m for m in page["matches"] if m["matchId"]==mid]
 +            assert row["mode"]==mode and not row["ranked"]
 +            assert {p["uid"]:p["wins"] for p in row["players"]}==wins
-+            assert all(p.get("platform")=="wii" for p in row["players"])
++            assert {p["uid"] for p in row["players"] if p.get("platform")=="wii"}==(
++                {native_uid} if mixed else set(wins))
 +    print("PASS verified",mode,"stock result, winner port",port+1 if port is not None else "draw","stocks",stocks,
 +          "damage",damage,"four histories, Wii badges, retry deduplication")
 diff --git a/game-code/PPOnline/tests/test_desktop_setup.py b/game-code/PPOnline/tests/test_desktop_setup.py
@@ -5469,10 +5630,10 @@ index 0000000..ecf6dd8
 +print("PASS 100000 pad comparisons, 8192 variant cases, 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..a0df346
+index 0000000..7cc877b
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,147 @@
+@@ -0,0 +1,156 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -5564,7 +5725,14 @@ index 0000000..a0df346
 +        if "--stock" in sys.argv:
 +            from stock_pair import run_pair
 +            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv,"--desktop" in sys.argv)
-+            if paired and result:
++            if result and len(result)==3:
++                if not paired: raise RuntimeError("mixed history requires --new-accounts")
++                evidence,ids,native_uid=result
++                from stock_stats import report
++                reports=s.psql(cfg,"SELECT match_id,reporter,winner,stage_id FROM game_reports WHERE game_index=1")
++                report(evidence,ids,paired,"unranked" if "--unranked" in sys.argv else "direct",
++                       native_uid=native_uid,desktop_reports=reports)
++            elif paired and result:
 +                from stock_stats import report
 +                report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")
 +            for pc,console,profile in paired:
@@ -5574,6 +5742,8 @@ index 0000000..a0df346
 +                request("me",token=console,expect=401)
 +                assert profile==request("me/user-json",token=pc)
 +            if paired: print("PASS both sessions retained and PC survives game logout")
++            if result and len(result)==3 and (evidence/"desktop-unexpected-warning").exists():
++                raise ValueError("unexpected desktop memory warning")
 +            raise SystemExit(0)
 +        pc=sessions["Red"]
 +        second=identity("Red")

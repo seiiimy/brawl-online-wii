@@ -9,7 +9,7 @@ def outcome(log):
     if len(rows)!=1:
         raise ValueError("expected one completed stock game")
     frame,stage,a,b,da,db=rows[0]
-    if re.findall(r"game set frame=(\d+)",log)!=[frame] or int(frame)<240 or stage!="1":
+    if re.findall(r"game set frame=(\d+)",log)!=[frame] or int(frame)<240 or not 1<=int(stage)<=127:
         raise ValueError("unexpected match settings or end frame")
     stocks=(int(a),int(b))
     damage=struct.unpack(">ff",bytes.fromhex(da+db))
@@ -20,14 +20,22 @@ def outcome(log):
     winner=None if draw else int(stocks[1]>stocks[0] or (stocks[0]==stocks[1] and damage[1]<damage[0]))
     return int(frame),int(stage),stocks,damage,winner
 
-def report(evidence,identities,paired,mode):
-    if mode not in ("direct","unranked") or len(identities)!=2 or None in identities:
+def report(evidence,identities,paired,mode,*,native_uid=None,desktop_reports=None):
+    if mode not in ("direct","unranked") or len(identities)!=2 or (native_uid is None and None in identities):
         raise ValueError("missing match assignment")
-    (mid,a),(other,b)=identities
+    mixed=native_uid is not None
+    if mixed:
+        paired=sorted(paired,key=lambda pair:pair[2]["uid"]!=native_uid)
+        if paired[0][2]["uid"]!=native_uid or identities[0] is None or identities[1] is not None:
+            raise ValueError("missing native result identity")
+        mid,a=identities[0]
+        other,b=mid,str(3-int(a))
+    else:
+        (mid,a),(other,b)=identities
     if mid!=other or not mid or {a,b}!={"1","2"}:
         raise ValueError("conflicting match assignments")
-    results=[outcome((evidence/str(i)/"network.log").read_text(encoding="utf8")) for i in range(2)]
-    if results[0]!=results[1]:
+    results=[outcome((evidence/str(i)/"network.log").read_text(encoding="utf8")) for i in range(1 if mixed else 2)]
+    if not mixed and results[0]!=results[1]:
         raise ValueError("conflicting end states")
     frames,stage,stocks,damage,port=results[0]
     winner=None if port is None else paired[[a,b].index(str(port+1))][2]["uid"]
@@ -36,7 +44,14 @@ def report(evidence,identities,paired,mode):
         raise ValueError("expected two different accounts")
     players=[dict(uid=paired[i][2]["uid"],stocksRemaining=stocks[int(slot)-1],
                   damage=damage[int(slot)-1]) for i,slot in enumerate((a,b))]
-    for i in (0,1,0):
+    if mixed:
+        # Only submit the Wii result. The desktop client must report for
+        # itself to the disposable local service before checking history.
+        rows=[r.split("|") for r in desktop_reports.splitlines() if r]
+        if len(rows)!=1 or rows[0][:4]!=[mid,paired[1][2]["uid"],winner or "",str(stage)]:
+            raise ValueError("missing or conflicting independent desktop game report")
+        print("PASS desktop submitted matching winner and stage",flush=True)
+    for i in ((0,0) if mixed else (0,1,0)):
         player=paired[i][2]
         request("ranked/report-game",dict(uid=player["uid"],playKey=player["playKey"],
             matchId=mid,winner=winner,gameIndex=1,stageId=stage,durationFrames=frames,players=players,engine="wii-native"))
@@ -46,6 +61,7 @@ def report(evidence,identities,paired,mode):
             row,=[m for m in page["matches"] if m["matchId"]==mid]
             assert row["mode"]==mode and not row["ranked"]
             assert {p["uid"]:p["wins"] for p in row["players"]}==wins
-            assert all(p.get("platform")=="wii" for p in row["players"])
+            assert {p["uid"] for p in row["players"] if p.get("platform")=="wii"}==(
+                {native_uid} if mixed else set(wins))
     print("PASS verified",mode,"stock result, winner port",port+1 if port is not None else "draw","stocks",stocks,
           "damage",damage,"four histories, Wii badges, retry deduplication")

@@ -9,7 +9,11 @@ struct Endpoint {
     bool same(Endpoint b) const { return ip == b.ip && port == b.port; }
 };
 
+#ifdef WII_STAGING
+enum { MaxUdp = 1472, Slots = 8 };
+#else
 enum { MaxUdp = 1472, Slots = 4 };
+#endif
 struct Packet {
     Endpoint source;
     unsigned size;
