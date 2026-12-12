@@ -152,9 +152,50 @@ index 0000000..d2236e6
 +DOL(getBuffer__14gfFileIOHandleFv)
 +DOL(release__14gfFileIOHandleFv)
 +DOL(__dt__14gfFileIOHandleFv)
+diff --git a/game-code/PPOnline/include/wii/early.h b/game-code/PPOnline/include/wii/early.h
+new file mode 100644
+index 0000000..fad9e62
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/early.h
+@@ -0,0 +1,35 @@
++#pragma once
++#include "wii/inputs.h"
++#include "wii/link.h"
++namespace wii {
++// One early opportunity per game tick. The controller thread publishes a
++// complete candidate only while the game thread still wants that frame.
++// A late pass losing the CAS cannot send an alternate authoritative pad.
++struct EarlyPass {
++    enum : unsigned { Committed=0x80000000u };
++    unsigned armed,window;
++    Link::Pad candidate;
++    void arm(unsigned frame,unsigned start) {
++        __atomic_store_n(&window,start,__ATOMIC_RELAXED);
++        __atomic_store_n(&armed,frame,__ATOMIC_RELEASE);
++    }
++    bool capture(unsigned at,unsigned field,const Link::Pad& pad,unsigned& frame) {
++        unsigned f=__atomic_load_n(&armed,__ATOMIC_ACQUIRE);
++        if(f<3 || f>=0x40000000u || pad.data[56] || pad.data[63]!=1) return false;
++        int elapsed=int(at-__atomic_load_n(&window,__ATOMIC_RELAXED));
++        // Fixture delay 3, reduced to 2 for early Wii controller sampling.
++        if(earlyTarget(f-3,f-1,3,elapsed,field)!=int(f)) return false;
++        candidate=pad;
++        candidate.data[57]=candidate.data[58]=candidate.data[59]=0;
++        frame=f;
++        return __atomic_compare_exchange_n(&armed,&f,frame|Committed,false,
++                                           __ATOMIC_RELEASE,__ATOMIC_RELAXED);
++    }
++    bool take(unsigned expected,Link::Pad& pad) {
++        unsigned got=__atomic_exchange_n(&armed,0u,__ATOMIC_ACQUIRE);
++        if(got!=(expected|Committed)) return false;
++        pad=candidate;
++        return true;
++    }
++};
++}
 diff --git a/game-code/PPOnline/include/wii/inputs.h b/game-code/PPOnline/include/wii/inputs.h
 new file mode 100644
-index 0000000..0524c4d
+index 0000000..ec7ebb6
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/inputs.h
 @@ -0,0 +1,16 @@
@@ -168,7 +209,7 @@ index 0000000..0524c4d
 +    bool peerAccepts,clearGone;
 +    unsigned sequence,sent,received;
 +    bool receive(const unsigned char*,unsigned);
-+    bool send(struct Transport&,int frame,const unsigned char* pad);
++    bool send(struct Transport&,int frame,const unsigned char* pad,bool padThread=false);
 +};
 +// In units of the same monotonic clock. The caller excludes resimulation,
 +// host-decoded pads and paused sessions. A missed sample falls back at loop top.
@@ -475,10 +516,10 @@ index 0000000..61af119
 +}
 diff --git a/game-code/PPOnline/include/wii/udp.h b/game-code/PPOnline/include/wii/udp.h
 new file mode 100644
-index 0000000..0da63a9
+index 0000000..c03ee2f
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/udp.h
-@@ -0,0 +1,86 @@
+@@ -0,0 +1,118 @@
 +#pragma once
 +
 +namespace wii {
@@ -516,6 +557,30 @@ index 0000000..0da63a9
 +enum Phase { Idle, Opening, Searching, Switching, Playing, Failed, Closing, Closed };
 +struct Transport {
 +    Ring tx, rx;
++    // Pad thread to network worker. Never compete with the game thread
++    // for ownership of tx. Skip a suggestion if one is still in flight.
++    unsigned earlyReady;
++    unsigned char earlyBytes[82];
++    bool queueEarly(unsigned peer,unsigned frame,const unsigned char* pad) {
++        if(!peer || peer>65535 || frame>=0x40000000u || !pad || state()!=Playing ||
++           __atomic_load_n(&earlyReady,__ATOMIC_ACQUIRE)) return false;
++        // Link::pump's uncompressed one-frame Gekko input packet.
++        unsigned char header[18]={'G',1,(unsigned char)peer,(unsigned char)(peer>>8),0,
++            0,0,0,0,1,0,64,0,0,64,0,0,0};
++        for(unsigned i=0;i<4;++i) header[5+i]=frame>>(8*i);
++        for(unsigned i=0;i<18;++i) earlyBytes[i]=header[i];
++        for(unsigned i=0;i<64;++i) earlyBytes[18+i]=pad[i];
++        __atomic_store_n(&earlyReady,1u,__ATOMIC_RELEASE);
++        return true;
++    }
++    unsigned hintReady;
++    unsigned char hintBytes[74];
++    bool queueHint(const unsigned char (&bytes)[74]) {
++        if(state()!=Playing || __atomic_load_n(&hintReady,__ATOMIC_ACQUIRE)) return false;
++        for(unsigned i=0;i<74;++i) hintBytes[i]=bytes[i];
++        __atomic_store_n(&hintReady,1u,__ATOMIC_RELEASE);
++        return true;
++    }
 +    Endpoint server, peer;
 +    unsigned short port;
 +    unsigned phase, stop;
@@ -546,10 +611,18 @@ index 0000000..0da63a9
 +            if (!tx.front()) { set(Playing); return true; }
 +        } else if (p != Searching && p != Playing) return false;
 +        Endpoint remote = p == Playing ? peer : server;
++        if(p==Playing && __atomic_load_n(&earlyReady,__ATOMIC_ACQUIRE)) {
++            if(io.write(remote,earlyBytes,sizeof(earlyBytes))!=82) ++sendErrors;
++            __atomic_store_n(&earlyReady,0u,__ATOMIC_RELEASE);
++        }
 +        if (Packet* out = tx.front()) {
 +            int n = io.write(remote, out->bytes, out->size);
 +            if (n < 0 || (unsigned)n != out->size) ++sendErrors;
 +            tx.pop();
++        }
++        if(p==Playing && !tx.front() && __atomic_load_n(&hintReady,__ATOMIC_ACQUIRE)) {
++            if(io.write(remote,hintBytes,sizeof(hintBytes))!=74) ++sendErrors;
++            __atomic_store_n(&hintReady,0u,__ATOMIC_RELEASE);
 +        }
 +        Packet* in = rx.reserve();
 +        if (!in || p == Switching) return true;
@@ -885,7 +958,7 @@ index 0000000..340c4ad
 +}
 diff --git a/game-code/PPOnline/source/wii/inputs.cpp b/game-code/PPOnline/source/wii/inputs.cpp
 new file mode 100644
-index 0000000..590a033
+index 0000000..d85f118
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/inputs.cpp
 @@ -0,0 +1,47 @@
@@ -913,17 +986,17 @@ index 0000000..590a033
 +    ++received;
 +    return true;
 +}
-+bool InputLink::send(Transport& net,int frame,const unsigned char* pad) {
++bool InputLink::send(Transport& net,int frame,const unsigned char* pad,bool padThread) {
 +    if(!peerAccepts || !pad || frame<0 || net.state()!=Playing) return false;
 +    // Do not take the last transmit slot from authoritative game traffic.
-+    if(net.tx.head-__atomic_load_n(&net.tx.tail,__ATOMIC_ACQUIRE)>=Slots-1) return false;
++    if(!padThread && net.tx.head-__atomic_load_n(&net.tx.tail,__ATOMIC_ACQUIRE)>=Slots-1) return false;
 +    unsigned char d[74]={'S',1};
 +    for(unsigned i=0;i<4;++i) {
 +        d[2+i]=unsigned(frame)>>(8*i);
 +        d[6+i]=sequence>>(8*i);
 +    }
 +    copyPad(d+10,pad,clearGone);
-+    if(!net.send(d,sizeof d)) return false;
++    if(!(padThread ? net.queueHint(d) : net.send(d,sizeof d))) return false;
 +    ++sequence;
 +    ++sent;
 +    return true;
@@ -2223,12 +2296,13 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..0aabbc6
+index 0000000..3ef1464
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,451 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
++#include "wii/early.h"
 +#include "wii/link.h"
 +#include "wii/play.h"
 +#include "wii/stage_session.h"
@@ -2275,7 +2349,7 @@ index 0000000..0aabbc6
 +        auto& p=local.lockIn;
 +        p.seq=1; p.ready=1; p.game=1; p.charKind=p.cssChar=cfg.seat?7:3;
 +        p.stagePick=cfg.version>=7?1:65; p.asl=cfg.version>=7?0:4; local.lockAslHigh=cfg.version>=7?0:1; p.costume=2;
-+        local.lockPad=cfg.version>=7?0:(cfg.seat?4:0);
++        local.lockPad=(cfg.version<7 || cfg.version>=15) && cfg.seat?4:0;
 +        room.inputs.hint=hint;
 +        selectFromGame(room,local,seen);
 +    }
@@ -2295,7 +2369,7 @@ index 0000000..0aabbc6
 +        if(!stageSession(room,shadow)) return;
 +    }
 +    if(shadow.stageKind!=(cfg.version>=7?1:65) || shadow.special.aslHigh!=(cfg.version>=7?0:1) ||
-+       shadow.players[room.match.remotePort-1].pv.controller!=(cfg.version>=7?0:1-cfg.seat)) return;
++       shadow.players[room.match.remotePort-1].pv.controller!=(cfg.version>=7 && cfg.version<15?0:1-cfg.seat)) return;
 +    if(!room.inputsActive && !room.connectInputs(cfg.seat?55:99,now)) return;
 +    Barrier& b=room.barrier;
 +    if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
@@ -2356,7 +2430,7 @@ index 0000000..0aabbc6
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
-+    return ok && (cfg.version>=1 && cfg.version<=14) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
++    return ok && (cfg.version>=1 && cfg.version<=18) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
 +           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
 +           !cfg.selfCode[8] && !cfg.peerCode[8];
 +}
@@ -2430,25 +2504,41 @@ index 0000000..0aabbc6
 +
 +    for(unsigned i=0;i<2;++i) {
 +        Link::Pad empty={};
-+        empty.data[0x38]=255; empty.data[0x3f]=2;
-+        memcpy((void*)(0x805bad00+i*64),slots[i].data,64);
-+        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
++        const auto* pad=slots[i].data;
++        bool wii=!pad[60] && !pad[61] && !pad[62] && pad[63]>=1 && pad[63]<=3;
++        empty.data[0x38]=255; empty.data[0x3f]=wii?0:2;
++        memcpy((void*)(0x805bad00+i*64),wii?empty.data:pad,64);
++        memcpy((void*)(0x805bad00+(4+i)*64),wii?pad:empty.data,64);
 +    }
 +}
 +// The pad thread sees P+ post-processing before restoring network slots.
-+// Publish only whole samples. The main thread handles all transport work.
++// Publish whole samples. Only the IOS worker performs network I/O.
 +struct Sample { Link::Pad pad; unsigned at; };
 +static Sample samples[2];
 +static volatile unsigned published;
++static InputLink passHints;
++static unsigned hintTarget;
++static unsigned passSent;
++static EarlyPass early;
++static unsigned earlyQueued,earlyTaken;
++static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
 +extern "C" void boRestorePads() {
 +    if(!activePads) return;
 +    if(cfg.version>=11) {
 +        unsigned n=published+1;
 +        Sample& s=samples[n&1];
 +        asm volatile("mftb %0":"=r"(s.at));
-+        memcpy(s.pad.data,(void*)0x805bad00,64);
++        memcpy(s.pad.data,(void*)(cfg.version>=15 && cfg.seat?0x805bae00:0x805bad00),64);
 +        asm volatile("sync" ::: "memory");
 +        published=n;
++        unsigned committed;
++        if(cfg.version>=15 && cfg.seat && early.capture(s.at,fieldTicks,s.pad,committed)) {
++            if(udp->queueEarly(link1v1.peer,committed,early.candidate.data))
++                __atomic_store_n(&earlyQueued,earlyQueued+1,__ATOMIC_RELEASE);
++        }
++        unsigned target=__atomic_load_n(&hintTarget,__ATOMIC_ACQUIRE);
++        if(target && passHints.send(*udp,target,s.pad.data,true))
++            __atomic_store_n(&passSent,passHints.sent,__ATOMIC_RELEASE);
 +    }
 +    ++restored;
 +    restoreSlots();
@@ -2465,7 +2555,7 @@ index 0000000..0aabbc6
 +    return false;
 +}
 +// Gameplay baseline. Consume only confirmed remote pads. The staging
-+// controllers are scripted and neither seat authors the other seat's pad.
++// controllers are game-scripted or sampled from independent Dolphin pads.
 +void stagingMatch(unsigned game) {
 +    static unsigned tick,last=~0u,hash=2166136261u,waits;
 +    static bool failed;
@@ -2497,8 +2587,21 @@ index 0000000..0aabbc6
 +    }
 +    const bool live=cfg.version>=11;
 +    static Sample latest;
++    Link::Pad earlyPad;
++    unsigned due;
++    asm volatile("mftb %0":"=r"(due));
++    bool classic=cfg.version>=15 && cfg.seat;
++    bool taken=classic && early.take(target+2,earlyPad);
++    if(taken) ++earlyTaken;
 +    if(live) {
-+        if(tick==0) gameplayPrediction.reset();
++        if(tick==0) {
++            gameplayPrediction.reset();
++            passHints.peerAccepts=room.inputs.peerAccepts;
++            passHints.sequence=room.inputs.sequence;
++            passHints.clearGone=true;
++        }
++        // A pass after this snapshot belongs to the next submission.
++        __atomic_store_n(&hintTarget,tick>=119 && room.inputs.peerAccepts ? target+3 : 0u,__ATOMIC_RELEASE);
 +        Sample fresh;
 +        if(sampleLatest(fresh) && fresh.at!=latest.at) {
 +            if(fresh.pad.data[0x30]!=latest.pad.data[0x30] ||
@@ -2511,8 +2614,9 @@ index 0000000..0aabbc6
 +        unsigned f=stream.submitted-first;
 +        // A and jump pulses with press and release edges. Keep the pads
 +        // neutral during the countdown. Stick direction alternates.
++        if(cfg.version>=15 && cfg.seat) p.data[63]=1;
 +        if(live && f>=120) {
-+            p=latest.pad;
++            p=taken?earlyPad:latest.pad;
 +            p.data[0x39]=p.data[0x3a]=p.data[0x3b]=0;
 +        } else if(f>=120) {
 +            unsigned cycle=(f-120+port*17)%60;
@@ -2527,11 +2631,12 @@ index 0000000..0aabbc6
 +        }
 +    }
 +    if(live) {
-+        if(tick>=120) room.suggest(stream.submitted,latest.pad.data);
++
 +        if(!gameplayPrediction.predict(tick)) {
 +            failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
 +        }
 +    }
++    if(classic && tick>=119) early.arm(target+3,due-fieldTicks/2);
 +    unsigned start;
 +    asm volatile("mftb %0":"=r"(start));
 +    Link::Pad slots[2];
@@ -2548,12 +2653,29 @@ index 0000000..0aabbc6
 +        elapsed=(now-start)/60750;
 +    } while(true);
 +    if(live) {
++        // Control group on exactly the same received frames. Compare raw
++        // pad bytes before confirm() advances the last-known remote pad.
++        static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames;
++        bool repeatWrong=false;
++        for(unsigned i=0;i<64;++i)
++            if(gameplayPrediction.real.data[i]!=slots[1-port].data[i]) repeatWrong=true;
 +        int correction=gameplayPrediction.confirm(tick,slots[1-port].data);
 +        if(correction==-2) { failed=true; OSReport("[BO-Wii] sequence mismatch\n"); return; }
 +        if(correction>=0) ++misses;
-+        if(tick%600==0)
-+            OSReport("[BO-Wii] samples tick=%u reads=%u changes=%u hints=%u misses=%u\n",
-+                     tick,published,changed,gameplayHints,misses);
++        if(repeatWrong) ++repeatMiss;
++        if(repeatWrong && correction<0) ++helped;
++        if(!repeatWrong && correction>=0) ++hurt;
++        if(elapsed) { ++waitFrames; waitMs+=elapsed; }
++        if(elapsed>peakMs) peakMs=elapsed;
++        if(tick%600==0) {
++            if(classic) OSReport("[BO-Wii] early tick=%u used=%u queued=%u\n",tick,earlyTaken,
++                                   __atomic_load_n(&earlyQueued,__ATOMIC_ACQUIRE));
++            OSReport("[BO-Wii] device tick=%u type=%u error=%u\n",tick,unsigned(latest.pad.data[63]),unsigned(latest.pad.data[56]));
++            OSReport("[BO-Wii] control tick=%u repeat=%u helped=%u hurt=%u waited=%u totalMs=%u peakMs=%u\n",
++                     tick,repeatMiss,helped,hurt,waitFrames,waitMs,peakMs);
++            OSReport("[BO-Wii] samples tick=%u reads=%u changes=%u hints=%u misses=%u sent=%u\n",
++                     tick,published,changed,gameplayHints,misses,__atomic_load_n(&passSent,__ATOMIC_ACQUIRE));
++        }
 +    }
 +    auto next=confirmed[tick&1];
 +    memcpy(next,slots,sizeof(slots));
@@ -2593,7 +2715,7 @@ index 0000000..0aabbc6
 +        id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
 +            "0.1.0","dev","Project+:00000000000000000000000000000000"};
 +        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-+        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || cfg.version==9 || cfg.version==10 || cfg.version>=13)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || (cfg.version>=7 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
 +        startTime=ms;
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
@@ -2616,7 +2738,7 @@ index 0000000..0aabbc6
 +        ++block.session.seq;
 +    }
 +    if(cfg.version>=5 && lastScreen!=block.local.screen) {
-+        if(lastScreen==PPOM::SCREEN_MATCH) { activePads=nullptr; boDriveGame=0; }
++        if(lastScreen==PPOM::SCREEN_MATCH) { activePads=nullptr; __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE); boDriveGame=0; }
 +        lastScreen=block.local.screen;
 +        OSReport("[BO-Wii] screen=%u frame=%u session=%u\n",lastScreen,block.debug.frames,unsigned(block.session.state));
 +    }
@@ -2875,10 +2997,10 @@ index 0000000..361a625
 +}
 diff --git a/game-code/PPOnline/source/wii/udp.cpp b/game-code/PPOnline/source/wii/udp.cpp
 new file mode 100644
-index 0000000..3fb0b43
+index 0000000..0801b49
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/udp.cpp
-@@ -0,0 +1,32 @@
+@@ -0,0 +1,35 @@
 +#include "wii/udp.h"
 +namespace wii {
 +bool Transport::send(const void* bytes, unsigned size) {
@@ -2894,6 +3016,9 @@ index 0000000..3fb0b43
 +
 +bool Transport::handoff(Endpoint opponent) {
 +    if (state() != Searching || !opponent.valid() || server.same(opponent)) return false;
++    // No previous peer's prediction may reach a new opponent.
++    __atomic_store_n(&earlyReady,0u,__ATOMIC_RELEASE);
++    __atomic_store_n(&hintReady,0u,__ATOMIC_RELEASE);
 +    peer = opponent;
 +    while (rx.front()) rx.pop();
 +    set(Switching);
@@ -2913,13 +3038,32 @@ index 0000000..3fb0b43
 +}
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..9c657f8
+index 0000000..5fa6083
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,78 @@
 +"""Compare in-game evidence without distributing profiles or game data."""
 +from pathlib import Path
 +import re
++
++def validate_control(log):
++    controls=re.findall(r"control tick=(\d+) repeat=(\d+) helped=(\d+) hurt=(\d+) waited=(\d+) totalMs=(\d+) peakMs=(\d+)",log)
++    samples=re.findall(r"samples tick=(\d+) reads=(\d+) changes=(\d+) hints=(\d+) misses=(\d+) sent=(\d+)",log)
++    if not controls and not samples:
++        return
++    if len(samples)!=len(controls):
++        raise ValueError("missing suggestion control sample")
++    for i,(control,sample) in enumerate(zip(controls,samples)):
++        tick,repeat,helped,hurt,waited,total,peak=map(int,control)
++        t,reads,changes,hints,misses,sent=map(int,sample)
++        if (tick!=t or t!=600*i or repeat-helped+hurt!=misses or helped>repeat
++            or misses>tick+1 or repeat>tick+1 or peak>total or waited>tick+1
++            or waited>total or changes>reads or sent>reads):
++            raise ValueError("inconsistent suggestion diagnostics")
++    if len(samples)<2 or min(reads,changes,hints,sent)<10:
++        raise ValueError("insufficient suggestion samples")
++    print("prediction through",tick,"repeat misses",repeat,"suggestion misses",misses,
++          "helped",helped,"hurt",hurt,"waited",waited,"total ms",total,"peak ms",peak)
 +
 +def trace(folder):
 +    log=(folder/"network.log").read_text(encoding="utf8")
@@ -3351,10 +3495,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..ebf4901
+index 0000000..1429815
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,162 @@
+@@ -0,0 +1,175 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import os
 +import time
@@ -3441,7 +3585,8 @@ index 0000000..ebf4901
 +                        raise
 +                    time.sleep(1)
 +
-+def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False):
++def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False):
++    controllers=controllers or classic
 +    if controllers and not game: raise ValueError("controller sampling requires --game")
 +    scene=scene or game
 +    if scene and jitter and not game: raise ValueError("Use one fixture at a time")
@@ -3475,7 +3620,12 @@ index 0000000..ebf4901
 +                (user/"Config/GCPadNew.ini").write_text(
 +                    "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
 +                    f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
++                if classic and i:
++                    (user/"Config/WiimoteNew.ini").write_text(
++                        "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
++                        "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
++                        encoding="utf8")
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
@@ -3493,9 +3643,16 @@ index 0000000..ebf4901
 +            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
 +            print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
 +            if controllers:
-+                samples=re.findall(r"samples tick=(\d+) reads=(\d+) changes=(\d+) hints=(\d+) misses=(\d+)",log)
-+                if not samples or min(map(int,samples[-1][:4]))<10:
-+                    raise ValueError("missing changing pad samples or suggestions")
++                from check_match import validate_control
++                if "control tick=600 " not in log: raise ValueError("missing controlled prediction data")
++                validate_control(log)
++                if classic and i and "device tick=600 type=1 error=0" not in log:
++                    raise ValueError("Classic Controller not connected")
++                if classic and i:
++                    commits=re.findall(r"early tick=(\d+) used=(\d+) queued=(\d+)",log)
++                    if not commits or min(map(int,commits[-1]))<1:
++                        raise ValueError("no early Classic Controller input confirmed")
++                    print("Classic tick, early used and queued",commits[-1])
 +            if game and not any("anchor tick=600 " in l for l in relevant):
 +                raise ValueError("pad restore diagnostics missing")
 +            if game and not any("play=600 " in l for l in relevant):
@@ -3576,10 +3733,10 @@ index 0000000..e60df1a
 +          "damage",damage,"four histories, Wii badges, retry deduplication")
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..159197c
+index 0000000..0a67301
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,72 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -3587,7 +3744,7 @@ index 0000000..159197c
 +from pathlib import Path
 +import tempfile
 +import unittest
-+from check_match import compare
++from check_match import compare,validate_control
 +
 +class Evidence(unittest.TestCase):
 +    def setUp(self):
@@ -3608,6 +3765,27 @@ index 0000000..159197c
 +        self.replay(self.data["directNewAccounts"])
 +        self.replay(self.data["unrankedHistoryJitter"])
 +        self.replay(self.data["directControllerHistory"])
++        self.replay(self.data["directPadPass"])
++        self.replay(self.data["unrankedPadPassJitter"])
++        self.replay(self.data["directControlJitter"])
++        self.replay(self.data["mixedControllers"])
++        self.replay(self.data["mixedEarlyJitter"])
++        for name in ("directControlJitter","mixedControllers","mixedEarlyJitter"):
++            for rows in self.data[name]:
++                with contextlib.redirect_stdout(io.StringIO()):
++                    validate_control(chr(10).join(rows))
++
++    def test_bad_prediction_counters(self):
++        log=("control tick=0 repeat=0 helped=0 hurt=0 waited=0 totalMs=0 peakMs=0\n"
++             "samples tick=0 reads=0 changes=0 hints=0 misses=0 sent=0\n"
++             "control tick=600 repeat=120 helped=90 hurt=1 waited=20 totalMs=150 peakMs=20\n"
++             "samples tick=600 reads=620 changes=110 hints=530 misses=31 sent=540")
++        with contextlib.redirect_stdout(io.StringIO()):
++            validate_control(log)
++        for corrupt in (log.replace("misses=31","misses=30"),log.replace("peakMs=20","peakMs=200"),
++                        log.replace("sent=540","sent=0"),log.replace("control tick=600","missing")):
++            with self.assertRaises(ValueError):
++                validate_control(corrupt)
 +
 +    def test_old_divergence(self):
 +        with self.assertRaisesRegex(ValueError,"3330, 0"):
@@ -3712,10 +3890,10 @@ index 0000000..92f0745
 +    subprocess.run([exe,"256" if matrix else "1"],check=True,timeout=600 if matrix else 20)
 diff --git a/game-code/PPOnline/tests/test_wii_inputs.py b/game-code/PPOnline/tests/test_wii_inputs.py
 new file mode 100644
-index 0000000..3b36285
+index 0000000..9ac6de1
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_inputs.py
-@@ -0,0 +1,80 @@
+@@ -0,0 +1,148 @@
 +"""Compare the Wii wire format with the pinned Dolphin implementation."""
 +from pathlib import Path
 +import subprocess
@@ -3733,6 +3911,7 @@ index 0000000..3b36285
 +#include <random>
 +#include "wii/inputs.h"
 +#include "wii/udp.h"
++#include "wii/early.h"
 +using u8=unsigned char;
 +using u32=unsigned;
 +using s32=int;
@@ -3779,6 +3958,73 @@ index 0000000..3b36285
 +    for(int i=67;i<=69;++i) assert(net.tx.front()->bytes[i]==0);
 +    assert(link.send(net,frame,pad) && link.send(net,frame,pad));
 +    assert(!link.send(net,frame,pad) && net.send(pad,64));
++    // The pad thread has its own slot, independent of the full game queue.
++    wii::InputLink passes{};
++    passes.peerAccepts=true;
++    assert(passes.send(net,123,pad,true));
++    assert(!passes.send(net,124,pad,true));
++    assert(net.hintReady==1 && passes.sent==1);
++    Encode(123,0,pad,64,wire);
++    assert(!memcmp(net.hintBytes,wire,74));
++    struct IO {
++        int writes=0;
++        bool bindPort(unsigned) {return false;}
++        void closePort() {}
++        int read(wii::Endpoint&,unsigned char*,unsigned) {return 0;}
++        int write(wii::Endpoint,const unsigned char* d,unsigned n) {
++            if(++writes==5) assert(n==74 && !memcmp(d,wire,74));
++            return n;
++        }
++    } io;
++    for(int i=0;i<3;++i) {
++        assert(net.step(io) && net.hintReady==1 && io.writes==i+1);
++    }
++    assert(net.step(io) && net.hintReady==0 && io.writes==5);
++    assert(passes.send(net,124,pad,true) && net.step(io) && io.writes==6);
++    wii::Link receiver{};
++    assert(receiver.begin(79,0));
++    receiver.peer=11;
++    receiver.syncs=4;
++    receiver.submitted=receiver.acked=receiver.next=receiver.received=4;
++    wii::EarlyPass early{};
++    wii::Link::Pad sample{},booked{};
++    sample.data[63]=1;
++    sample.data[58]=77;
++    for(unsigned f=4;f<10004;++f) {
++        unsigned t=rng(),accepted=0;
++        unsigned field=1013513;
++        early.arm(f,t);
++        assert(!early.capture(t,field,sample,accepted));
++        assert(!early.capture(t+field+1,field,sample,accepted));
++        sample.data[48]=rng();
++        assert(early.capture(t+1+rng()%field,field,sample,accepted));
++        assert(accepted==f && !early.capture(t+1,field,sample,accepted));
++        assert(early.take(f,booked) && !early.take(f,booked));
++        assert(booked.data[58]==0 && booked.data[48]==sample.data[48]);
++        assert(net.queueEarly(79,f,booked.data));
++        assert(!net.queueEarly(79,f+1,booked.data));
++        assert(net.earlyBytes[2]==79 && net.earlyBytes[3]==0);
++        assert(!memcmp(net.earlyBytes+18,booked.data,64));
++        assert(receiver.submit(f,sample));
++        assert(receiver.accept(net.earlyBytes,82,net));
++        assert(receiver.accept(net.earlyBytes,82,net));
++        wii::Link::Pad local{},remote{};
++        assert(receiver.consume(f,local,remote));
++        receiver.acked=receiver.next;
++        assert(!memcmp(remote.data,booked.data,64));
++        assert(net.step(io) && !net.earlyReady);
++        early.arm(f,t);
++        assert(!early.take(f,booked) && !early.capture(t+1,field,sample,accepted));
++    }
++    unsigned frameUnsigned=0;
++    early.arm(12,0);
++    sample.data[56]=255;
++    assert(!early.capture(1,30,sample,frameUnsigned));
++    sample.data[56]=0;
++    sample.data[63]=0;
++    assert(!early.capture(1,30,sample,frameUnsigned));
++    net.set(wii::Closed);
++    assert(!passes.send(net,125,pad,true));
 +    for(int delay=0;delay<=8;++delay) {
 +        int t=42+1+(delay>0?delay-1:0);
 +        for(int dt=-1;dt<=33335;++dt) {
@@ -3793,9 +4039,9 @@ index 0000000..3b36285
 +""")
 +    exe=cpp.with_suffix(".exe")
 +    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",cpp,"source/wii/inputs.cpp",
-+                    "source/wii/udp.cpp","-o",exe],check=True)
++                    "source/wii/udp.cpp","source/wii/link.cpp","-o",exe],check=True)
 +    subprocess.run([exe],check=True)
-+    print("PASS 100000 Dolphin wire round trips, queue reserve, malformed inputs and early timing boundaries")
++    print("PASS 100000 Dolphin wire round trips, 10000 early commits, queue reserve, malformed inputs and early timing boundaries")
 diff --git a/game-code/PPOnline/tests/test_wii_mm.py b/game-code/PPOnline/tests/test_wii_mm.py
 new file mode 100644
 index 0000000..7ba9687
@@ -4040,7 +4286,7 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..6e30efc
+index 0000000..1a08727
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
 @@ -0,0 +1,147 @@
@@ -4134,7 +4380,7 @@ index 0000000..6e30efc
 +            red,blue=identity("Red"),identity("Blue")
 +        if "--stock" in sys.argv:
 +            from stock_pair import run_pair
-+            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv)
++            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv)
 +            if paired and result:
 +                from stock_stats import report
 +                report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")

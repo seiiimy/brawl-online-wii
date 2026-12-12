@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from check_match import compare
+from check_match import compare,validate_control
 
 class Evidence(unittest.TestCase):
     def setUp(self):
@@ -26,6 +26,27 @@ class Evidence(unittest.TestCase):
         self.replay(self.data["directNewAccounts"])
         self.replay(self.data["unrankedHistoryJitter"])
         self.replay(self.data["directControllerHistory"])
+        self.replay(self.data["directPadPass"])
+        self.replay(self.data["unrankedPadPassJitter"])
+        self.replay(self.data["directControlJitter"])
+        self.replay(self.data["mixedControllers"])
+        self.replay(self.data["mixedEarlyJitter"])
+        for name in ("directControlJitter","mixedControllers","mixedEarlyJitter"):
+            for rows in self.data[name]:
+                with contextlib.redirect_stdout(io.StringIO()):
+                    validate_control(chr(10).join(rows))
+
+    def test_bad_prediction_counters(self):
+        log=("control tick=0 repeat=0 helped=0 hurt=0 waited=0 totalMs=0 peakMs=0\n"
+             "samples tick=0 reads=0 changes=0 hints=0 misses=0 sent=0\n"
+             "control tick=600 repeat=120 helped=90 hurt=1 waited=20 totalMs=150 peakMs=20\n"
+             "samples tick=600 reads=620 changes=110 hints=530 misses=31 sent=540")
+        with contextlib.redirect_stdout(io.StringIO()):
+            validate_control(log)
+        for corrupt in (log.replace("misses=31","misses=30"),log.replace("peakMs=20","peakMs=200"),
+                        log.replace("sent=540","sent=0"),log.replace("control tick=600","missing")):
+            with self.assertRaises(ValueError):
+                validate_control(corrupt)
 
     def test_old_divergence(self):
         with self.assertRaisesRegex(ValueError,"3330, 0"):

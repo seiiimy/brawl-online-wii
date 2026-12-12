@@ -35,6 +35,30 @@ struct Ring {
 enum Phase { Idle, Opening, Searching, Switching, Playing, Failed, Closing, Closed };
 struct Transport {
     Ring tx, rx;
+    // Pad thread to network worker. Never compete with the game thread
+    // for ownership of tx. Skip a suggestion if one is still in flight.
+    unsigned earlyReady;
+    unsigned char earlyBytes[82];
+    bool queueEarly(unsigned peer,unsigned frame,const unsigned char* pad) {
+        if(!peer || peer>65535 || frame>=0x40000000u || !pad || state()!=Playing ||
+           __atomic_load_n(&earlyReady,__ATOMIC_ACQUIRE)) return false;
+        // Link::pump's uncompressed one-frame Gekko input packet.
+        unsigned char header[18]={'G',1,(unsigned char)peer,(unsigned char)(peer>>8),0,
+            0,0,0,0,1,0,64,0,0,64,0,0,0};
+        for(unsigned i=0;i<4;++i) header[5+i]=frame>>(8*i);
+        for(unsigned i=0;i<18;++i) earlyBytes[i]=header[i];
+        for(unsigned i=0;i<64;++i) earlyBytes[18+i]=pad[i];
+        __atomic_store_n(&earlyReady,1u,__ATOMIC_RELEASE);
+        return true;
+    }
+    unsigned hintReady;
+    unsigned char hintBytes[74];
+    bool queueHint(const unsigned char (&bytes)[74]) {
+        if(state()!=Playing || __atomic_load_n(&hintReady,__ATOMIC_ACQUIRE)) return false;
+        for(unsigned i=0;i<74;++i) hintBytes[i]=bytes[i];
+        __atomic_store_n(&hintReady,1u,__ATOMIC_RELEASE);
+        return true;
+    }
     Endpoint server, peer;
     unsigned short port;
     unsigned phase, stop;
@@ -65,10 +89,18 @@ struct Transport {
             if (!tx.front()) { set(Playing); return true; }
         } else if (p != Searching && p != Playing) return false;
         Endpoint remote = p == Playing ? peer : server;
+        if(p==Playing && __atomic_load_n(&earlyReady,__ATOMIC_ACQUIRE)) {
+            if(io.write(remote,earlyBytes,sizeof(earlyBytes))!=82) ++sendErrors;
+            __atomic_store_n(&earlyReady,0u,__ATOMIC_RELEASE);
+        }
         if (Packet* out = tx.front()) {
             int n = io.write(remote, out->bytes, out->size);
             if (n < 0 || (unsigned)n != out->size) ++sendErrors;
             tx.pop();
+        }
+        if(p==Playing && !tx.front() && __atomic_load_n(&hintReady,__ATOMIC_ACQUIRE)) {
+            if(io.write(remote,hintBytes,sizeof(hintBytes))!=74) ++sendErrors;
+            __atomic_store_n(&hintReady,0u,__ATOMIC_RELEASE);
         }
         Packet* in = rx.reserve();
         if (!in || p == Switching) return true;

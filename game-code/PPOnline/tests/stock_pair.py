@@ -84,7 +84,8 @@ def profile():
                         raise
                     time.sleep(1)
 
-def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False):
+def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False):
+    controllers=controllers or classic
     if controllers and not game: raise ValueError("controller sampling requires --game")
     scene=scene or game
     if scene and jitter and not game: raise ValueError("Use one fixture at a time")
@@ -118,7 +119,12 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 (user/"Config/GCPadNew.ini").write_text(
                     "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
                     f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
+                if classic and i:
+                    (user/"Config/WiimoteNew.ini").write_text(
+                        "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
+                        "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
+                        encoding="utf8")
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -136,9 +142,16 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
             if controllers:
-                samples=re.findall(r"samples tick=(\d+) reads=(\d+) changes=(\d+) hints=(\d+) misses=(\d+)",log)
-                if not samples or min(map(int,samples[-1][:4]))<10:
-                    raise ValueError("missing changing pad samples or suggestions")
+                from check_match import validate_control
+                if "control tick=600 " not in log: raise ValueError("missing controlled prediction data")
+                validate_control(log)
+                if classic and i and "device tick=600 type=1 error=0" not in log:
+                    raise ValueError("Classic Controller not connected")
+                if classic and i:
+                    commits=re.findall(r"early tick=(\d+) used=(\d+) queued=(\d+)",log)
+                    if not commits or min(map(int,commits[-1]))<1:
+                        raise ValueError("no early Classic Controller input confirmed")
+                    print("Classic tick, early used and queued",commits[-1])
             if game and not any("anchor tick=600 " in l for l in relevant):
                 raise ValueError("pad restore diagnostics missing")
             if game and not any("play=600 " in l for l in relevant):

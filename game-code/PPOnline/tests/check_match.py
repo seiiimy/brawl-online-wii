@@ -2,6 +2,25 @@
 from pathlib import Path
 import re
 
+def validate_control(log):
+    controls=re.findall(r"control tick=(\d+) repeat=(\d+) helped=(\d+) hurt=(\d+) waited=(\d+) totalMs=(\d+) peakMs=(\d+)",log)
+    samples=re.findall(r"samples tick=(\d+) reads=(\d+) changes=(\d+) hints=(\d+) misses=(\d+) sent=(\d+)",log)
+    if not controls and not samples:
+        return
+    if len(samples)!=len(controls):
+        raise ValueError("missing suggestion control sample")
+    for i,(control,sample) in enumerate(zip(controls,samples)):
+        tick,repeat,helped,hurt,waited,total,peak=map(int,control)
+        t,reads,changes,hints,misses,sent=map(int,sample)
+        if (tick!=t or t!=600*i or repeat-helped+hurt!=misses or helped>repeat
+            or misses>tick+1 or repeat>tick+1 or peak>total or waited>tick+1
+            or waited>total or changes>reads or sent>reads):
+            raise ValueError("inconsistent suggestion diagnostics")
+    if len(samples)<2 or min(reads,changes,hints,sent)<10:
+        raise ValueError("insufficient suggestion samples")
+    print("prediction through",tick,"repeat misses",repeat,"suggestion misses",misses,
+          "helped",helped,"hurt",hurt,"waited",waited,"total ms",total,"peak ms",peak)
+
 def trace(folder):
     log=(folder/"network.log").read_text(encoding="utf8")
     if any(t in log for t in ("Unhandled Exception","Invalid read","Invalid write",

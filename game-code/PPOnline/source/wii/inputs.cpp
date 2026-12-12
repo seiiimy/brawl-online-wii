@@ -22,17 +22,17 @@ bool InputLink::receive(const unsigned char* b,unsigned n) {
     ++received;
     return true;
 }
-bool InputLink::send(Transport& net,int frame,const unsigned char* pad) {
+bool InputLink::send(Transport& net,int frame,const unsigned char* pad,bool padThread) {
     if(!peerAccepts || !pad || frame<0 || net.state()!=Playing) return false;
     // Do not take the last transmit slot from authoritative game traffic.
-    if(net.tx.head-__atomic_load_n(&net.tx.tail,__ATOMIC_ACQUIRE)>=Slots-1) return false;
+    if(!padThread && net.tx.head-__atomic_load_n(&net.tx.tail,__ATOMIC_ACQUIRE)>=Slots-1) return false;
     unsigned char d[74]={'S',1};
     for(unsigned i=0;i<4;++i) {
         d[2+i]=unsigned(frame)>>(8*i);
         d[6+i]=sequence>>(8*i);
     }
     copyPad(d+10,pad,clearGone);
-    if(!net.send(d,sizeof d)) return false;
+    if(!(padThread ? net.queueHint(d) : net.send(d,sizeof d))) return false;
     ++sequence;
     ++sent;
     return true;

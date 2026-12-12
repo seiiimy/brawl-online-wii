@@ -8,7 +8,7 @@ struct InputLink {
     bool peerAccepts,clearGone;
     unsigned sequence,sent,received;
     bool receive(const unsigned char*,unsigned);
-    bool send(struct Transport&,int frame,const unsigned char* pad);
+    bool send(struct Transport&,int frame,const unsigned char* pad,bool padThread=false);
 };
 // In units of the same monotonic clock. The caller excludes resimulation,
 // host-decoded pads and paused sessions. A missed sample falls back at loop top.

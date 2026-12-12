@@ -35,6 +35,39 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+## Pad thread and early input at 05:22 Phoenix
+
+The controller thread can now publish a suggestion after P+ processing
+without contending for the game thread's UDP queue. The network worker
+prioritizes committed input. Each peer measures prediction against
+repeating the last pad on exactly the same raw received frames. These
+measurements include packets that may already have arrived. They measure
+byte agreement, not how many frames a game must roll back.
+
+* directPadPass and unrankedPadPassJitter both finished on the new path.
+* directControlJitter finished on frame 1363 with 370 relay drops.
+  By tick 1200, repeat-last missed 805 and 888 times. Suggestions missed
+  327 and 364. Worst confirmed-input waits were 128 and 131 ms.
+* --stock --game --new-accounts --classic uses an emulated GC controller
+  against an emulated Classic Controller. mixedControllers finished on
+  frame 1434 with controller type 1 and no error on the Classic side.
+  One peak wait was 450 ms. This is not a latency acceptance pass.
+* mixedEarlyJitter added --unranked --jitter. The Classic side committed
+  and enqueued 837 early inputs by tick 1200. Both clients agreed on all
+  85 in-match poses and Game Set at 1339 under 386 relay drops. Port 2
+  won 2 stocks to 0. Both account sessions per player showed the correct
+  win and badges. Two clients measured peak waits of 119 and 114 ms.
+  The early counter measures local queue publication, not remote arrival.
+  Check the mixedEarlyJitter traces in stock-results.json. The early
+  queue test covers 10000 commits and duplicate receiver deliveries.
+
+The staging early window uses the current loop timestamp as its due time
+and one pending opportunity. It still needs the real negotiated schedule,
+second-window handling, exact midpoint sampling and confirmation against
+desktop gameplay. No fighter rollback yet. The earlier telemetry below
+predates the new pad-thread transport. Scripts are under PPOnline/tests.
+Stock game results continue to use private temporary credentials only.
+
 ## Controller sampling at 05:14 Phoenix
 
 Run --stock --game --new-accounts --controllers. Both disposable profiles
@@ -184,7 +217,7 @@ uses a test-only file bo-test.bin on fresh virtual cards and local server ports.
 Use stock Dolphin 2609b, US Rev 2 and the installed clean Netplay template.
 The IOS UDP backend avoids inactive DWC sockets. Network heap only, no use of
 the desktop allocator's IOS-reserved addresses. The latest staging REL built
-at 417056 bytes and requested 445748 of 600000. Budget checks alone are
+at 421784 bytes and requested 449908 of 600000. Budget checks alone are
 insufficient for costume and rollback memory.
 
 - --stock or --stock --unranked tests the native mailbox, local matchmaking,

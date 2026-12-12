@@ -15,6 +15,7 @@ with tempfile.TemporaryDirectory() as tmp:
 #include <random>
 #include "wii/inputs.h"
 #include "wii/udp.h"
+#include "wii/early.h"
 using u8=unsigned char;
 using u32=unsigned;
 using s32=int;
@@ -61,6 +62,73 @@ int main() {
     for(int i=67;i<=69;++i) assert(net.tx.front()->bytes[i]==0);
     assert(link.send(net,frame,pad) && link.send(net,frame,pad));
     assert(!link.send(net,frame,pad) && net.send(pad,64));
+    // The pad thread has its own slot, independent of the full game queue.
+    wii::InputLink passes{};
+    passes.peerAccepts=true;
+    assert(passes.send(net,123,pad,true));
+    assert(!passes.send(net,124,pad,true));
+    assert(net.hintReady==1 && passes.sent==1);
+    Encode(123,0,pad,64,wire);
+    assert(!memcmp(net.hintBytes,wire,74));
+    struct IO {
+        int writes=0;
+        bool bindPort(unsigned) {return false;}
+        void closePort() {}
+        int read(wii::Endpoint&,unsigned char*,unsigned) {return 0;}
+        int write(wii::Endpoint,const unsigned char* d,unsigned n) {
+            if(++writes==5) assert(n==74 && !memcmp(d,wire,74));
+            return n;
+        }
+    } io;
+    for(int i=0;i<3;++i) {
+        assert(net.step(io) && net.hintReady==1 && io.writes==i+1);
+    }
+    assert(net.step(io) && net.hintReady==0 && io.writes==5);
+    assert(passes.send(net,124,pad,true) && net.step(io) && io.writes==6);
+    wii::Link receiver{};
+    assert(receiver.begin(79,0));
+    receiver.peer=11;
+    receiver.syncs=4;
+    receiver.submitted=receiver.acked=receiver.next=receiver.received=4;
+    wii::EarlyPass early{};
+    wii::Link::Pad sample{},booked{};
+    sample.data[63]=1;
+    sample.data[58]=77;
+    for(unsigned f=4;f<10004;++f) {
+        unsigned t=rng(),accepted=0;
+        unsigned field=1013513;
+        early.arm(f,t);
+        assert(!early.capture(t,field,sample,accepted));
+        assert(!early.capture(t+field+1,field,sample,accepted));
+        sample.data[48]=rng();
+        assert(early.capture(t+1+rng()%field,field,sample,accepted));
+        assert(accepted==f && !early.capture(t+1,field,sample,accepted));
+        assert(early.take(f,booked) && !early.take(f,booked));
+        assert(booked.data[58]==0 && booked.data[48]==sample.data[48]);
+        assert(net.queueEarly(79,f,booked.data));
+        assert(!net.queueEarly(79,f+1,booked.data));
+        assert(net.earlyBytes[2]==79 && net.earlyBytes[3]==0);
+        assert(!memcmp(net.earlyBytes+18,booked.data,64));
+        assert(receiver.submit(f,sample));
+        assert(receiver.accept(net.earlyBytes,82,net));
+        assert(receiver.accept(net.earlyBytes,82,net));
+        wii::Link::Pad local{},remote{};
+        assert(receiver.consume(f,local,remote));
+        receiver.acked=receiver.next;
+        assert(!memcmp(remote.data,booked.data,64));
+        assert(net.step(io) && !net.earlyReady);
+        early.arm(f,t);
+        assert(!early.take(f,booked) && !early.capture(t+1,field,sample,accepted));
+    }
+    unsigned frameUnsigned=0;
+    early.arm(12,0);
+    sample.data[56]=255;
+    assert(!early.capture(1,30,sample,frameUnsigned));
+    sample.data[56]=0;
+    sample.data[63]=0;
+    assert(!early.capture(1,30,sample,frameUnsigned));
+    net.set(wii::Closed);
+    assert(!passes.send(net,125,pad,true));
     for(int delay=0;delay<=8;++delay) {
         int t=42+1+(delay>0?delay-1:0);
         for(int dt=-1;dt<=33335;++dt) {
@@ -75,6 +143,6 @@ int main() {
 """)
     exe=cpp.with_suffix(".exe")
     subprocess.run(["g++","-std=c++17","-O2","-Iinclude",cpp,"source/wii/inputs.cpp",
-                    "source/wii/udp.cpp","-o",exe],check=True)
+                    "source/wii/udp.cpp","source/wii/link.cpp","-o",exe],check=True)
     subprocess.run([exe],check=True)
-    print("PASS 100000 Dolphin wire round trips, queue reserve, malformed inputs and early timing boundaries")
+    print("PASS 100000 Dolphin wire round trips, 10000 early commits, queue reserve, malformed inputs and early timing boundaries")

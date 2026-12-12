@@ -13,6 +13,9 @@ bool Transport::send(const void* bytes, unsigned size) {
 
 bool Transport::handoff(Endpoint opponent) {
     if (state() != Searching || !opponent.valid() || server.same(opponent)) return false;
+    // No previous peer's prediction may reach a new opponent.
+    __atomic_store_n(&earlyReady,0u,__ATOMIC_RELEASE);
+    __atomic_store_n(&hintReady,0u,__ATOMIC_RELEASE);
     peer = opponent;
     while (rx.front()) rx.pop();
     set(Switching);
