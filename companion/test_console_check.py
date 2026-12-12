@@ -53,6 +53,18 @@ class Check(unittest.TestCase):
             self.assertEqual((folder/"pair.bin").read_bytes()[-1],1)
             self.assertEqual((folder/"previous.dol").read_bytes(),b"a"*500)
             self.assertEqual((folder/"boot.dol").read_bytes(),b"b"*500)
+            marker=folder/"installed.bin"
+            self.assertEqual(marker.read_bytes(),c.VERSION.to_bytes(4,"big"))
+            install(logs=False)
+            self.assertEqual((folder/"previous.dol").read_bytes(),b"a"*500)
+            (assets/"boot.dol").write_bytes(b"c"*500)
+            for invalid in (b"bad",(c.VERSION+1).to_bytes(4,"big")):
+                marker.write_bytes(invalid)
+                before={p.name:p.read_bytes() for p in folder.iterdir()}
+                with self.assertRaises(ValueError):
+                    install(logs=True)
+                self.assertEqual(before,{p.name:p.read_bytes() for p in folder.iterdir()})
+            marker.unlink()
             (folder/"meta.xml").write_bytes(b"different")
             with self.assertRaises(ValueError):
                 install()

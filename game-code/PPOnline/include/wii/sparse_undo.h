@@ -14,7 +14,7 @@ struct SparseUndo {
     // Small-memory probes trade a second scan and fewer parity buckets
     // for room to retain high-change frames. Never accept an ambiguous set.
 #if defined(WII_SPARSE_AUDIT)
-    enum { Banks=3, Width=48, FastPages=4096, Page=128 };
+    enum { Banks=3, Width=48, FastPages=6144, Page=128 };
 #elif defined(BO_SPARSE_SMALL)
     enum { Page=256, Banks=3, Width=22, FastPages=0 };
 #else

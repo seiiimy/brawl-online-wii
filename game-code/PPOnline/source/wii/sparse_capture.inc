@@ -71,6 +71,9 @@ struct MatchCapture {
         U index=0;
         for(U i=3;i<HeapCount;++i) {
             U addr=tracked[i].address,n=tracked[i].bytes;
+#ifdef WII_CORRECTION_TEST
+            if(i==10) continue; // Include Effect in full, even its currently inactive pages.
+#endif
             U stride=i>=9?1024:Chunk;
             for(U j=0;j<n;j+=stride,++index) {
                 if(index%4!=(phase/4)*2+phase%2) continue;
@@ -85,6 +88,14 @@ struct MatchCapture {
         U index=0;
         for(U i=3;i<HeapCount;++i) {
             U addr=tracked[i].address,n=tracked[i].bytes;
+#ifdef WII_CORRECTION_TEST
+            // The EffectSystem heads and their backing pools must rewind
+            // together. Newly spawned effects can touch any free slot.
+            if(i==10) {
+                if(!add(addr,n)) return false;
+                continue;
+            }
+#endif
             U stride=i>=9?1024:Chunk;
             U begin=0,end=0;
             for(U j=0;j<n;j+=stride) {
@@ -137,7 +148,7 @@ struct MatchCapture {
         return undo.warm(layout.pages[0],words,pool,left);
     }
 };
-static bool auditFighters(unsigned tick) {
+static bool auditFighters(unsigned tick,bool capture=true) {
     if(tick<230) return true;
     unsigned step=(tick-230)%300;
 #ifdef WII_SPARSE_STRESS
@@ -162,7 +173,7 @@ static bool auditFighters(unsigned tick) {
     if(ok) {
         if(step<8) p->scanPart(step);
         else if(step==8) ok=p->prepare();
-        else {
+        else if(step==10 || capture) {
             p->layout.transfer(false);
             auto src=p->layout.pages[0];
 #ifdef WII_CORRECTION_TEST
@@ -194,12 +205,20 @@ static bool auditFighters(unsigned tick) {
             if(bytes>p->high) p->high=bytes;
         }
         if(step==17 || step==14 || step==16 || (step>17 && (step-10)%8==0)) {
+#ifdef WII_PREDICT_TEST
+            OSReport("[BO-Wii] capture count=%u elapsed=%u tick=%u\n",p->undo.next,step-10,tick);
+#endif
 #ifdef WII_CORRECTION_TEST
             OSReport("[BO-Wii] endpoint tick=%u depth=%u image=%u hot512=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
 #else
             OSReport("[BO-Wii] sparse tick=%u depth=%u image=%u hot512=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
 #endif
-                tick,p->undo.next,p->words*4,p->undo.hot,p->high,
+#ifdef WII_PREDICT_TEST
+                tick,step-10,p->words*4,
+#else
+                tick,p->undo.next,p->words*4,
+#endif
+                p->undo.hot,p->high,
                 p->peak,p->scan,p->build,p->init);
         }
         if(step==Last) releaseAudit();

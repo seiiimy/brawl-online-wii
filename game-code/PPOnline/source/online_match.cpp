@@ -49,7 +49,7 @@ extern "C" {
 
 #ifdef WII_STAGING
 #include <OS/OSError.h>
-namespace wii { bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
+namespace wii { void observeStocks(unsigned,int); bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
 
@@ -964,6 +964,9 @@ namespace OnlineMatch {
 #ifdef WII_STAGING
 #ifdef WII_CORRECTION_TEST
             if(wii::trialRunning()) continue;
+#ifdef WII_PREDICT_TEST
+            if(g_onlineCss && g_onlineMatchGame && frame>=120) wii::observeStocks(p,*stocks);
+#endif
 #endif
             if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
                 OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));

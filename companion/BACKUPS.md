@@ -1,12 +1,14 @@
-# Brawl Online Wii setup preview 7
+# Brawl Online Wii setup preview 8
 
 Download **BrawlWiiSetupCheck.exe**. This preview prepares official Project+ 3.2.1 Wii Lite or Full and includes the separate Wii Check 2 timing app. No online game plugin is distributed. The desktop account panel does not sign a console into matchmaking.
 
 For disc or an already configured USB game drive, use Project+ Launcher from the SD through Homebrew Channel. USB mode does not configure cIOS or install games. USB Loader GX and WiiFlow folders are detected and left alone. Launching Project+ through those loaders, USB-only boot and Hackless on hardware are unverified. The optional Hackless choice adds official private files only when missing. Conflicts stop installation. See [Project+ setup](https://projectplusgame.com/download).
 
-SHA-256 `dae0d57045b33f7402b4defc89b9161a6eb0faafa725888efde4532c747fc39c`
+SHA-256 `2b22f914c3f5f74fad45f4b3ff80ab4d9190b874e5f76635286322f685a5af55`
 
 ## Protect your files
+
+Already paired with Wii Check 2? No SD reinstall needed. Run this EXE on the paired PC and keep Wii Check open when launching the checker from Homebrew Channel. A newer signed checker is offered automatically if bundled. Reporting is optional. The PC must keep the paired network address. The companion itself and game files do not auto-update. Preview 8 refuses to re-pair over a newer installed version marker and avoids rewriting an identical boot.dol.
 
 The Windows executable includes its runtime. No Python setup, admin install or drive formatting. Keep the PC plugged in and let verification finish. Choose a separate blank FAT32 SD for trials if you can.
 

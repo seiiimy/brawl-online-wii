@@ -215,6 +215,26 @@ int main() {
         assert(u.restorePending(buf.data(),57) && buf==ref[57%8]);
     }
 #endif
+#ifdef WII_CORRECTION_TEST
+    // Allocate a formerly dormant effect in every part of the expanded
+    // layout. A correction must return each slot to its original bytes.
+    {
+        constexpr unsigned n=wii::SparseLayout::MaxPages*256;
+        Image arena(n,0), initial(n,0);
+        Undo endpoint{};
+        assert(endpoint.warm(arena.data(),n,pool.data(),pool.size()));
+        for(unsigned i=0;i<160;++i) arena[i*P]=i+1;
+        assert(endpoint.start(arena.data()) && endpoint.fresh);
+        initial=arena;
+        for(unsigned i=0;i<32;++i) {
+            arena[(160+i)*P]=21;
+            arena[n-1-i*P]=33;
+            arena[2*1024*1024/4+i*P]=42;
+            arena[i*P]=0;
+            assert(endpoint.cancelEndpoint(arena.data()) && arena==initial);
+        }
+    }
+#endif
     // Find two independent pages that map to the same stripes.
     // Ambiguous recovery must invalidate the capture.
     unsigned keys=1;
@@ -245,6 +265,6 @@ int main() {
 }
 """)
     exe=src.with_suffix(".exe")
-    for flags in ([],["-DBO_SPARSE_SMALL"],["-DWII_SPARSE_AUDIT"]):
+    for flags in ([],["-DBO_SPARSE_SMALL"],["-DWII_SPARSE_AUDIT"],["-DWII_SPARSE_AUDIT","-DWII_CORRECTION_TEST"]):
         subprocess.run(["g++","-std=c++17","-O2","-Wall","-Wextra","-Iinclude",*flags,src,"-o",exe],check=True)
         subprocess.run([exe],check=True)

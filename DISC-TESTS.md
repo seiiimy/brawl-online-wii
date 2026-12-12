@@ -86,3 +86,25 @@ matrix still reports failure because the unmodified Wii launcher triggers
 the same 120 warnings. The separate disc check passed both runs. These
 results concern local staging only, with no physical hardware or public
 matchmaking. Early input delivery is distinct from Wii simulation rollback.
+
+## Experimental live correction on the Wii disc path
+
+[Filtered records](rollback-disc-results.json) cover a failed rematch in
+predict-08 and the next two runs after clearing speculative state between
+rounds. The test includes dormant Effect heap pages in the capture range.
+The 3 MiB logical range shares the existing 736 KiB budget. Checkpoints skip
+confirmed inputs and prediction stops on the last stock or near timeout.
+
+| Staging mode | Games | Predictions | Live corrections | Fighter differences | Pad differences |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct via Friends, Classic | 2 | 189 | 7 | 1 / 5484 | 0 / 2746 |
+| Unranked | 2 | 405 | 21 | 0 / 6272 | 0 / 3140 |
+
+Direct round one had 1% damage on Wii versus zero on desktop at tick 1097
+for port 1. Both showed 1% at 1098. Keep the mismatch open. Neither run
+had an RNG difference. The separate stock boot comparison passed for
+Unranked. Both strict matrices remain red. Peak measured correction time
+reached about 15 ms in emulation before normal simulation. Prediction remains
+test-only. These paired Dolphin runs used local accounts, the private
+desktop bridge, scripted controls and the Wii Lite disc path. They do not
+verify retail Wii speed or interoperability with an unmodified PC.

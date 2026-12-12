@@ -20,6 +20,15 @@ class MixedGate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 matrix.live_corrections(bad)
 
+    def test_endpoint_counts(self):
+        rows=[[244,4],[246,6],[544,4]]
+        log="".join(f"[BO-Wii] capture count={n} elapsed={d} tick={t}\n"
+                    for (t,d),n in zip(rows,[3,3,0]))
+        self.assertEqual(matrix.endpoint_counts(log,rows),dict(scans=3,skipped=7))
+        for bad in ("",log+log,log.replace("count=3","count=5"),log.replace("246","248")):
+            with self.assertRaises(ValueError):
+                matrix.endpoint_counts(bad,rows)
+
     def test_disc_baseline(self):
         from disc_evidence import boot_matches
         warning="Warning: Unable to resolve read address 14000000 PC 80cb6c10\n"

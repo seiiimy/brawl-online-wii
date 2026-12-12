@@ -78,7 +78,7 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
         raise ValueError("Invalid Wii Check build")
     folder.mkdir(parents=True,exist_ok=True)
     boot=folder/"boot.dol"
-    managed=("boot.dol","meta.xml","pair.bin","mbedtls-LICENSE.txt","previous.dol")
+    managed=("installed.bin","boot.dol","meta.xml","pair.bin","mbedtls-LICENSE.txt","previous.dol")
     for name in managed:
         entry=folder/name
         if entry.is_symlink() or entry.is_junction() or (entry.exists() and not entry.is_file()):
@@ -87,15 +87,27 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
             not (folder/"meta.xml").is_file() or
             b"<name>Brawl Online Wii Check</name>" not in (folder/"meta.xml").read_bytes()):
         raise ValueError("Existing app does not match Wii Check")
+    marker=folder/"installed.bin"
+    if marker.exists():
+        if marker.stat().st_size!=4:
+            raise ValueError("Invalid Wii Check version marker. Check the card backup.")
+        installed=int.from_bytes(marker.read_bytes(),"big")
+        if installed>VERSION:
+            raise ValueError("This card has a newer Wii Check. Open a newer companion to pair.")
     cfg=b"BWP1"+socket.inet_aton(ip)+key+struct.pack(">I",int(logs))
     for name,data in [("meta.xml",META),("mbedtls-LICENSE.txt",license_text),("pair.bin",cfg),("boot.dol",binary)]:
         verify_volume(root,expected)
         dest=folder/name
         if dest.is_symlink():
             raise ValueError("Linked card file")
-        if dest==boot and boot.exists() and boot.read_bytes()!=binary:
-            atomic(folder/"previous.dol",boot.read_bytes())
+        if dest==boot and boot.exists():
+            previous=boot.read_bytes()
+            if previous==binary:
+                continue
+            atomic(folder/"previous.dol",previous)
         atomic(dest,data)
+    verify_volume(root,expected)
+    atomic(marker,struct.pack(">I",VERSION))
     return folder
 
 def response(packet,key,dol,save):

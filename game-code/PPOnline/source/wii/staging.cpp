@@ -234,6 +234,15 @@ bool loadFixture() {
            !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
 }
 }
+#ifdef WII_PREDICT_TEST
+static bool pendingPad,replaying;
+static unsigned safePorts;
+void observeStocks(unsigned port,int stocks) {
+    if(port>=2) return;
+    if(stocks>=2 && stocks<=4) safePorts|=1u<<port;
+    else safePorts&=~(1u<<port);
+}
+#endif
 static unsigned pendingEnd;
 static bool desktopFinished,simulationFailed;
 static unsigned char* heapCopy;
@@ -246,6 +255,14 @@ static unsigned firstWait,activePeak,overField,overTwo,playedTicks;
 static void reportInputTotals();
 void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
     releaseAudit();
+#ifdef WII_PREDICT_TEST
+    // Never report an outcome whose deciding input is unconfirmed.
+    if(pendingPad) {
+        pendingPad=false;
+        simulationFailed=true;
+        OSReport("[BO-Wii] simulation aborted at frame=%u pending result\n",frame);
+    }
+#endif
     if(simulationFailed || (cfg.version>=19 && (!room.barrier.started || desktopFinished))) return;
     if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
     // Desktop confirms the deciding frame before ending its rollback
@@ -470,7 +487,6 @@ static Link::Pad confirmed[2][2];
 extern "C" void boTrialSample(unsigned frame);
 static Link::Pad trialSlots[2];
 #ifdef WII_PREDICT_TEST
-static bool pendingPad,replaying;
 bool trialRunning() { return replaying; }
 #else
 static Link::Pad* canonical;
@@ -878,6 +894,10 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     static unsigned round;
     if(round!=room.index) {
         round=room.index;
+#ifdef WII_PREDICT_TEST
+        pendingPad=replaying=false;
+        safePorts=0;
+#endif
         tick=waits=0; last=~0u; hash=2166136261u; failed=false;
         latest=Sample{};
         repeatMiss=helped=hurt=waitMs=peakMs=waitFrames=0;
@@ -1039,7 +1059,15 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     // Re-train on each new 300-tick epoch. Leave the final endpoint
     // in each window for cleanup. Only one frame may await confirmation.
     const bool eligible=desktop && tick>=240 && (tick-240)%300<64;
-    if(eligible && !resuming && (!auditJournal(tick) || !auditFighters(tick))) {
+    // A final KO can end the game before the next poll. Confirm all
+    // last-stock and final-second inputs before allowing that transition.
+    const bool speculate=eligible && safePorts==3 && tick<3540;
+    if(eligible && !resuming && room.step(clockMs+elapsed)!=BothLocked) {
+        failed=true;
+        return;
+    }
+    const bool needCapture=speculate && target>=stream.received;
+    if(eligible && !resuming && (!auditJournal(tick) || !auditFighters(tick,needCapture))) {
         failed=true;
         return;
     }
@@ -1052,7 +1080,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         }
         if(stream.consume(target,slots[port],slots[1-port])) break;
 #ifdef WII_PREDICT_TEST
-        if(eligible && !resuming && heapCopy && stream.ready() && target>=stream.received) {
+        if(needCapture && !resuming && heapCopy && stream.ready() && target>=stream.received) {
             const auto& mine=stream.own[target%Link::Window];
             const auto* guess=gameplayPrediction.predict(tick);
             if(!guess || mine.tag!=target+1 || *(volatile unsigned*)0x805a0040!=0x805bacc0) {

@@ -51,7 +51,7 @@ def round_totals(log):
                 waitAfterStartMs=ms-start,atLeast17=slow,atLeast34=very)
 
 
-def sparse_windows(log, ticks, sustained=True, stress=False):
+def sparse_windows(log, ticks, sustained=True, stress=False, endpoint=False):
     """Check every scheduled milestone, including a partial last window."""
     rows=[]
     page_bytes=None
@@ -70,7 +70,7 @@ def sparse_windows(log, ticks, sustained=True, stress=False):
         page_bytes=unit
         row=list(map(int,fields))
         tick,depth,image,hot,size,peak,scan,build,init=row
-        if not (0<image<=2048*1024 and image%1024==0 and hot*unit<size<=736*1024
+        if not (0<image<=(3072 if endpoint else 2048)*1024 and image%1024==0 and hot*unit<size<=736*1024
                 and hot<=image//unit and min(peak,scan,build,init)>0):
             raise ValueError("invalid sparse counters")
         if depth!=4 and rows:
@@ -83,6 +83,25 @@ def sparse_windows(log, ticks, sustained=True, stress=False):
     if not any(d==milestones[-1] for _,d in expected) or [(r[0],r[1]) for r in rows]!=expected:
         raise ValueError("incomplete sparse capture")
     return rows
+
+
+def endpoint_counts(log,rows):
+    """Window offsets include confirmed frames. Count actual scans separately."""
+    counters=re.findall(r"\[BO-Wii\] capture count=(\d+) elapsed=(\d+) tick=(\d+)",log)
+    if len(counters)!=len(rows) or not rows:
+        raise ValueError("missing endpoint counts")
+    scans=skipped=0
+    prev=offset=0
+    for triple,row in zip(counters,rows):
+        count,elapsed,tick=map(int,triple)
+        if elapsed==4:
+            prev=offset=0
+        if (tick,elapsed)!=(row[0],row[1]) or not 0<=count-prev<=elapsed-offset:
+            raise ValueError("invalid endpoint counts")
+        scans+=count-prev
+        skipped+=elapsed-offset-(count-prev)
+        prev,offset=count,elapsed
+    return dict(scans=scans,skipped=skipped)
 
 
 def correction_trial(log):
@@ -228,7 +247,9 @@ def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False)
                     if (trial or predict) and not endpoint:
                         raise ValueError("no confirmed endpoints")
                     segment["endpoints" if endpoint else "sparse"]=sparse_windows(
-                        part.replace("[BO-Wii] endpoint ","[BO-Wii] sparse "),pads["compared"],stress=stress)
+                        part.replace("[BO-Wii] endpoint ","[BO-Wii] sparse "),pads["compared"],stress=stress,endpoint=endpoint)
+                    if predict and endpoint:
+                        segment["checkpoints"]=endpoint_counts(part,segment["endpoints"])
                 except ValueError as exc:
                     segment["captureError"]=str(exc)
             if predict or "[BO-Wii] speculative " in part:

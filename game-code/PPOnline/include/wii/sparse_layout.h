@@ -6,7 +6,7 @@ namespace wii {
 struct SparseLayout {
     using U=unsigned;
 #ifdef WII_CORRECTION_TEST
-    enum { Page=256, MaxPages=2048, MaxSpans=192 };
+    enum { Page=256, MaxPages=3072, MaxSpans=192 };
 #else
     enum { Page=256, MaxPages=1536, MaxSpans=72 };
 #endif

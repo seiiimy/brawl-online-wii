@@ -35,6 +35,22 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 14:39 Phoenix
+
+The [setup preview 8](companion/BACKUPS.md) Windows app checks the Wii
+Check version marker before pairing. A user already paired with Wii Check
+2 can replace just the Windows app. Read [console tests](console/README.md)
+for the signed LAN updater and [disc tests](DISC-TESTS.md) for the separate
+experimental game plugin. There is no game plugin in the installer.
+
+The latest local Unranked rematch pair completed with 21 live corrections.
+Direct via Friends completed with seven but diverged for one damage sample.
+Investigate port 1 offscreen damage timing at tick 1097 of predict-09.
+Retain the strict gate. Measure real hardware cost before enabling prediction.
+Production identity handoff, unmodified desktop interoperability, native
+result reporting, updater integration for gameplay and retail tests are open.
+Opt-in checker logs remain on paired PCs. Never send pairing keys or profiles.
+
 ### December 12 at 14:21 Phoenix
 
 Use [disc tests](DISC-TESTS.md) and [filtered results](dec12-results.json).
