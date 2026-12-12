@@ -24,6 +24,8 @@ class Evidence(unittest.TestCase):
         self.replay(self.good)
         self.replay(self.data["directAnchorJitter"])
         self.replay(self.data["directNewAccounts"])
+        self.replay(self.data["unrankedHistoryJitter"])
+        self.replay(self.data["directControllerHistory"])
 
     def test_old_divergence(self):
         with self.assertRaisesRegex(ValueError,"3330, 0"):

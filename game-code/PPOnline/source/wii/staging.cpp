@@ -25,6 +25,8 @@ Identity id;
 // Exercise real UDP and input correction with an independent test state.
 // This does not use or modify fighter simulation or Brawl saves.
 Play probe;
+Prediction gameplayPrediction;
+unsigned gameplayHints,changed,misses;
 unsigned value,expected,saves[7],frame,hints;
 bool save(void*,int slot,int) { saves[slot]=value; return true; }
 bool load(void*,int slot,int) { value=saves[slot]; return true; }
@@ -32,6 +34,8 @@ bool step(void*,int,const unsigned char* a,const unsigned char* b,bool) {
     value=value*1664525+a[0]+b[0]+b[63]; return true;
 }
 void hint(int f,unsigned seq,const unsigned char* p) {
+    if(cfg.version>=11 && f>=601 && gameplayPrediction.suggest(f-601,seq,p))
+        ++gameplayHints;
     if(probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
        probe.sim.remote.suggest(f,seq,p)) ++hints;
 }
@@ -123,10 +127,16 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
-    return ok && (cfg.version>=1 && cfg.version<=10) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
+    return ok && (cfg.version>=1 && cfg.version<=14) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
            !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
            !cfg.selfCode[8] && !cfg.peerCode[8];
 }
+}
+void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
+    if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
+    OSReport("[BO-Result] id=%s port=%u\n",room.match.id,room.match.localPort);
+    OSReport("[BO-Wii] final frame=%u stage=%u stocks=%d,%d damage=%08x,%08x\n",
+             frame,stage,a,b,da,db);
 }
 extern "C" unsigned boDriveGame;
 static unsigned clockMs;
@@ -185,16 +195,45 @@ static bool syncGame(unsigned frameNo) {
 static Link::Pad confirmed[2][2];
 static Link::Pad* volatile activePads;
 static volatile unsigned restored;
-extern "C" void boRestorePads() {
+static void restoreSlots() {
     auto slots=activePads;
     if(!slots) return;
-    ++restored;
+
     for(unsigned i=0;i<2;++i) {
         Link::Pad empty={};
         empty.data[0x38]=255; empty.data[0x3f]=2;
         memcpy((void*)(0x805bad00+i*64),slots[i].data,64);
         memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
     }
+}
+// The pad thread sees P+ post-processing before restoring network slots.
+// Publish only whole samples. The main thread handles all transport work.
+struct Sample { Link::Pad pad; unsigned at; };
+static Sample samples[2];
+static volatile unsigned published;
+extern "C" void boRestorePads() {
+    if(!activePads) return;
+    if(cfg.version>=11) {
+        unsigned n=published+1;
+        Sample& s=samples[n&1];
+        asm volatile("mftb %0":"=r"(s.at));
+        memcpy(s.pad.data,(void*)0x805bad00,64);
+        asm volatile("sync" ::: "memory");
+        published=n;
+    }
+    ++restored;
+    restoreSlots();
+}
+static bool sampleLatest(Sample& out) {
+    for(int attempt=0;attempt<3;++attempt) {
+        unsigned n=published;
+        if(!n) return false;
+        asm volatile("sync" ::: "memory");
+        out=samples[n&1];
+        asm volatile("sync" ::: "memory");
+        if(n==published) return true;
+    }
+    return false;
 }
 // Gameplay baseline. Consume only confirmed remote pads. The staging
 // controllers are scripted and neither seat authors the other seat's pad.
@@ -227,12 +266,26 @@ void stagingMatch(unsigned game) {
     if(!menu.inRoom || port>1 || !stream.ready() || stream.next!=target) {
         failed=true; OSReport("[BO-Wii] play session lost\n"); return;
     }
+    const bool live=cfg.version>=11;
+    static Sample latest;
+    if(live) {
+        if(tick==0) gameplayPrediction.reset();
+        Sample fresh;
+        if(sampleLatest(fresh) && fresh.at!=latest.at) {
+            if(fresh.pad.data[0x30]!=latest.pad.data[0x30] ||
+               fresh.pad.data[0x33]!=latest.pad.data[0x33]) ++changed;
+            latest=fresh;
+        }
+    }
     while(stream.submitted<=target+2) {
         Link::Pad p={};
         unsigned f=stream.submitted-first;
         // A and jump pulses with press and release edges. Keep the pads
         // neutral during the countdown. Stick direction alternates.
-        if(f>=120) {
+        if(live && f>=120) {
+            p=latest.pad;
+            p.data[0x39]=p.data[0x3a]=p.data[0x3b]=0;
+        } else if(f>=120) {
             unsigned cycle=(f-120+port*17)%60;
             unsigned button=cycle<4?1:cycle>=30 && cycle<33?4:0;
             p.data[2]=p.data[6]=button;
@@ -242,6 +295,12 @@ void stagingMatch(unsigned game) {
         }
         if(!stream.submit(stream.submitted,p)) {
             failed=true; OSReport("[BO-Wii] submit failed\n"); return;
+        }
+    }
+    if(live) {
+        if(tick>=120) room.suggest(stream.submitted,latest.pad.data);
+        if(!gameplayPrediction.predict(tick)) {
+            failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
         }
     }
     unsigned start;
@@ -259,6 +318,14 @@ void stagingMatch(unsigned game) {
         asm volatile("mftb %0":"=r"(now));
         elapsed=(now-start)/60750;
     } while(true);
+    if(live) {
+        int correction=gameplayPrediction.confirm(tick,slots[1-port].data);
+        if(correction==-2) { failed=true; OSReport("[BO-Wii] sequence mismatch\n"); return; }
+        if(correction>=0) ++misses;
+        if(tick%600==0)
+            OSReport("[BO-Wii] samples tick=%u reads=%u changes=%u hints=%u misses=%u\n",
+                     tick,published,changed,gameplayHints,misses);
+    }
     auto next=confirmed[tick&1];
     memcpy(next,slots,sizeof(slots));
     asm volatile("sync" ::: "memory");
@@ -269,9 +336,9 @@ void stagingMatch(unsigned game) {
         failed=true; OSReport("[BO-Wii] pad system mismatch\n"); return;
     }
     *(volatile unsigned char*)0x805bacf4 &= ~8u;
-    boRestorePads();
+    restoreSlots();
     if(tick%600==0)
-        OSReport("[BO-Wii] anchor tick=%u passes=%u\n",tick,restored-tick-1);
+        OSReport("[BO-Wii] anchor tick=%u passes=%u\n",tick,restored);
     for(unsigned i=0;i<2;++i) {
         auto p=slots[i].data;
         for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
@@ -297,7 +364,7 @@ void stagingTick(unsigned ms) {
         id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
             "0.1.0","dev","Project+:00000000000000000000000000000000"};
         const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || cfg.version>=9)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
+        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || cfg.version==9 || cfg.version==10 || cfg.version>=13)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
         startTime=ms;
         OSReport("[BO-Wii] attached=%d\n",attached);
     }

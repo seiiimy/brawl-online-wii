@@ -691,7 +691,7 @@ index 132efa7..671b50b 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..29c1428 100644
+index 63937a7..7f34c71 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -700,7 +700,7 @@ index 63937a7..29c1428 100644
  
 +#ifdef WII_STAGING
 +#include <OS/OSError.h>
-+namespace wii { void stagingMatch(unsigned); }
++namespace wii { void stagingMatch(unsigned); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 +#endif
  namespace OnlineMatch {
  
@@ -726,7 +726,7 @@ index 63937a7..29c1428 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1120,6 +1138,22 @@ namespace OnlineMatch {
+@@ -1120,6 +1138,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -742,6 +742,25 @@ index 63937a7..29c1428 100644
 +                wii::stagingMatch(*(u32*)GAME_FRAME);
 +            } else if(!reported) {
 +                reported=true;
++                // Staging only supports the agreed two-player stock fixture.
++                // Capture at Game Set, before CSS releases the fighters.
++                u32 entries=*(u32*)FT_ENTRIES, count=*(u32*)(FT_ENTRIES+4);
++                unsigned seen=0, damage[2]={};
++                int stocks[2]={};
++                if(!clockMatch() && isPtr(entries) && count<=9) {
++                    for(unsigned k=0;k<count;++k) {
++                        u8* e=(u8*)(entries+k*0x244);
++                        u32 port=*(u32*)(e+0x58), owner=*(u32*)(e+0x28);
++                        if(port>1 || *(s32*)(e+4)==-1 || !isPtr(owner)) continue;
++                        u32 data=*(u32*)owner;
++                        if(!isPtr(data) || (seen & (1u<<port))) { seen=0; break; }
++                        stocks[port]=*(s32*)(data+0x34);
++                        damage[port]=*(u32*)(data+0x24);
++                        seen|=1u<<port;
++                    }
++                }
++                if(seen==3) wii::stagingResult(*(u32*)GAME_FRAME,PPOM::g_block.session.stageKind,
++                                              stocks[0],stocks[1],damage[0],damage[1]);
 +                OSReport("[BO-Wii] game set frame=%u\n",*(u32*)GAME_FRAME);
 +            }
 +        }
@@ -2204,10 +2223,10 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..d7804a9
+index 0000000..0aabbc6
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,335 @@
+@@ -0,0 +1,402 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/link.h"
@@ -2235,6 +2254,8 @@ index 0000000..d7804a9
 +// Exercise real UDP and input correction with an independent test state.
 +// This does not use or modify fighter simulation or Brawl saves.
 +Play probe;
++Prediction gameplayPrediction;
++unsigned gameplayHints,changed,misses;
 +unsigned value,expected,saves[7],frame,hints;
 +bool save(void*,int slot,int) { saves[slot]=value; return true; }
 +bool load(void*,int slot,int) { value=saves[slot]; return true; }
@@ -2242,6 +2263,8 @@ index 0000000..d7804a9
 +    value=value*1664525+a[0]+b[0]+b[63]; return true;
 +}
 +void hint(int f,unsigned seq,const unsigned char* p) {
++    if(cfg.version>=11 && f>=601 && gameplayPrediction.suggest(f-601,seq,p))
++        ++gameplayHints;
 +    if(probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
 +       probe.sim.remote.suggest(f,seq,p)) ++hints;
 +}
@@ -2333,10 +2356,16 @@ index 0000000..d7804a9
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
-+    return ok && (cfg.version>=1 && cfg.version<=10) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
++    return ok && (cfg.version>=1 && cfg.version<=14) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
 +           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
 +           !cfg.selfCode[8] && !cfg.peerCode[8];
 +}
++}
++void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
++    if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
++    OSReport("[BO-Result] id=%s port=%u\n",room.match.id,room.match.localPort);
++    OSReport("[BO-Wii] final frame=%u stage=%u stocks=%d,%d damage=%08x,%08x\n",
++             frame,stage,a,b,da,db);
 +}
 +extern "C" unsigned boDriveGame;
 +static unsigned clockMs;
@@ -2395,16 +2424,45 @@ index 0000000..d7804a9
 +static Link::Pad confirmed[2][2];
 +static Link::Pad* volatile activePads;
 +static volatile unsigned restored;
-+extern "C" void boRestorePads() {
++static void restoreSlots() {
 +    auto slots=activePads;
 +    if(!slots) return;
-+    ++restored;
++
 +    for(unsigned i=0;i<2;++i) {
 +        Link::Pad empty={};
 +        empty.data[0x38]=255; empty.data[0x3f]=2;
 +        memcpy((void*)(0x805bad00+i*64),slots[i].data,64);
 +        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
 +    }
++}
++// The pad thread sees P+ post-processing before restoring network slots.
++// Publish only whole samples. The main thread handles all transport work.
++struct Sample { Link::Pad pad; unsigned at; };
++static Sample samples[2];
++static volatile unsigned published;
++extern "C" void boRestorePads() {
++    if(!activePads) return;
++    if(cfg.version>=11) {
++        unsigned n=published+1;
++        Sample& s=samples[n&1];
++        asm volatile("mftb %0":"=r"(s.at));
++        memcpy(s.pad.data,(void*)0x805bad00,64);
++        asm volatile("sync" ::: "memory");
++        published=n;
++    }
++    ++restored;
++    restoreSlots();
++}
++static bool sampleLatest(Sample& out) {
++    for(int attempt=0;attempt<3;++attempt) {
++        unsigned n=published;
++        if(!n) return false;
++        asm volatile("sync" ::: "memory");
++        out=samples[n&1];
++        asm volatile("sync" ::: "memory");
++        if(n==published) return true;
++    }
++    return false;
 +}
 +// Gameplay baseline. Consume only confirmed remote pads. The staging
 +// controllers are scripted and neither seat authors the other seat's pad.
@@ -2437,12 +2495,26 @@ index 0000000..d7804a9
 +    if(!menu.inRoom || port>1 || !stream.ready() || stream.next!=target) {
 +        failed=true; OSReport("[BO-Wii] play session lost\n"); return;
 +    }
++    const bool live=cfg.version>=11;
++    static Sample latest;
++    if(live) {
++        if(tick==0) gameplayPrediction.reset();
++        Sample fresh;
++        if(sampleLatest(fresh) && fresh.at!=latest.at) {
++            if(fresh.pad.data[0x30]!=latest.pad.data[0x30] ||
++               fresh.pad.data[0x33]!=latest.pad.data[0x33]) ++changed;
++            latest=fresh;
++        }
++    }
 +    while(stream.submitted<=target+2) {
 +        Link::Pad p={};
 +        unsigned f=stream.submitted-first;
 +        // A and jump pulses with press and release edges. Keep the pads
 +        // neutral during the countdown. Stick direction alternates.
-+        if(f>=120) {
++        if(live && f>=120) {
++            p=latest.pad;
++            p.data[0x39]=p.data[0x3a]=p.data[0x3b]=0;
++        } else if(f>=120) {
 +            unsigned cycle=(f-120+port*17)%60;
 +            unsigned button=cycle<4?1:cycle>=30 && cycle<33?4:0;
 +            p.data[2]=p.data[6]=button;
@@ -2452,6 +2524,12 @@ index 0000000..d7804a9
 +        }
 +        if(!stream.submit(stream.submitted,p)) {
 +            failed=true; OSReport("[BO-Wii] submit failed\n"); return;
++        }
++    }
++    if(live) {
++        if(tick>=120) room.suggest(stream.submitted,latest.pad.data);
++        if(!gameplayPrediction.predict(tick)) {
++            failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
 +        }
 +    }
 +    unsigned start;
@@ -2469,6 +2547,14 @@ index 0000000..d7804a9
 +        asm volatile("mftb %0":"=r"(now));
 +        elapsed=(now-start)/60750;
 +    } while(true);
++    if(live) {
++        int correction=gameplayPrediction.confirm(tick,slots[1-port].data);
++        if(correction==-2) { failed=true; OSReport("[BO-Wii] sequence mismatch\n"); return; }
++        if(correction>=0) ++misses;
++        if(tick%600==0)
++            OSReport("[BO-Wii] samples tick=%u reads=%u changes=%u hints=%u misses=%u\n",
++                     tick,published,changed,gameplayHints,misses);
++    }
 +    auto next=confirmed[tick&1];
 +    memcpy(next,slots,sizeof(slots));
 +    asm volatile("sync" ::: "memory");
@@ -2479,9 +2565,9 @@ index 0000000..d7804a9
 +        failed=true; OSReport("[BO-Wii] pad system mismatch\n"); return;
 +    }
 +    *(volatile unsigned char*)0x805bacf4 &= ~8u;
-+    boRestorePads();
++    restoreSlots();
 +    if(tick%600==0)
-+        OSReport("[BO-Wii] anchor tick=%u passes=%u\n",tick,restored-tick-1);
++        OSReport("[BO-Wii] anchor tick=%u passes=%u\n",tick,restored);
 +    for(unsigned i=0;i<2;++i) {
 +        auto p=slots[i].data;
 +        for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
@@ -2507,7 +2593,7 @@ index 0000000..d7804a9
 +        id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
 +            "0.1.0","dev","Project+:00000000000000000000000000000000"};
 +        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-+        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || cfg.version>=9)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || cfg.version==9 || cfg.version==10 || cfg.version>=13)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
 +        startTime=ms;
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
@@ -3120,6 +3206,89 @@ index 0000000..e236472
 +        parser.add_argument(key,type=Path)
 +    a=parser.parse_args()
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
+diff --git a/game-code/PPOnline/tests/scene_hidden.ps1 b/game-code/PPOnline/tests/scene_hidden.ps1
+new file mode 100644
+index 0000000..40eacd5
+--- /dev/null
++++ b/game-code/PPOnline/tests/scene_hidden.ps1
+@@ -0,0 +1,77 @@
++# Isolated Windows Dolphin integration test. Only the child started here is stopped.
++param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0)
++$code = @'
++using System; using System.Runtime.InteropServices;
++public static class HD {
++  [StructLayout(LayoutKind.Sequential, CharSet=CharSet.Unicode)] public struct SI { public int cb; public string r; public string desk; public string title; public int x,y,w,h,cx,cy,fill,flags; public short show, r2; public IntPtr r3, i, o, e; }
++  [StructLayout(LayoutKind.Sequential)] public struct PI { public IntPtr hp, ht; public int pid, tid; }
++  [DllImport("user32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern IntPtr CreateDesktop(string n, IntPtr d, IntPtr m, uint f, uint a, IntPtr s);
++  [DllImport("user32.dll")] public static extern bool CloseDesktop(IntPtr h);
++  [DllImport("user32.dll")] public static extern bool SetThreadDesktop(IntPtr h);
++  public delegate bool EnumProc(IntPtr h, IntPtr l);
++  [DllImport("user32.dll")] public static extern bool EnumDesktopWindows(IntPtr d, EnumProc f, IntPtr l);
++  [DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out int pid);
++  [DllImport("user32.dll")] public static extern bool PrintWindow(IntPtr h, IntPtr dc, uint flags);
++  [DllImport("user32.dll")] public static extern bool GetWindowRect(IntPtr h, out RECT r);
++  [DllImport("user32.dll")] public static extern bool IsWindowVisible(IntPtr h);
++  public struct RECT { public int L, T, R, B; }
++  [DllImport("user32.dll", CharSet=CharSet.Unicode)] public static extern int GetWindowText(IntPtr h, System.Text.StringBuilder buf, int n);
++  public static int Shot(IntPtr desk, int pid, string path) {
++    IntPtr best = IntPtr.Zero; int area = 0;
++    EnumDesktopWindows(desk, (h, l) => { int p; GetWindowThreadProcessId(h, out p); RECT r; GetWindowRect(h, out r);
++      int a = (r.R - r.L) * (r.B - r.T); if (p == pid && IsWindowVisible(h)) {
++        var t = new System.Text.StringBuilder(400); GetWindowText(h,t,400);
++        if(t.ToString()=="Warning" || t.ToString()=="Error") {area=a; best=h; return false;}
++      }
++      if (p == pid && IsWindowVisible(h) && a > area) { area = a; best = h; } return true; }, IntPtr.Zero);
++    if (best == IntPtr.Zero) return 0;
++    RECT rr; GetWindowRect(best, out rr);
++    using (var bmp = new System.Drawing.Bitmap(Math.Max(1, rr.R - rr.L), Math.Max(1, rr.B - rr.T))) {
++      using (var g = System.Drawing.Graphics.FromImage(bmp)) { IntPtr dc = g.GetHdc(); PrintWindow(best, dc, 2); g.ReleaseHdc(dc); }
++      bmp.Save(path, System.Drawing.Imaging.ImageFormat.Png);
++    }
++    return area;
++  }
++  [DllImport("kernel32.dll")] public static extern bool CloseHandle(IntPtr h);
++  [DllImport("kernel32.dll")] public static extern uint WaitForSingleObject(IntPtr h, uint millis);
++  [DllImport("kernel32.dll")] public static extern bool TerminateProcess(IntPtr h, uint code);
++  [DllImport("kernel32.dll", CharSet=CharSet.Unicode, SetLastError=true)] public static extern bool CreateProcess(string app, string cmd, IntPtr pa, IntPtr ta, bool inh, uint flags, IntPtr env, string dir, ref SI si, out PI pi);
++}
++'@
++Add-Type -ReferencedAssemblies System.Drawing $code
++$name = "wiitest" + [guid]::NewGuid().ToString("N").Substring(0, 8)
++$desk = [HD]::CreateDesktop($name, [IntPtr]::Zero, [IntPtr]::Zero, 0, 0x10000000, [IntPtr]::Zero)
++if ($desk -eq [IntPtr]::Zero) { "RESULT: FAIL no desktop"; exit 1 }
++$si = New-Object HD+SI; $si.cb = [Runtime.InteropServices.Marshal]::SizeOf($si); $si.desk = $name
++$pi = New-Object HD+PI
++$ok = [HD]::CreateProcess($Exe, "`"$Exe`" $Args", [IntPtr]::Zero, [IntPtr]::Zero, $false, 0x00004000 <# BELOW_NORMAL #>, [IntPtr]::Zero, (Split-Path $Exe), [ref]$si, [ref]$pi)
++if (-not $ok) { "RESULT: FAIL start"; [HD]::CloseDesktop($desk) | Out-Null; exit 1 }
++"started pid $($pi.pid) on hidden desktop $name"
++[HD]::CloseHandle($pi.ht) | Out-Null
++try {
++    if ($Args -notmatch '-u "([^"]+)"') { throw "Missing isolated profile" }
++    $logFile = Join-Path $Matches[1] 'Logs/dolphin.log'
++    $clock = [Diagnostics.Stopwatch]::StartNew()
++    $next = $ShotEvery
++    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
++        if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
++        if ($ShotEvery -gt 0 -and $ShotDir -and $clock.Elapsed.TotalSeconds -ge $next) {
++            $target = Join-Path $ShotDir ("shot-{0:D3}s.png" -f $next)
++            [HD]::Shot($desk, $pi.pid, $target) | Out-Null
++            $next += $ShotEvery
++        }
++        if (Test-Path -LiteralPath $logFile) {
++            $record = Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue
++            if ($record -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 ' -or
++                $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost)') { break }
++        }
++    }
++} finally {
++    # Use the original child handle even if the process has already exited.
++    if ([HD]::WaitForSingleObject($pi.hp, 0) -eq 258) {
++        [HD]::TerminateProcess($pi.hp, 0) | Out-Null
++        [HD]::WaitForSingleObject($pi.hp, 10000) | Out-Null
++    }
++    [HD]::CloseHandle($pi.hp) | Out-Null
++    [HD]::CloseDesktop($desk) | Out-Null
++}
 diff --git a/game-code/PPOnline/tests/signup_flow.py b/game-code/PPOnline/tests/signup_flow.py
 new file mode 100644
 index 0000000..bf492e4
@@ -3182,13 +3351,14 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..2c98142
+index 0000000..ebf4901
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,162 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import os
 +import time
++import re
 +import struct
 +from pathlib import Path
 +from concurrent.futures import ThreadPoolExecutor
@@ -3271,16 +3441,18 @@ index 0000000..2c98142
 +                        raise
 +                    time.sleep(1)
 +
-+def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
++def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False):
++    if controllers and not game: raise ValueError("controller sampling requires --game")
 +    scene=scene or game
 +    if scene and jitter and not game: raise ValueError("Use one fixture at a time")
 +    dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
-+    runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
++    runner=Path(os.environ.get("BO_HIDDEN_RUNNER") or Path(__file__).with_name("scene_hidden.ps1")).resolve(strict=True)
 +    iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
 +    rel=Path(os.environ["PPHARNESS_PLUGIN"]).resolve(strict=True)
 +    netplay=Path(os.environ["APPDATA"])/"Brawl Online/netplay"
 +    evidence=Path(tempfile.mkdtemp(prefix="bo-evidence-"))
 +    print("Evidence",evidence,flush=True)
++    identities=[None,None]
 +    def seat(i):
 +        auth=[red,blue][i]
 +        codes=[player["connectCode"].encode("ascii") for player in (auth,[red,blue][1-i])]
@@ -3293,7 +3465,17 @@ index 0000000..2c98142
 +            if scene:
 +                ini=user/"Config/Dolphin.ini"
 +                ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
++            if controllers:
++                # The test desktop has no focus. Only the two time expressions
++                # below are bound. No keyboard, mouse or user pad bindings.
++                with ini.open("a",encoding="utf8") as config:
++                    config.write("\n[Input]\nBackgroundInput = True\n")
++                # Stock Dolphin polls this emulated GC controller on its own clock.
++                side="Right" if i==0 else "Left"
++                (user/"Config/GCPadNew.ini").write_text(
++                    "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
++                    f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
@@ -3302,10 +3484,18 @@ index 0000000..2c98142
 +                            "-Seconds","360" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
 +            time.sleep(2)  # Allow the stopped process to release shader files.
 +            log=(user/"Logs/dolphin.log").read_text(errors="replace")
++            if game:
++                found=re.findall(r"\[BO-Result\] id=([^\s]{1,127}) port=([12])",log)
++                if len(found)==1:
++                    identities[i]=found[0]
 +            relevant=[l for l in log.splitlines() if any(w in l for w in
 +                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
 +            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
 +            print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
++            if controllers:
++                samples=re.findall(r"samples tick=(\d+) reads=(\d+) changes=(\d+) hints=(\d+) misses=(\d+)",log)
++                if not samples or min(map(int,samples[-1][:4]))<10:
++                    raise ValueError("missing changing pad samples or suggestions")
 +            if game and not any("anchor tick=600 " in l for l in relevant):
 +                raise ValueError("pad restore diagnostics missing")
 +            if game and not any("play=600 " in l for l in relevant):
@@ -3324,13 +3514,72 @@ index 0000000..2c98142
 +        from check_match import compare
 +        compare(evidence)
 +    print("PASS native stock Dolphin and 600 synthetic frames on both sides")
-+    if game: print("PASS two stock clients, scripted lockstep through Game Set and character select")
++    if game:
++        print("PASS two stock clients, scripted lockstep through Game Set and character select")
++        return evidence,identities
+diff --git a/game-code/PPOnline/tests/stock_stats.py b/game-code/PPOnline/tests/stock_stats.py
+new file mode 100644
+index 0000000..e60df1a
+--- /dev/null
++++ b/game-code/PPOnline/tests/stock_stats.py
+@@ -0,0 +1,51 @@
++"""Submit only matching 1v1 stock results to the disposable local service."""
++import math
++import re
++import struct
++from signup_flow import request
++
++def outcome(log):
++    rows=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([0-9a-fA-F]{8}),([0-9a-fA-F]{8})",log)
++    if len(rows)!=1:
++        raise ValueError("expected one completed stock game")
++    frame,stage,a,b,da,db=rows[0]
++    if re.findall(r"game set frame=(\d+)",log)!=[frame] or int(frame)<240 or stage!="1":
++        raise ValueError("unexpected match settings or end frame")
++    stocks=(int(a),int(b))
++    damage=struct.unpack(">ff",bytes.fromhex(da+db))
++    if max(stocks)>4 or not all(math.isfinite(x) and x>=0 for x in damage):
++        raise ValueError("invalid fighter result")
++    # Sarahkittyy's GameplaySession::ReadGameResult for two-player stock.
++    draw=max(stocks)==0 or (stocks[0]==stocks[1] and damage[0]==damage[1])
++    winner=None if draw else int(stocks[1]>stocks[0] or (stocks[0]==stocks[1] and damage[1]<damage[0]))
++    return int(frame),int(stage),stocks,damage,winner
++
++def report(evidence,identities,paired,mode):
++    if mode not in ("direct","unranked") or len(identities)!=2 or None in identities:
++        raise ValueError("missing match assignment")
++    (mid,a),(other,b)=identities
++    if mid!=other or not mid or {a,b}!={"1","2"}:
++        raise ValueError("conflicting match assignments")
++    results=[outcome((evidence/str(i)/"network.log").read_text(encoding="utf8")) for i in range(2)]
++    if results[0]!=results[1]:
++        raise ValueError("conflicting end states")
++    frames,stage,stocks,damage,port=results[0]
++    winner=None if port is None else paired[[a,b].index(str(port+1))][2]["uid"]
++    wins={profile["uid"]:int(profile["uid"]==winner) for _,_,profile in paired}
++    if len(wins)!=2:
++        raise ValueError("expected two different accounts")
++    players=[dict(uid=paired[i][2]["uid"],stocksRemaining=stocks[int(slot)-1],
++                  damage=damage[int(slot)-1]) for i,slot in enumerate((a,b))]
++    for i in (0,1,0):
++        player=paired[i][2]
++        request("ranked/report-game",dict(uid=player["uid"],playKey=player["playKey"],
++            matchId=mid,winner=winner,gameIndex=1,stageId=stage,durationFrames=frames,players=players,engine="wii-native"))
++    for pc,console,_ in paired:
++        for token in (pc,console):
++            page=request("me/matches",token=token)
++            row,=[m for m in page["matches"] if m["matchId"]==mid]
++            assert row["mode"]==mode and not row["ranked"]
++            assert {p["uid"]:p["wins"] for p in row["players"]}==wins
++            assert all(p.get("platform")=="wii" for p in row["players"])
++    print("PASS verified",mode,"stock result, winner port",port+1 if port is not None else "draw","stocks",stocks,
++          "damage",damage,"four histories, Wii badges, retry deduplication")
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..142bddc
+index 0000000..159197c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,51 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -3357,6 +3606,8 @@ index 0000000..142bddc
 +        self.replay(self.good)
 +        self.replay(self.data["directAnchorJitter"])
 +        self.replay(self.data["directNewAccounts"])
++        self.replay(self.data["unrankedHistoryJitter"])
++        self.replay(self.data["directControllerHistory"])
 +
 +    def test_old_divergence(self):
 +        with self.assertRaisesRegex(ValueError,"3330, 0"):
@@ -3377,6 +3628,57 @@ index 0000000..142bddc
 +    def test_missing_return(self):
 +        with self.assertRaisesRegex(ValueError,"return to character select"):
 +            self.replay([[x for x in rows if not x.startswith("screen=2 ")] for rows in self.good])
++
++if __name__=="__main__":
++    unittest.main()
+diff --git a/game-code/PPOnline/tests/test_stock_stats.py b/game-code/PPOnline/tests/test_stock_stats.py
+new file mode 100644
+index 0000000..e822d40
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_stock_stats.py
+@@ -0,0 +1,45 @@
++"""Stock fixture scoring and refusal to report ambiguous matches."""
++from pathlib import Path
++import tempfile
++import unittest
++from unittest.mock import patch
++from stock_stats import outcome, report
++
++def sample(stocks="3,3", damage="41000000,40400000"):
++    return f"final frame=3814 stage=1 stocks={stocks} damage={damage}\ngame set frame=3814"
++
++class Scores(unittest.TestCase):
++    def test_stocks_take_priority(self):
++        self.assertEqual(outcome(sample("4,3"))[-1],0)
++        self.assertEqual(outcome(sample("1,4"))[-1],1)
++
++    def test_timeout(self):
++        self.assertEqual(outcome(sample())[-1],1)
++        self.assertEqual(outcome(sample(damage="00000000,41000000"))[-1],0)
++
++    def test_draw(self):
++        self.assertIsNone(outcome(sample("0,0"))[-1])
++        self.assertIsNone(outcome(sample(damage="40800000,40800000"))[-1])
++
++    def test_invalid(self):
++        for log in ("",sample()*2,sample("5,1"),sample(damage="7fc00000,00000000"),
++                    sample().replace("set frame=3814","set frame=3815")):
++            with self.assertRaises(ValueError):
++                outcome(log)
++
++    @patch("stock_stats.request")
++    def test_disagreement_never_posts(self,send):
++        with tempfile.TemporaryDirectory() as directory:
++            root=Path(directory)
++            for i in (0,1):
++                seat=root/str(i)
++                seat.mkdir()
++                (seat/"network.log").write_text(sample("3,4" if i else "4,3"))
++            for ids in ([None,None],[("a","1"),("b","2")],[("a","1"),("a","1")],
++                        [("a","1"),("a","2")]):
++                with self.assertRaises(ValueError):
++                    report(root,ids,[],"direct")
++        send.assert_not_called()
 +
 +if __name__=="__main__":
 +    unittest.main()
@@ -3738,10 +4040,10 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..3d5b8ca
+index 0000000..6e30efc
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,147 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -3832,7 +4134,10 @@ index 0000000..3d5b8ca
 +            red,blue=identity("Red"),identity("Blue")
 +        if "--stock" in sys.argv:
 +            from stock_pair import run_pair
-+            run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv)
++            result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv)
++            if paired and result:
++                from stock_stats import report
++                report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")
 +            for pc,console,profile in paired:
 +                assert profile==request("me/user-json",token=pc)==request("me/user-json",token=console)
 +                assert request("me/matches",token=pc)==request("me/matches",token=console)

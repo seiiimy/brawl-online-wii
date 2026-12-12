@@ -1,0 +1,51 @@
+"""Submit only matching 1v1 stock results to the disposable local service."""
+import math
+import re
+import struct
+from signup_flow import request
+
+def outcome(log):
+    rows=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([0-9a-fA-F]{8}),([0-9a-fA-F]{8})",log)
+    if len(rows)!=1:
+        raise ValueError("expected one completed stock game")
+    frame,stage,a,b,da,db=rows[0]
+    if re.findall(r"game set frame=(\d+)",log)!=[frame] or int(frame)<240 or stage!="1":
+        raise ValueError("unexpected match settings or end frame")
+    stocks=(int(a),int(b))
+    damage=struct.unpack(">ff",bytes.fromhex(da+db))
+    if max(stocks)>4 or not all(math.isfinite(x) and x>=0 for x in damage):
+        raise ValueError("invalid fighter result")
+    # Sarahkittyy's GameplaySession::ReadGameResult for two-player stock.
+    draw=max(stocks)==0 or (stocks[0]==stocks[1] and damage[0]==damage[1])
+    winner=None if draw else int(stocks[1]>stocks[0] or (stocks[0]==stocks[1] and damage[1]<damage[0]))
+    return int(frame),int(stage),stocks,damage,winner
+
+def report(evidence,identities,paired,mode):
+    if mode not in ("direct","unranked") or len(identities)!=2 or None in identities:
+        raise ValueError("missing match assignment")
+    (mid,a),(other,b)=identities
+    if mid!=other or not mid or {a,b}!={"1","2"}:
+        raise ValueError("conflicting match assignments")
+    results=[outcome((evidence/str(i)/"network.log").read_text(encoding="utf8")) for i in range(2)]
+    if results[0]!=results[1]:
+        raise ValueError("conflicting end states")
+    frames,stage,stocks,damage,port=results[0]
+    winner=None if port is None else paired[[a,b].index(str(port+1))][2]["uid"]
+    wins={profile["uid"]:int(profile["uid"]==winner) for _,_,profile in paired}
+    if len(wins)!=2:
+        raise ValueError("expected two different accounts")
+    players=[dict(uid=paired[i][2]["uid"],stocksRemaining=stocks[int(slot)-1],
+                  damage=damage[int(slot)-1]) for i,slot in enumerate((a,b))]
+    for i in (0,1,0):
+        player=paired[i][2]
+        request("ranked/report-game",dict(uid=player["uid"],playKey=player["playKey"],
+            matchId=mid,winner=winner,gameIndex=1,stageId=stage,durationFrames=frames,players=players,engine="wii-native"))
+    for pc,console,_ in paired:
+        for token in (pc,console):
+            page=request("me/matches",token=token)
+            row,=[m for m in page["matches"] if m["matchId"]==mid]
+            assert row["mode"]==mode and not row["ranked"]
+            assert {p["uid"]:p["wins"] for p in row["players"]}==wins
+            assert all(p.get("platform")=="wii" for p in row["players"])
+    print("PASS verified",mode,"stock result, winner port",port+1 if port is not None else "draw","stocks",stocks,
+          "damage",damage,"four histories, Wii badges, retry deduplication")

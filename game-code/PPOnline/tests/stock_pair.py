@@ -1,6 +1,7 @@
 """Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 import os
 import time
+import re
 import struct
 from pathlib import Path
 from concurrent.futures import ThreadPoolExecutor
@@ -83,16 +84,18 @@ def profile():
                         raise
                     time.sleep(1)
 
-def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
+def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False):
+    if controllers and not game: raise ValueError("controller sampling requires --game")
     scene=scene or game
     if scene and jitter and not game: raise ValueError("Use one fixture at a time")
     dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
-    runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
+    runner=Path(os.environ.get("BO_HIDDEN_RUNNER") or Path(__file__).with_name("scene_hidden.ps1")).resolve(strict=True)
     iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
     rel=Path(os.environ["PPHARNESS_PLUGIN"]).resolve(strict=True)
     netplay=Path(os.environ["APPDATA"])/"Brawl Online/netplay"
     evidence=Path(tempfile.mkdtemp(prefix="bo-evidence-"))
     print("Evidence",evidence,flush=True)
+    identities=[None,None]
     def seat(i):
         auth=[red,blue][i]
         codes=[player["connectCode"].encode("ascii") for player in (auth,[red,blue][1-i])]
@@ -105,7 +108,17 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
             if scene:
                 ini=user/"Config/Dolphin.ini"
                 ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
+            if controllers:
+                # The test desktop has no focus. Only the two time expressions
+                # below are bound. No keyboard, mouse or user pad bindings.
+                with ini.open("a",encoding="utf8") as config:
+                    config.write("\n[Input]\nBackgroundInput = True\n")
+                # Stock Dolphin polls this emulated GC controller on its own clock.
+                side="Right" if i==0 else "Left"
+                (user/"Config/GCPadNew.ini").write_text(
+                    "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
+                    f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -114,10 +127,18 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
                             "-Seconds","360" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
+            if game:
+                found=re.findall(r"\[BO-Result\] id=([^\s]{1,127}) port=([12])",log)
+                if len(found)==1:
+                    identities[i]=found[0]
             relevant=[l for l in log.splitlines() if any(w in l for w in
                      ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
             (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
+            if controllers:
+                samples=re.findall(r"samples tick=(\d+) reads=(\d+) changes=(\d+) hints=(\d+) misses=(\d+)",log)
+                if not samples or min(map(int,samples[-1][:4]))<10:
+                    raise ValueError("missing changing pad samples or suggestions")
             if game and not any("anchor tick=600 " in l for l in relevant):
                 raise ValueError("pad restore diagnostics missing")
             if game and not any("play=600 " in l for l in relevant):
@@ -136,4 +157,6 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
         from check_match import compare
         compare(evidence)
     print("PASS native stock Dolphin and 600 synthetic frames on both sides")
-    if game: print("PASS two stock clients, scripted lockstep through Game Set and character select")
+    if game:
+        print("PASS two stock clients, scripted lockstep through Game Set and character select")
+        return evidence,identities

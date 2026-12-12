@@ -49,7 +49,7 @@ extern "C" {
 
 #ifdef WII_STAGING
 #include <OS/OSError.h>
-namespace wii { void stagingMatch(unsigned); }
+namespace wii { void stagingMatch(unsigned); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
 
@@ -1150,6 +1150,25 @@ namespace OnlineMatch {
                 wii::stagingMatch(*(u32*)GAME_FRAME);
             } else if(!reported) {
                 reported=true;
+                // Staging only supports the agreed two-player stock fixture.
+                // Capture at Game Set, before CSS releases the fighters.
+                u32 entries=*(u32*)FT_ENTRIES, count=*(u32*)(FT_ENTRIES+4);
+                unsigned seen=0, damage[2]={};
+                int stocks[2]={};
+                if(!clockMatch() && isPtr(entries) && count<=9) {
+                    for(unsigned k=0;k<count;++k) {
+                        u8* e=(u8*)(entries+k*0x244);
+                        u32 port=*(u32*)(e+0x58), owner=*(u32*)(e+0x28);
+                        if(port>1 || *(s32*)(e+4)==-1 || !isPtr(owner)) continue;
+                        u32 data=*(u32*)owner;
+                        if(!isPtr(data) || (seen & (1u<<port))) { seen=0; break; }
+                        stocks[port]=*(s32*)(data+0x34);
+                        damage[port]=*(u32*)(data+0x24);
+                        seen|=1u<<port;
+                    }
+                }
+                if(seen==3) wii::stagingResult(*(u32*)GAME_FRAME,PPOM::g_block.session.stageKind,
+                                              stocks[0],stocks[1],damage[0],damage[1]);
                 OSReport("[BO-Wii] game set frame=%u\n",*(u32*)GAME_FRAME);
             }
         }

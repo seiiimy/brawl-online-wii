@@ -35,6 +35,46 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+## Controller sampling at 05:14 Phoenix
+
+Run --stock --game --new-accounts --controllers. Both disposable profiles
+use Dolphin timer expressions with background input enabled. The first
+attempt with no focus produced no stick changes and failed as intended.
+The next Direct run read independently changing GC slots in the real
+pad thread after P+ processing and before restoring confirmed input.
+Through tick 1200 the peers saw 1209 and 1207 reads, 1177 and 1027
+axis changes and 749 and 717 accepted suggestions. Both reached Game Set
+at 1540 with stocks 0 and 1. The 99 pose samples agreed. The server
+recorded one port 2 win and both badges across all four sessions.
+See directControllerHistory. The Windows runner is now in tests with
+BO_HIDDEN_RUNNER optional. Keep temporary captures local.
+
+Prediction ran alongside confirmed lockstep. At tick 1200 the estimated
+pads differed from confirmed inputs 933 and 1066 times on continuously
+moving analog sticks. The game did not roll those frames back. Suggestions
+were sent at game ticks. Earlier submission and midpoint scheduling,
+replay and performance measurements remain necessary. No testing with
+physical controller hardware yet.
+
+## Recorded game results at 05:10 Phoenix
+
+--stock --game --new-accounts --unranked --jitter passed on the local
+upstream accounts service and matchmaker. The relay dropped 826 packets.
+Both clients captured 3 stocks each with damage 8 and 3 at frame 3814.
+The harness compared both reports and used the assigned ports to record
+port 2 as the winner. Two users with two sessions each saw the correct
+one-win score, non-ranked mode and Wii platform after a duplicate retry.
+Logging out of each game session preserved PC access. See
+unrankedHistoryJitter. Only the private fixture submits through the host
+test runner. A console still needs a production reporting path. The
+endpoint name includes ranked for every mode. Only Direct and Unranked
+tickets are supported. Test scoring with tests/test_stock_stats.py.
+
+The release target includes one companion SD setup followed by authenticated
+automatic updates and recovery on console. Deliver the finished build to
+the owner, Seimy and the owner's brother through their established channels
+after the hardware and gameplay gates. Do not distribute experimental RELs.
+
 ## Account integration at 05:02 Phoenix
 
 --stock --game --new-accounts passed Direct on two new accounts via
@@ -144,7 +184,7 @@ uses a test-only file bo-test.bin on fresh virtual cards and local server ports.
 Use stock Dolphin 2609b, US Rev 2 and the installed clean Netplay template.
 The IOS UDP backend avoids inactive DWC sockets. Network heap only, no use of
 the desktop allocator's IOS-reserved addresses. The latest staging REL built
-at 414248 bytes and requested 442404 of 600000. Budget checks alone are
+at 417056 bytes and requested 445748 of 600000. Budget checks alone are
 insufficient for costume and rollback memory.
 
 - --stock or --stock --unranked tests the native mailbox, local matchmaking,
