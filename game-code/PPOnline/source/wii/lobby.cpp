@@ -1,4 +1,5 @@
 #include "wii/lobby.h"
+#include "wii/link.h"
 namespace wii {
 Lobby room;
 bool Pick::valid() const {
@@ -33,6 +34,7 @@ bool announce(Lobby& l) {
     o.n=0;
     o.str(R"(C{"t":"st","v":1,"sp":1,"slot":)"); o.num(l.match.localPort-1);
     o.str(R"(,"host":)"); o.flag(l.match.host);
+    if(l.inputs.hint) o.str(R"(,"sg":1)");
     const Signals& sig=l.barrier.local;
     o.str(R"(,"game":"RSBE01","match":0,"at_s":)"); o.flag(sig.atS);
     o.str(R"(,"applied":)"); o.flag(sig.applied);
@@ -116,6 +118,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     const Match* m=ticketResult();
     if(!m || udp.state()!=Playing || !m->opponent.same(udp.peer) || pollTicket(now)!=RawReady) return false;
     net=&udp;
+    inputs=InputLink{};
     match=*m;
     sequence=0;
     agreed=Offer{};
@@ -127,7 +130,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     local.stage=65535;
     remote=local;
     state=Waiting;
-    seen=false; cursor=0;
+    inputsActive=false; seen=false; cursor=0;
     for(auto& probe:probes) probe.pending=false;
     parts.mask=pongs=rtt=0;
     heard=now; sent=now-50; pingAt=now-200;
@@ -172,6 +175,11 @@ bool Lobby::select(const Pick& pick) {
     sent-=50;
     return true;
 }
+bool Lobby::connectInputs(unsigned magic,unsigned now) {
+    if(inputsActive || state!=BothLocked || !agreed.configured || barrier.mismatch) return false;
+    inputsActive=link1v1.begin(magic,now);
+    return inputsActive;
+}
 RoomState Lobby::step(unsigned now) {
     if(state==Left || state==Silent) return state;
     if(net->state()!=Playing) return state=Silent;
@@ -180,7 +188,12 @@ RoomState Lobby::step(unsigned now) {
         if(!q) break;
         const unsigned char* b=q->bytes;
         unsigned n=q->size;
-        if(n==9 && b[0]=='P') {
+        if(inputsActive && n && b[0]=='G') {
+            link1v1.accept(b,n,*net);
+        } else if(n && b[0]=='S') {
+            if(state==BothLocked && barrier.started && !barrier.mismatch)
+                inputs.receive(b,n);
+        } else if(n==9 && b[0]=='P') {
             unsigned char pong[9]={'Q'};
             for(unsigned j=1;j<9;++j) pong[j]=b[j];
             net->send(pong,9);
@@ -214,7 +227,7 @@ RoomState Lobby::step(unsigned now) {
                                agreed.setup.asl==incoming.setup.asl;
                         if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
                     }
-                    if(ok) { peerStatus=incoming.status; seen=true; heard=now; }
+                    if(ok) { inputs.peerAccepts=incoming.suggestions; peerStatus=incoming.status; seen=true; heard=now; }
                     else remote=previous;
                 }
                 if(msg==LeaveMessage) state=Left;
@@ -224,6 +237,10 @@ RoomState Lobby::step(unsigned now) {
         if(state==Left) return state;
     }
     if(now-heard>=7200) return state=Silent;
+    if(inputsActive) {
+        if(link1v1.stopped || link1v1.conflict) return state=Silent;
+        link1v1.pump(*net,now);
+    }
     if(now-sent>=50 && announce(*this)) sent=now;
     if(now-pingAt>=200) {
         Probe& probe=probes[cursor++%8];

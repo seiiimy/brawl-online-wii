@@ -1,6 +1,7 @@
 #pragma once
 #include "wii/ticket.h"
 #include "wii/setup.h"
+#include "wii/inputs.h"
 
 namespace wii {
 // Ordinary 1v1 only. No teams, special modes or rematches.
@@ -16,6 +17,11 @@ Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr);
 struct Lobby {
     Transport* net;
     Match match;
+    InputLink inputs;
+    bool suggest(int frame,const unsigned char* pad) {
+        return net && state==BothLocked && barrier.started && !barrier.mismatch &&
+               inputs.send(*net,frame,pad);
+    }
     Pick local,remote;
     Offer agreed;
     Signals peerStatus;
@@ -25,7 +31,8 @@ struct Lobby {
     bool agrees(const Setup&) const;
     RoomState state;
     unsigned heard,sent,pingAt,rtt,pongs;
-    bool seen;
+    bool seen,inputsActive;
+    bool connectInputs(unsigned magic,unsigned now);
     struct Probe { unsigned when; bool pending; unsigned char bytes[9]; } probes[8];
     unsigned cursor;
     // Accept either 1200-byte or 548-byte control datagrams, including tail first.

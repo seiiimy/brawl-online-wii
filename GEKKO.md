@@ -1,6 +1,6 @@
 # Integración GekkoNet 1v1
 
-Esta rama se ocupa del protocolo de entradas confirmadas, la integración con Lobby y la preparación del bloque PPOM para la carga. Para trabajar en paralelo, se propone desarrollar en otra rama el cargador de Wii, la inicialización de red y el menú. Comentar en la PR si ya hay cambios que se solapan.
+Esta rama se ocupa del protocolo de entradas confirmadas, la integración con Lobby y la preparación del bloque PPOM para la carga. Integra las sugerencias de `crossplay/input-session`. Los paquetes S solo alimentan el callback de sugerencias. Los paquetes G transportan las entradas confirmadas.
 
 ## Interfaz
 
@@ -18,3 +18,9 @@ python tests/test_wii_gekko.py
 ```
 
 Se compila GekkoLib del árbol de Dolphin con registro de diagnóstico desactivado y sin ASIO. El adaptador de prueba conecta ambos extremos en memoria. No ejecuta Dolphin ni valida fotogramas de juego en Wii.
+
+## Integración pendiente en el juego
+
+Tras acordar la configuración de ambos jugadores, llamar a room.connectInputs con un identificador de sesión local de 16 bits distinto de cero y el reloj en milisegundos. Seguir llamando a room.step incluso mientras se espera una entrada. Comprobar link1v1.ready() en la barrera de inicio. Abandonar si la sala entra en Silent o Left.
+
+stageSession requiere una copia de PPOM::Session ya inicializada para el primer juego, con dos jugadores en SS_LOBBY. Preparar los datos en una copia antes de publicarlos en el juego. Las pruebas usan datos sintéticos. Falta aplicar el estado de carga real, conectar la captura de mandos y verificar la simulación.
