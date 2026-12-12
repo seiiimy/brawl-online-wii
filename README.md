@@ -1,6 +1,9 @@
 # Brawl Online para Wii
 
-Consulta [HANDOFF.md](HANDOFF.md) antes de instalar o probar.
+Brawl Online y su lanzador original son obra de Sarahkittyy.
+Esta adaptación se basa en su trabajo y en el de Seimy.
+
+Consulta [CONTINUATION.md](CONTINUATION.md) y [HANDOFF.md](HANDOFF.md) antes de instalar o probar.
 
 [Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-2)
 con la aplicación para Windows. Elige Lite o Full y una carpeta vacía.

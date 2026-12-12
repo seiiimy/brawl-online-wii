@@ -4,6 +4,7 @@
 #include "wii/play.h"
 #include "wii/stage_session.h"
 #include <OS/OSError.h>
+#include <OS/OSThread.h>
 #include <gf/gf_file_io_handle.h>
 #include <memory.h>
 
@@ -40,18 +41,18 @@ void exercise(unsigned now) {
         static unsigned seen;
         auto& p=local.lockIn;
         p.seq=1; p.ready=1; p.game=1; p.charKind=p.cssChar=cfg.seat?7:3;
-        p.stagePick=65; p.asl=4; local.lockAslHigh=1; p.costume=2;
-        local.lockPad=cfg.seat?4:0;
+        p.stagePick=cfg.version>=7?1:65; p.asl=cfg.version>=7?0:4; local.lockAslHigh=cfg.version>=7?0:1; p.costume=2;
+        local.lockPad=cfg.version>=7?0:(cfg.seat?4:0);
         room.inputs.hint=hint;
         selectFromGame(room,local,seen);
     }
     if(room.state!=BothLocked) return;
     bool host=room.match.host;
     if(!room.agreed.configured) {
-        if(host) room.configure(0xfedcba98u,65,0x104);
+        if(host) room.configure(0xfedcba98u,cfg.version>=7?1:65,cfg.version>=7?0:0x104);
         return;
     }
-    // Isolated PPOM block. Never start a game from an injected selection.
+    // Only the explicit scene fixture publishes the validated session.
     static PPOM::Session shadow;
     if(!shadow.seq) {
         shadow.state=PPOM::SS_LOBBY;
@@ -60,8 +61,8 @@ void exercise(unsigned now) {
         shadow.players[0].present=shadow.players[1].present=1;
         if(!stageSession(room,shadow)) return;
     }
-    if(shadow.stageKind!=65 || shadow.special.aslHigh!=1 ||
-       shadow.players[room.match.remotePort-1].pv.controller!=1-cfg.seat) return;
+    if(shadow.stageKind!=(cfg.version>=7?1:65) || shadow.special.aslHigh!=(cfg.version>=7?0:1) ||
+       shadow.players[room.match.remotePort-1].pv.controller!=(cfg.version>=7?0:1-cfg.seat)) return;
     if(!room.inputsActive && !room.connectInputs(cfg.seat?55:99,now)) return;
     Barrier& b=room.barrier;
     if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
@@ -92,6 +93,24 @@ void exercise(unsigned now) {
     if(confirmed!=expected || probe.sim.fault) {
         OSReport("[BO-Wii] mismatch frame=%u\n",frame); frame=601; return;
     }
+    if(frame==600 && cfg.version>=5) {
+        auto& block=PPOM::g_block;
+        shadow.lastWinner=255;
+        shadow.rules.valid=1;
+        shadow.rules.style=PPOM::STYLE_STOCK;
+        shadow.rules.stocks=4;
+        shadow.rules.timeMinutes=1;
+        shadow.rules.damageRatio=10;
+        block.session=shadow;
+        // Let the CSS construct before asking it to leave (the first tick
+        // has no panel yet on stock Dolphin with the MMU enabled).
+        block.session.state=PPOM::SS_LOBBY;
+        block.local.localPort=room.match.localPort-1;
+        block.local.state=PPOM::LS_CONNECTED;
+        block.local.directNumber=PPOM::QUEUE_PLAYBACK;
+        ++block.local.directJoin;
+        ++block.local.seq;
+    }
     if(frame==600)
         OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
                  frame,probe.sim.corrections,hints,probe.sim.maxDepth,probe.sim.stalls);
@@ -104,11 +123,83 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
-    return ok && (cfg.version>=1 && cfg.version<=4) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
+    return ok && (cfg.version>=1 && cfg.version<=8) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
            !cfg.uid[63] && !cfg.key[255];
 }
 }
+extern "C" unsigned boDriveGame;
+static unsigned clockMs;
+// Gameplay baseline. Consume only confirmed remote pads. The staging
+// controllers are scripted and neither seat authors the other seat's pad.
+void stagingMatch(unsigned game) {
+    static unsigned tick,last=~0u,hash=2166136261u,waits;
+    static bool failed;
+    if(cfg.version<7 || last==game || failed) return;
+    if(!boDriveGame) {
+        boDriveGame=1;
+        *(volatile unsigned*)0x805a00bc=room.seeds[0];
+        *(volatile unsigned*)0x805a0424=room.seeds[1];
+        *(volatile unsigned*)0x8059ff58=room.seeds[2];
+        *(volatile unsigned*)0x8059c668=0x10000;
+        OSReport("[BO-Wii] pacing start game=%u\n",game);
+    }
+    // The first scMelee pass still has the previous menu counter.
+    static bool countdown;
+    if(game<120) { countdown=true; return; }
+    if(!countdown) return;
+    last=game;
+    auto& stream=link1v1;
+    const unsigned first=600, target=first+tick;
+    const unsigned port=room.match.localPort-1;
+    if(!menu.inRoom || port>1 || !stream.ready() || stream.next!=target) {
+        failed=true; OSReport("[BO-Wii] play session lost\n"); return;
+    }
+    while(stream.submitted<=target+2) {
+        Link::Pad p={};
+        unsigned f=stream.submitted-first;
+        // A and jump pulses with press and release edges. Keep the pads
+        // neutral during the countdown. Stick direction alternates.
+        if(f>=120) {
+            unsigned cycle=(f-120+port*17)%60;
+            unsigned button=cycle<4?1:cycle>=30 && cycle<33?4:0;
+            p.data[2]=p.data[6]=button;
+            if(cycle==0 || cycle==30) p.data[14]=p.data[22]=button;
+            if(cycle==4 || cycle==33) p.data[18]=cycle==4?1:4;
+            p.data[0x30]=cycle<12?(port?65:191):0;
+        }
+        if(!stream.submit(stream.submitted,p)) {
+            failed=true; OSReport("[BO-Wii] submit failed\n"); return;
+        }
+    }
+    unsigned start;
+    asm volatile("mftb %0":"=r"(start));
+    Link::Pad slots[2];
+    unsigned elapsed=0;
+    do {
+        if(room.step(clockMs+elapsed)!=BothLocked || elapsed>4000) {
+            failed=true; OSReport("[BO-Wii] play timeout %u\n",tick); return;
+        }
+        if(stream.consume(target,slots[port],slots[1-port])) break;
+        if(!elapsed) ++waits;
+        OSSleepTicks(60750);
+        unsigned now;
+        asm volatile("mftb %0":"=r"(now));
+        elapsed=(now-start)/60750;
+    } while(true);
+    // Same layout as desktop WriteSlots, including the absent Wii pads.
+    for(unsigned i=0;i<2;++i) {
+        auto p=slots[i].data;
+        Link::Pad empty={};
+        empty.data[0x38]=255; empty.data[0x3f]=2;
+        memcpy((void*)(0x805bad00+i*64),p,64);
+        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
+        for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
+    }
+    if(++tick%120==0)
+        OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
+}
 void stagingTick(unsigned ms) {
+    clockMs=ms;
     if(!initialized) {
         initialized=true;
         if(!loadFixture()) { OSReport("[BO-Wii] missing loopback fixture\n"); return; }
@@ -121,7 +212,7 @@ void stagingTick(unsigned ms) {
         id={cfg.uid,cfg.key,cfg.seat?"BLUE#1":"RED#1",cfg.seat?"Blue":"Red",
             "0.1.0","dev","Project+:00000000000000000000000000000000"};
         const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-        attached=menu.attach(*udp,id,cfg.version>2?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
+        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
         startTime=ms;
         OSReport("[BO-Wii] attached=%d\n",attached);
     }
@@ -135,6 +226,19 @@ void stagingTick(unsigned ms) {
         requested=true;
     }
     if(menu.inRoom) exercise(ms);
+    static unsigned lastScreen=~0u;
+    auto& block=PPOM::g_block;
+    static unsigned cssFrames;
+    if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
+       block.local.screen==PPOM::SCREEN_ONLINE_CSS && ++cssFrames==45) {
+        block.session.state=PPOM::SS_MATCH_READY;
+        ++block.session.seq;
+    }
+    if(cfg.version>=5 && lastScreen!=block.local.screen) {
+        if(lastScreen==PPOM::SCREEN_MATCH) boDriveGame=0;
+        lastScreen=block.local.screen;
+        OSReport("[BO-Wii] screen=%u frame=%u session=%u\n",lastScreen,block.debug.frames,unsigned(block.session.state));
+    }
     static unsigned previous;
     unsigned current=unsigned(menu.ticket)*16+(menu.inRoom?unsigned(room.state)+1:0);
     if(current!=previous) {

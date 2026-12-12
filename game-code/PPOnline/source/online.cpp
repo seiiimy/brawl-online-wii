@@ -288,8 +288,50 @@ namespace Online {
         return m;
     }
 
+#ifdef WII_STAGING
+    // Match the desktop pacing hooks in HLE_Misc.cpp. Brawl can normally
+    // run several logic ticks after one controller pass when a VI is late.
+    extern "C" { unsigned boDriveGame=0; }
+    __attribute__((naked)) static void elapsedHook() {
+        asm volatile(
+            "mfcr 12\n\t"
+            "lis 3, boDriveGame@ha\n\t"
+            "lwz 3, boDriveGame@l(3)\n\t"
+            "cmpwi 3,0\n\t"
+            "beq 1f\n\t"
+            "li 20,1\n\t"
+            "1: mtcr 12\n\t"
+            "mr 3,26\n\t"
+            "lis 12,0x8001\n\t"
+            "ori 12,12,0x72d4\n\t"
+            "mtctr 12\n\t"
+            "bctr\n\t");
+    }
+    __attribute__((naked)) static void stepsHook() {
+        asm volatile(
+            "mfcr 12\n\t"
+            "lis 3, boDriveGame@ha\n\t"
+            "lwz 3, boDriveGame@l(3)\n\t"
+            "cmpwi 3,0\n\t"
+            "lhz 3,0xf8(23)\n\t"
+            "beq 1f\n\t"
+            "li 20,1\n\t"
+            "stw 3,0xfc(23)\n\t"
+            "1: mtcr 12\n\t"
+            "lis 12,0x8001\n\t"
+            "ori 12,12,0x7310\n\t"
+            "mtctr 12\n\t"
+            "bctr\n\t");
+    }
+#endif
     void install(CoreApi* api)
     {
+#ifdef WII_STAGING
+        if(*(volatile u32*)0x800172d0==0x7f43d378 && *(volatile u32*)0x8001730c==0xa07700f8) {
+            api->sySimpleHook(0x800172d0,reinterpret_cast<void*>(elapsedHook));
+            api->sySimpleHook(0x8001730c,reinterpret_cast<void*>(stepsHook));
+        }
+#endif
         PPOM::g_block.debug.cfg = PPOM::CFG_TEXT | PPOM::CFG_WIFI_HOOKS | PPOM::CFG_LOG;
         PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
         api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);

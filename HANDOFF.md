@@ -1,5 +1,9 @@
 ﻿# Wii crossplay handoff, 12 December 2026
 
+Read [CONTINUATION.md](CONTINUATION.md) first for the latest status, including
+the open damage divergence in stock-results.json. Earlier milestones below
+describe the first fixture runs. The latest signup test passed in isolation.
+
 **No instalar en consola.** La prueba en Dolphin llega al menu Online.
 Dos instancias de Dolphin sin modificar se conectaron por Direct y Unranked
 con cuentas temporales locales. La simulacion de prueba no es una partida.

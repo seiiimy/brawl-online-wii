@@ -83,7 +83,9 @@ def profile():
                         raise
                     time.sleep(1)
 
-def run_pair(red,blue,unranked=False,jitter=False):
+def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
+    scene=scene or game
+    if scene and jitter: raise ValueError("Use one fixture at a time")
     dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
     runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
     iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
@@ -98,22 +100,35 @@ def run_pair(red,blue,unranked=False,jitter=False):
         with profile() as base:
             user=Path(base)/"user"
             prepare(netplay,iso,rel,user)
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
-            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = True\n")
+            if scene:
+                ini=user/"Config/Dolphin.ini"
+                ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
+            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
             subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
                             "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-                            "-Seconds","90","-ShotEvery","30","-ShotDir",out],check=True)
+                            "-Seconds","200" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
             relevant=[l for l in log.splitlines() if any(w in l for w in
-                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO")) and auth["playKey"] not in l]
-            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l]),encoding="utf8")
+                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
+            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
-            return any("verified=600" in l and " hints=0" not in l and " corrections=0 " not in l for l in relevant)
+            if game and not any("play=600 " in l for l in relevant):
+                return False
+            if scene and any("Invalid read" in line or "Invalid write" in line or "Unhandled Exception" in line for line in relevant):
+                return False
+            if scene and not all(any(f"fighter port={port} " in line and "gameframe=240" in line for line in relevant) for port in (0,1)):
+                return False
+            # An on-time peer can consume every pad without a correction.
+            return any("verified=600" in l and " hints=0" not in l for l in relevant)
     with relay(jitter), ThreadPoolExecutor(2) as pool:
         ok=list(pool.map(seat,(0,1)))
     if not all(ok):
         raise RuntimeError(f"Native P2P not confirmed {ok}")
+    if game:
+        from check_match import compare
+        compare(evidence)
     print("PASS native stock Dolphin and 600 synthetic frames on both sides")

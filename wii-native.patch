@@ -578,7 +578,7 @@ index 6add234..d6cf0cc 100644
 +#include "wii/dol.inc"
 +#endif
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 132efa7..b756cf5 100644
+index 132efa7..81e4fcd 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
 @@ -12,6 +12,12 @@
@@ -617,6 +617,126 @@ index 132efa7..b756cf5 100644
          OnlineMenu::tick();
          StageLegal::tick();
          SssPortraits::tick();
+@@ -266,8 +288,50 @@ namespace Online {
+         return m;
+     }
+ 
++#ifdef WII_STAGING
++    // Match the desktop pacing hooks in HLE_Misc.cpp. Brawl can normally
++    // run several logic ticks after one controller pass when a VI is late.
++    extern "C" { unsigned boDriveGame=0; }
++    __attribute__((naked)) static void elapsedHook() {
++        asm volatile(
++            "mfcr 12\n\t"
++            "lis 3, boDriveGame@ha\n\t"
++            "lwz 3, boDriveGame@l(3)\n\t"
++            "cmpwi 3,0\n\t"
++            "beq 1f\n\t"
++            "li 20,1\n\t"
++            "1: mtcr 12\n\t"
++            "mr 3,26\n\t"
++            "lis 12,0x8001\n\t"
++            "ori 12,12,0x72d4\n\t"
++            "mtctr 12\n\t"
++            "bctr\n\t");
++    }
++    __attribute__((naked)) static void stepsHook() {
++        asm volatile(
++            "mfcr 12\n\t"
++            "lis 3, boDriveGame@ha\n\t"
++            "lwz 3, boDriveGame@l(3)\n\t"
++            "cmpwi 3,0\n\t"
++            "lhz 3,0xf8(23)\n\t"
++            "beq 1f\n\t"
++            "li 20,1\n\t"
++            "stw 3,0xfc(23)\n\t"
++            "1: mtcr 12\n\t"
++            "lis 12,0x8001\n\t"
++            "ori 12,12,0x7310\n\t"
++            "mtctr 12\n\t"
++            "bctr\n\t");
++    }
++#endif
+     void install(CoreApi* api)
+     {
++#ifdef WII_STAGING
++        if(*(volatile u32*)0x800172d0==0x7f43d378 && *(volatile u32*)0x8001730c==0xa07700f8) {
++            api->sySimpleHook(0x800172d0,reinterpret_cast<void*>(elapsedHook));
++            api->sySimpleHook(0x8001730c,reinterpret_cast<void*>(stepsHook));
++        }
++#endif
+         PPOM::g_block.debug.cfg = PPOM::CFG_TEXT | PPOM::CFG_WIFI_HOOKS | PPOM::CFG_LOG;
+         PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
+         api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
+diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
+index 63937a7..d68c5f1 100644
+--- a/game-code/PPOnline/source/online_match.cpp
++++ b/game-code/PPOnline/source/online_match.cpp
+@@ -47,6 +47,10 @@ extern "C" {
+     u8 g_onlinePickStage = 0;
+ }
+ 
++#ifdef WII_STAGING
++#include <OS/OSError.h>
++namespace wii { void stagingMatch(unsigned); }
++#endif
+ namespace OnlineMatch {
+ 
+     static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
+@@ -935,6 +939,10 @@ namespace OnlineMatch {
+             u32 data = isPtr(owner) ? *(u32*)owner : 0;
+             if (p > 3 || !isPtr(data)) continue;
+             s32* stocks = (s32*)(data + 0x34);
++#ifdef WII_STAGING
++            if(frame%120==0 && g_onlineCss && g_onlineMatchGame && *stocks>0)
++                OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
++#endif
+             const PPOM::SessionPlayer& rp = se.players[p];
+             if (clock) {
+                 // Only this match's entries: an entry an earlier match freed (id -1) keeps its
+@@ -1120,6 +1128,22 @@ namespace OnlineMatch {
+     {
+         PPOM::Debug& dbg = PPOM::g_block.debug;
+         s_inMatch = true;
++#ifdef WII_STAGING
++        if(g_onlineCss && g_onlineMatchGame) {
++            u8* manager=sceneManager();
++            u32 scene=manager?*(u32*)(manager+4):0;
++            u32 rule=isPtr(scene)?*(u32*)(scene+0x54):0;
++            bool ended=isPtr(rule) && *(u8*)(rule+0x74);
++            static bool reported;
++            if(!ended) {
++                reported=false;
++                wii::stagingMatch(*(u32*)GAME_FRAME);
++            } else if(!reported) {
++                reported=true;
++                OSReport("[BO-Wii] game set frame=%u\n",*(u32*)GAME_FRAME);
++            }
++        }
++#endif
+         // Rumble: only this player's port (its pad in the match), on their controller
+         // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
+         // only reaches the controllers, never the game.
+diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
+index 1710937..b446099 100644
+--- a/game-code/PPOnline/source/online_menu.cpp
++++ b/game-code/PPOnline/source/online_menu.cpp
+@@ -5300,6 +5300,15 @@ namespace OnlineMenu {
+         // In a match: nothing that differs between the machines may change the game while the
+         // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
+         // a disconnect, which Dolphin reports after the rollback session has ended).
++#ifdef WII_STAGING
++        // Playback seats never enter Nintendo WFC. Use the ordinary Versus
++        // selection data while the menu constructs the fighter panels.
++        if (s.playback && strcmp(scene, "scSelctCharacter") == 0) {
++            u32 gg = *(u32*)0x805A00E0;
++            u32 sel = isPtr(gg) ? *(u32*)(gg+0x10) : 0;
++            if (isPtr(sel)) *(u8*)(sel+4)=0;
++        }
++#endif
+         if (strcmp(scene, "scMelee") == 0) {
+             s.stepFloor = s.stepSeq;
+             // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
 index 0000000..340c4ad
@@ -2052,16 +2172,17 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..5b68987
+index 0000000..ec7a3a7
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,146 @@
+@@ -0,0 +1,250 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/link.h"
 +#include "wii/play.h"
 +#include "wii/stage_session.h"
 +#include <OS/OSError.h>
++#include <OS/OSThread.h>
 +#include <gf/gf_file_io_handle.h>
 +#include <memory.h>
 +
@@ -2098,18 +2219,18 @@ index 0000000..5b68987
 +        static unsigned seen;
 +        auto& p=local.lockIn;
 +        p.seq=1; p.ready=1; p.game=1; p.charKind=p.cssChar=cfg.seat?7:3;
-+        p.stagePick=65; p.asl=4; local.lockAslHigh=1; p.costume=2;
-+        local.lockPad=cfg.seat?4:0;
++        p.stagePick=cfg.version>=7?1:65; p.asl=cfg.version>=7?0:4; local.lockAslHigh=cfg.version>=7?0:1; p.costume=2;
++        local.lockPad=cfg.version>=7?0:(cfg.seat?4:0);
 +        room.inputs.hint=hint;
 +        selectFromGame(room,local,seen);
 +    }
 +    if(room.state!=BothLocked) return;
 +    bool host=room.match.host;
 +    if(!room.agreed.configured) {
-+        if(host) room.configure(0xfedcba98u,65,0x104);
++        if(host) room.configure(0xfedcba98u,cfg.version>=7?1:65,cfg.version>=7?0:0x104);
 +        return;
 +    }
-+    // Isolated PPOM block. Never start a game from an injected selection.
++    // Only the explicit scene fixture publishes the validated session.
 +    static PPOM::Session shadow;
 +    if(!shadow.seq) {
 +        shadow.state=PPOM::SS_LOBBY;
@@ -2118,8 +2239,8 @@ index 0000000..5b68987
 +        shadow.players[0].present=shadow.players[1].present=1;
 +        if(!stageSession(room,shadow)) return;
 +    }
-+    if(shadow.stageKind!=65 || shadow.special.aslHigh!=1 ||
-+       shadow.players[room.match.remotePort-1].pv.controller!=1-cfg.seat) return;
++    if(shadow.stageKind!=(cfg.version>=7?1:65) || shadow.special.aslHigh!=(cfg.version>=7?0:1) ||
++       shadow.players[room.match.remotePort-1].pv.controller!=(cfg.version>=7?0:1-cfg.seat)) return;
 +    if(!room.inputsActive && !room.connectInputs(cfg.seat?55:99,now)) return;
 +    Barrier& b=room.barrier;
 +    if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
@@ -2150,6 +2271,24 @@ index 0000000..5b68987
 +    if(confirmed!=expected || probe.sim.fault) {
 +        OSReport("[BO-Wii] mismatch frame=%u\n",frame); frame=601; return;
 +    }
++    if(frame==600 && cfg.version>=5) {
++        auto& block=PPOM::g_block;
++        shadow.lastWinner=255;
++        shadow.rules.valid=1;
++        shadow.rules.style=PPOM::STYLE_STOCK;
++        shadow.rules.stocks=4;
++        shadow.rules.timeMinutes=1;
++        shadow.rules.damageRatio=10;
++        block.session=shadow;
++        // Let the CSS construct before asking it to leave (the first tick
++        // has no panel yet on stock Dolphin with the MMU enabled).
++        block.session.state=PPOM::SS_LOBBY;
++        block.local.localPort=room.match.localPort-1;
++        block.local.state=PPOM::LS_CONNECTED;
++        block.local.directNumber=PPOM::QUEUE_PLAYBACK;
++        ++block.local.directJoin;
++        ++block.local.seq;
++    }
 +    if(frame==600)
 +        OSReport("[BO-Wii] verified=%u corrections=%u hints=%u depth=%u stalls=%u\n",
 +                 frame,probe.sim.corrections,hints,probe.sim.maxDepth,probe.sim.stalls);
@@ -2162,11 +2301,83 @@ index 0000000..5b68987
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
-+    return ok && (cfg.version>=1 && cfg.version<=4) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
++    return ok && (cfg.version>=1 && cfg.version<=8) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
 +           !cfg.uid[63] && !cfg.key[255];
 +}
 +}
++extern "C" unsigned boDriveGame;
++static unsigned clockMs;
++// Gameplay baseline. Consume only confirmed remote pads. The staging
++// controllers are scripted and neither seat authors the other seat's pad.
++void stagingMatch(unsigned game) {
++    static unsigned tick,last=~0u,hash=2166136261u,waits;
++    static bool failed;
++    if(cfg.version<7 || last==game || failed) return;
++    if(!boDriveGame) {
++        boDriveGame=1;
++        *(volatile unsigned*)0x805a00bc=room.seeds[0];
++        *(volatile unsigned*)0x805a0424=room.seeds[1];
++        *(volatile unsigned*)0x8059ff58=room.seeds[2];
++        *(volatile unsigned*)0x8059c668=0x10000;
++        OSReport("[BO-Wii] pacing start game=%u\n",game);
++    }
++    // The first scMelee pass still has the previous menu counter.
++    static bool countdown;
++    if(game<120) { countdown=true; return; }
++    if(!countdown) return;
++    last=game;
++    auto& stream=link1v1;
++    const unsigned first=600, target=first+tick;
++    const unsigned port=room.match.localPort-1;
++    if(!menu.inRoom || port>1 || !stream.ready() || stream.next!=target) {
++        failed=true; OSReport("[BO-Wii] play session lost\n"); return;
++    }
++    while(stream.submitted<=target+2) {
++        Link::Pad p={};
++        unsigned f=stream.submitted-first;
++        // A and jump pulses with press and release edges. Keep the pads
++        // neutral during the countdown. Stick direction alternates.
++        if(f>=120) {
++            unsigned cycle=(f-120+port*17)%60;
++            unsigned button=cycle<4?1:cycle>=30 && cycle<33?4:0;
++            p.data[2]=p.data[6]=button;
++            if(cycle==0 || cycle==30) p.data[14]=p.data[22]=button;
++            if(cycle==4 || cycle==33) p.data[18]=cycle==4?1:4;
++            p.data[0x30]=cycle<12?(port?65:191):0;
++        }
++        if(!stream.submit(stream.submitted,p)) {
++            failed=true; OSReport("[BO-Wii] submit failed\n"); return;
++        }
++    }
++    unsigned start;
++    asm volatile("mftb %0":"=r"(start));
++    Link::Pad slots[2];
++    unsigned elapsed=0;
++    do {
++        if(room.step(clockMs+elapsed)!=BothLocked || elapsed>4000) {
++            failed=true; OSReport("[BO-Wii] play timeout %u\n",tick); return;
++        }
++        if(stream.consume(target,slots[port],slots[1-port])) break;
++        if(!elapsed) ++waits;
++        OSSleepTicks(60750);
++        unsigned now;
++        asm volatile("mftb %0":"=r"(now));
++        elapsed=(now-start)/60750;
++    } while(true);
++    // Same layout as desktop WriteSlots, including the absent Wii pads.
++    for(unsigned i=0;i<2;++i) {
++        auto p=slots[i].data;
++        Link::Pad empty={};
++        empty.data[0x38]=255; empty.data[0x3f]=2;
++        memcpy((void*)(0x805bad00+i*64),p,64);
++        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
++        for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
++    }
++    if(++tick%120==0)
++        OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
++}
 +void stagingTick(unsigned ms) {
++    clockMs=ms;
 +    if(!initialized) {
 +        initialized=true;
 +        if(!loadFixture()) { OSReport("[BO-Wii] missing loopback fixture\n"); return; }
@@ -2179,7 +2390,7 @@ index 0000000..5b68987
 +        id={cfg.uid,cfg.key,cfg.seat?"BLUE#1":"RED#1",cfg.seat?"Blue":"Red",
 +            "0.1.0","dev","Project+:00000000000000000000000000000000"};
 +        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-+        attached=menu.attach(*udp,id,cfg.version>2?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
 +        startTime=ms;
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
@@ -2193,6 +2404,19 @@ index 0000000..5b68987
 +        requested=true;
 +    }
 +    if(menu.inRoom) exercise(ms);
++    static unsigned lastScreen=~0u;
++    auto& block=PPOM::g_block;
++    static unsigned cssFrames;
++    if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
++       block.local.screen==PPOM::SCREEN_ONLINE_CSS && ++cssFrames==45) {
++        block.session.state=PPOM::SS_MATCH_READY;
++        ++block.session.seq;
++    }
++    if(cfg.version>=5 && lastScreen!=block.local.screen) {
++        if(lastScreen==PPOM::SCREEN_MATCH) boDriveGame=0;
++        lastScreen=block.local.screen;
++        OSReport("[BO-Wii] screen=%u frame=%u session=%u\n",lastScreen,block.debug.frames,unsigned(block.session.state));
++    }
 +    static unsigned previous;
 +    unsigned current=unsigned(menu.ticket)*16+(menu.inRoom?unsigned(room.state)+1:0);
 +    if(current!=previous) {
@@ -2484,6 +2708,51 @@ index 0000000..3fb0b43
 +    return nullptr;
 +}
 +}
+diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
+new file mode 100644
+index 0000000..8a618f0
+--- /dev/null
++++ b/game-code/PPOnline/tests/check_match.py
+@@ -0,0 +1,39 @@
++"""Compare in-game evidence without distributing profiles or game data."""
++from pathlib import Path
++import re
++
++def trace(folder):
++    log=(folder/"network.log").read_text(encoding="utf8")
++    if any(t in log for t in ("Unhandled Exception","Invalid read","Invalid write",
++                              "play session lost","play timeout","submit failed","mismatch")):
++        raise ValueError("runtime fault in "+str(folder))
++    pads={int(n):(int(f),h) for n,f,h in re.findall(r"play=(\d+) game=(\d+) hash=([a-f0-9A-F]+)",log)}
++    fighters={(int(f),int(p)):(int(s),d) for p,s,f,d in re.findall(
++        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9A-F]+)",log)}
++    ends=re.findall(r"game set frame=(\d+)",log)
++    if len(ends)!=1 or "screen=2 " not in log.split("game set frame=")[-1]:
++        raise ValueError("expected Game Set and return to character select")
++    return pads,fighters,int(ends[0])
++
++def compare(folder):
++    x,y=(trace(folder/str(i)) for i in (0,1))
++    if x[2]!=y[2] or x[2]<240:
++        raise ValueError(f"Game Set frames differ or too early {x[2]} {y[2]}")
++    print("Game Set at",x[2],"on both peers")
++    for label,a,b in zip(("pad hashes","fighter samples"),x,y):
++        if not a or not b:
++            raise ValueError("no "+label)
++        limit=max(max(a),max(b))
++        keys=sorted(k for k in a.keys() | b.keys() if k<=limit)
++        for k in keys:
++            if a.get(k)!=b.get(k):
++                raise ValueError(f"{label} differ at {k}: {a.get(k)} != {b.get(k)}")
++        print(label,len(keys),"matching through",limit)
++    if any(k not in x[0] or k not in y[0] for k in range(120,601,120)):
++        raise ValueError("incomplete input run")
++    if any((f,p) not in x[1] or (f,p) not in y[1] for f in (240,360,480,600) for p in (0,1)):
++        raise ValueError("incomplete fighter sample set")
++
++if __name__=="__main__":
++    import sys
++    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
 index 0000000..ac4ae4a
@@ -2679,12 +2948,67 @@ index 0000000..e236472
 +        parser.add_argument(key,type=Path)
 +    a=parser.parse_args()
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
+diff --git a/game-code/PPOnline/tests/signup_flow.py b/game-code/PPOnline/tests/signup_flow.py
+new file mode 100644
+index 0000000..a17e930
+--- /dev/null
++++ b/game-code/PPOnline/tests/signup_flow.py
+@@ -0,0 +1,49 @@
++"""End-to-end account lifecycle against the temporary local accounts server only."""
++import json
++import re
++import secrets
++import urllib.error
++import urllib.request
++
++def request(path,body=None,token=None,expect=200):
++    headers={"Content-Type":"application/json"}
++    if token:
++        headers["Authorization"]="Bearer "+token
++    req=urllib.request.Request("http://127.0.0.1:18184/v1/"+path,
++        data=json.dumps(body).encode() if body is not None else None, headers=headers)
++    try:
++        with urllib.request.urlopen(req,timeout=15) as res:
++            status=res.status
++            data=res.read()
++    except urllib.error.HTTPError as e:
++        status=e.code
++        data=e.read()
++    if status!=expect:
++        raise AssertionError(f"{path} returned {status}, expected {expect}")
++    return json.loads(data) if data else {}
++
++def test_signup(mail):
++    auth={"email":"cardtest-"+secrets.token_hex(5)+"@example.com",
++          "password":secrets.token_urlsafe(18)+"7aA!"}
++    session=request("auth/signup",dict(auth,displayName="CardTest"),expect=201)
++    token=session["sessionToken"]
++    request("me/netplay",{"codeStart":"CARD"},token,403)
++    contents=mail.read_text(encoding="utf8")
++    result=re.search(r"verify-email[^ \n<>]*?token=([a-zA-Z0-9_-]+)",contents)
++    if not result:
++        raise AssertionError("No verification link in isolated file mailer")
++    proof={"token":result[1]}
++    assert request("auth/verify-email",proof)["verified"]
++    request("auth/verify-email",proof,expect=400)
++    record=request("me/netplay",{"codeStart":"CARD"},token)
++    assert record["connectCode"].startswith("CARD#")
++    request("auth/login",dict(auth,password=secrets.token_hex(20)),expect=401)
++    other=request("auth/login",auth)["sessionToken"]
++    assert token!=other
++    mine=request("me/user-json",token=token)
++    assert mine["playKey"] and mine==request("me/user-json",token=other)
++    assert request("me/matches",token=token)==request("me/matches",token=other)
++    request("auth/logout",{},other,204)
++    request("me",token=other,expect=401)
++    assert mine==request("me/user-json",token=token)
++    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..d602d84
+index 0000000..2398dda
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,134 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import os
 +import time
@@ -2770,7 +3094,9 @@ index 0000000..d602d84
 +                        raise
 +                    time.sleep(1)
 +
-+def run_pair(red,blue,unranked=False,jitter=False):
++def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
++    scene=scene or game
++    if scene and jitter: raise ValueError("Use one fixture at a time")
 +    dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
 +    runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
 +    iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
@@ -2785,24 +3111,37 @@ index 0000000..d602d84
 +        with profile() as base:
 +            user=Path(base)/"user"
 +            prepare(netplay,iso,rel,user)
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
-+            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = True\n")
++            if scene:
++                ini=user/"Config/Dolphin.ini"
++                ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
++            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
 +            subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
 +                            "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-+                            "-Seconds","90","-ShotEvery","30","-ShotDir",out],check=True)
++                            "-Seconds","200" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
 +            time.sleep(2)  # Allow the stopped process to release shader files.
 +            log=(user/"Logs/dolphin.log").read_text(errors="replace")
 +            relevant=[l for l in log.splitlines() if any(w in l for w in
-+                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO")) and auth["playKey"] not in l]
-+            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l]),encoding="utf8")
++                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
++            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
 +            print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
-+            return any("verified=600" in l and " hints=0" not in l and " corrections=0 " not in l for l in relevant)
++            if game and not any("play=600 " in l for l in relevant):
++                return False
++            if scene and any("Invalid read" in line or "Invalid write" in line or "Unhandled Exception" in line for line in relevant):
++                return False
++            if scene and not all(any(f"fighter port={port} " in line and "gameframe=240" in line for line in relevant) for port in (0,1)):
++                return False
++            # An on-time peer can consume every pad without a correction.
++            return any("verified=600" in l and " hints=0" not in l for l in relevant)
 +    with relay(jitter), ThreadPoolExecutor(2) as pool:
 +        ok=list(pool.map(seat,(0,1)))
 +    if not all(ok):
 +        raise RuntimeError(f"Native P2P not confirmed {ok}")
++    if game:
++        from check_match import compare
++        compare(evidence)
 +    print("PASS native stock Dolphin and 600 synthetic frames on both sides")
 diff --git a/game-code/PPOnline/tests/test_wii_gekko.py b/game-code/PPOnline/tests/test_wii_gekko.py
 new file mode 100644
@@ -3161,10 +3500,10 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..ed60211
+index 0000000..3d15b1a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,120 @@
+@@ -0,0 +1,124 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -3235,10 +3574,14 @@ index 0000000..ed60211
 +        s.ensure_database(cfg)
 +        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
 +        launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
++        if "--signup" in sys.argv:
++            from signup_flow import test_signup
++            test_signup(s.STAGE/"mail.jsonl")
++            if "--signup-only" in sys.argv: raise SystemExit(0)
 +        red,blue=identity("Red"),identity("Blue")
 +        if "--stock" in sys.argv:
 +            from stock_pair import run_pair
-+            run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv)
++            run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv)
 +            raise SystemExit(0)
 +        pc=sessions["Red"]
 +        second=identity("Red")
