@@ -22,21 +22,26 @@ def request(path,body=None,token=None,expect=200):
         raise AssertionError(f"{path} returned {status}, expected {expect}")
     return json.loads(data) if data else {}
 
-def test_signup(mail):
+def register(mail,name,prefix):
+    offset=mail.stat().st_size if mail.exists() else 0
     auth={"email":"cardtest-"+secrets.token_hex(5)+"@example.com",
           "password":secrets.token_urlsafe(18)+"7aA!"}
-    session=request("auth/signup",dict(auth,displayName="CardTest"),expect=201)
+    session=request("auth/signup",dict(auth,displayName=name),expect=201)
     token=session["sessionToken"]
     request("me/netplay",{"codeStart":"CARD"},token,403)
-    contents=mail.read_text(encoding="utf8")
+    contents=mail.read_bytes()[offset:].decode("utf8")
     result=re.search(r"verify-email[^ \n<>]*?token=([a-zA-Z0-9_-]+)",contents)
     if not result:
         raise AssertionError("No verification link in isolated file mailer")
     proof={"token":result[1]}
     assert request("auth/verify-email",proof)["verified"]
     request("auth/verify-email",proof,expect=400)
-    record=request("me/netplay",{"codeStart":"CARD"},token)
-    assert record["connectCode"].startswith("CARD#")
+    record=request("me/netplay",{"codeStart":prefix},token)
+    assert record["connectCode"].startswith(prefix+"#")
+    return auth,token
+
+def test_signup(mail):
+    auth,token=register(mail,"CardTest","CARD")
     request("auth/login",dict(auth,password=secrets.token_hex(20)),expect=401)
     other=request("auth/login",auth)["sessionToken"]
     assert token!=other

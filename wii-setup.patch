@@ -234,7 +234,7 @@ index 4332d57..c2e0037 100644
  
  export const ipc_preparePPlusRelease = makeEndpoint.main(
 diff --git a/launcher/src/dolphin/setup.ts b/launcher/src/dolphin/setup.ts
-index 1421c06..4605b81 100644
+index 1421c06..6587938 100644
 --- a/launcher/src/dolphin/setup.ts
 +++ b/launcher/src/dolphin/setup.ts
 @@ -1,7 +1,8 @@
@@ -266,7 +266,7 @@ index 1421c06..4605b81 100644
 +    try {
 +      const { response } = await dialog.showMessageBox({
 +        message: "Prepare Project+ 3.2.1 for Wii",
-+        detail: "Offline base only. Disc and USB share the Homebrew Channel launcher. Use a clean FAT32 card or staging folder. Allow 2.3 GB on the card and 1.8 GB for the download.",
++        detail: "Brawl Online by Sarahkittyy. Wii development by Seimy.\n\nOffline base only. Disc and USB share the Homebrew Channel launcher. Use a clean FAT32 card or staging folder. Allow 2.3 GB on the card and 1.8 GB for the download.",
 +        buttons: ["Lite", "Full", "Lite (hackless)", "Full (hackless)", "Cancel"],
 +        cancelId: 4,
 +      });
@@ -297,35 +297,114 @@ index a9f4a15..7484fcc 100644
    /**
     * Gets an older release ready for replays: downloaded, or taken from `importFrom` (a Project+
 diff --git a/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx b/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx
-index 01ec831..ef60727 100644
+index 01ec831..5a5229b 100644
 --- a/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx
 +++ b/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx
 @@ -20,6 +20,7 @@ import { useToasts } from "@/lib/hooks/use_toasts";
  import { refreshPPlusVersions, usePPlusVersions } from "@/lib/pplus/use_pplus_versions";
  import { ensureReplayRelease } from "@/lib/pplus/with_replay_version";
  
-+import { SettingButton } from "../settings_kit";
++import { WiiSetup } from "./wii_setup";
  import type { VersionGame, VersionRow } from "./mod_versions_model";
  import { buildVersionGames } from "./mod_versions_model";
  import { ModVersionsView } from "./mod_versions_view";
-@@ -124,6 +125,10 @@ export const ModVersionsPage = React.memo(function ModVersionsPage() {
+@@ -124,6 +125,8 @@ export const ModVersionsPage = React.memo(function ModVersionsPage() {
      game.id && void openGameFolder(game.id).catch((err: unknown) => showError(err));
  
    return (
 +    <>
-+    <SettingButton disabled={busy} onClick={() => void run(() => window.electron.dolphin.wiiSetup())}>
-+      Prepare Wii SD card (offline Project+)
-+    </SettingButton>
++    <WiiSetup busy={busy} prepare={() => void run(() => window.electron.dolphin.wiiSetup())} />
      <ModVersionsView
        games={list}
        coversUrl={games?.coversUrl ?? null}
-@@ -135,5 +140,6 @@ export const ModVersionsPage = React.memo(function ModVersionsPage() {
+@@ -135,5 +138,6 @@ export const ModVersionsPage = React.memo(function ModVersionsPage() {
        onDeleteGame={deleteGame}
        onOpenFolder={openFolder}
      />
 +    </>
    );
  });
+diff --git a/launcher/src/renderer/pages/settings/mod_versions/wii_setup.test.tsx b/launcher/src/renderer/pages/settings/mod_versions/wii_setup.test.tsx
+new file mode 100644
+index 0000000..a44ac02
+--- /dev/null
++++ b/launcher/src/renderer/pages/settings/mod_versions/wii_setup.test.tsx
+@@ -0,0 +1,35 @@
++import { cleanup, fireEvent, render, screen } from "@testing-library/react";
++import { afterEach, expect, it, vi } from "vitest";
++
++import { useAccount } from "@/lib/hooks/use_account";
++import { useLoginModal } from "@/lib/hooks/use_login_modal";
++
++import { WiiSetup } from "./wii_setup";
++
++afterEach(() => {
++  cleanup();
++  useAccount.setState(useAccount.getInitialState());
++  useLoginModal.getState().closeModal();
++});
++
++it("uses the launcher login modal independently of card preparation", () => {
++  const prepare = vi.fn();
++  render(<WiiSetup busy={false} prepare={prepare} />);
++  expect(screen.getByText(/Sarahkittyy/)).toBeTruthy();
++  fireEvent.click(screen.getByText(/Log in or create/));
++  expect(useLoginModal.getState().open).toBe(true);
++  expect(prepare).not.toHaveBeenCalled();
++  useLoginModal.getState().closeModal();
++  fireEvent.click(screen.getByText("Prepare Wii SD card"));
++  expect(prepare).toHaveBeenCalledTimes(1);
++});
++
++it("keeps existing PC sessions and prevents duplicate installs", () => {
++  useAccount.setState({ user: { displayName: "Test" } as NonNullable<ReturnType<typeof useAccount.getState>["user"]> });
++  const prepare = vi.fn();
++  render(<WiiSetup busy prepare={prepare} />);
++  expect(screen.getByText("Signed in on PC")).toBeTruthy();
++  expect(screen.queryByText(/Log in or create/)).toBeNull();
++  fireEvent.click(screen.getByText("Prepare Wii SD card"));
++  expect(prepare).not.toHaveBeenCalled();
++});
+diff --git a/launcher/src/renderer/pages/settings/mod_versions/wii_setup.tsx b/launcher/src/renderer/pages/settings/mod_versions/wii_setup.tsx
+new file mode 100644
+index 0000000..aa261bf
+--- /dev/null
++++ b/launcher/src/renderer/pages/settings/mod_versions/wii_setup.tsx
+@@ -0,0 +1,34 @@
++import { useAccount } from "@/lib/hooks/use_account";
++import { useLoginModal } from "@/lib/hooks/use_login_modal";
++
++import { SettingActions, SettingBlock, SettingButton, SettingGroup, SettingNote } from "../settings_kit";
++
++export function WiiSetup({ busy, prepare }: { busy: boolean; prepare: () => void }) {
++  const signedIn = useAccount((s) => Boolean(s.user));
++  const loading = useAccount((s) => s.loading);
++  const openLogin = useLoginModal((s) => s.openModal);
++
++  return (
++    <SettingGroup title="Project+ for Wii" hint="Offline preview" whole>
++      <SettingBlock stack>
++        <SettingNote>
++          Install the Project+ 3.2.1 base for disc, USB or hackless play. Your account stays on this computer.
++          Online play on Wii is still in development.
++        </SettingNote>
++        <SettingActions>
++          <SettingButton disabled={busy} onClick={prepare}>
++            Prepare Wii SD card
++          </SettingButton>
++          {signedIn ? (
++            <SettingNote>Signed in on PC</SettingNote>
++          ) : (
++            <SettingButton disabled={loading || busy} onClick={openLogin}>
++              Log in or create an account
++            </SettingButton>
++          )}
++        </SettingActions>
++        <SettingNote>Brawl Online by Sarahkittyy. Wii development by Seimy.</SettingNote>
++      </SettingBlock>
++    </SettingGroup>
++  );
++}
 diff --git a/launcher/src/renderer/services/dolphin/dolphin.service.mock.ts b/launcher/src/renderer/services/dolphin/dolphin.service.mock.ts
 index 7751fc7..eab4e02 100644
 --- a/launcher/src/renderer/services/dolphin/dolphin.service.mock.ts

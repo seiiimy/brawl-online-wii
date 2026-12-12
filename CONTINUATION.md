@@ -35,7 +35,44 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
-**Current blocker at 04:53 Phoenix time.** The Unranked stock pair failed
+## Account integration at 05:02 Phoenix
+
+--stock --game --new-accounts passed Direct on two new accounts via
+signup, file mail verification, netplay code setup and login on isolated
+upstream services. The fixture now uses the issued connect codes. The
+test kept two account sessions per user through Game Set and CSS, then
+verified independent game logout and continued PC access. See
+directNewAccounts in stock-results.json. History equality alone can
+mean two empty histories. Check actual report delivery separately.
+The optional launcher patch opens the existing login and signup dialog
+from Mod Versions. PC credentials are never sent to the card installer.
+The setup UI, account, login form and mod version suites passed 36 tests.
+The rebuilt companion passed its hidden smoke test and four unit tests.
+The published preview 2 predates these changes.
+
+## Pad thread regression at 05:00 Phoenix
+
+Sarahkittyy's desktop rollback notes describe a race between the main loop
+and controller polling. The staging port now restores confirmed slots on
+return from P+ updateLow and clears the raw queue flag for gameplay.
+unrankedAnchor and directAnchorJitter in stock-results.json both reached
+Game Set at 3814 and returned to CSS with 251 matching in-game fighter
+and pose observations, 124 RNG/serial samples and 30 rolling input hashes
+per pair. Direct also used the loopback relay with 15-45 ms delay each way
+and 756 dropped packets. These are scripted one-minute timed stock fixtures
+with two native clients in stock Dolphin. Waiting for confirmed input
+costs time. This does not establish rollback or desktop interoperability.
+
+Run `py -3.12 -B game-code/PPOnline/tests/test_match_evidence.py` in the
+private repo. The checker now ignores frozen counters after Game Set and
+rejects conflicting duplicates and missing samples on both peers.
+Use --stock --game with optional --unranked, --jitter and --new-accounts.
+Rebuild staging and regenerate both cards together after fixture changes.
+Temporary credentials are only for isolated staging. All game profiles
+are disposable. The new companion uses the desktop fallback palette and
+credits Sarahkittyy and Seimy, as does the optional launcher setup dialog.
+
+**Historical failure at 04:53 Phoenix time.** The Unranked stock pair failed
 position parity. Both reached Game Set at 3814 and returned to CSS.
 All 30 input hashes, 124 RNG and serial samples and 253 stock and damage
 samples matched, but 18 of 256 pose samples differed. Port 0 first differed
@@ -107,7 +144,7 @@ uses a test-only file bo-test.bin on fresh virtual cards and local server ports.
 Use stock Dolphin 2609b, US Rev 2 and the installed clean Netplay template.
 The IOS UDP backend avoids inactive DWC sockets. Network heap only, no use of
 the desktop allocator's IOS-reserved addresses. The latest staging REL built
-at 413320 bytes and requested 441444 of 600000. Budget checks alone are
+at 414248 bytes and requested 442404 of 600000. Budget checks alone are
 insufficient for costume and rollback memory.
 
 - --stock or --stock --unranked tests the native mailbox, local matchmaking,
@@ -150,14 +187,14 @@ insufficient for costume and rollback memory.
 
 ## Remaining work in execution order
 
-1. Reproduce --stock --game --unranked and --stock --game with the same
+1. Repeat --stock --game --unranked and --stock --game with the same
    staging build. Keep the earlier frame 1680 damage failure as regression
    evidence. Instrument every frame around the first pose divergence and
    compare actual consumed controller slots, fighter identity and pointers,
    respawn, animation, timers and task order. Check for local pad overwrites
    after stagingMatch in online_match.cpp. Preserve mismatches even if both
    clients finish. Check missing and conflicting samples. Test both modes
-   again with latency and loss once jitter is supported in --game. The
+   again with latency and loss using --game --jitter. The
    360-second local runner now detects completion. Supply a portable runner.
 2. The --signup --signup-only test PASSED on a fresh local database using
    file-only mail delivery. Keep it in the regression suite.

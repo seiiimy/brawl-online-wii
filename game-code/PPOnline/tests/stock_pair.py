@@ -85,7 +85,7 @@ def profile():
 
 def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
     scene=scene or game
-    if scene and jitter: raise ValueError("Use one fixture at a time")
+    if scene and jitter and not game: raise ValueError("Use one fixture at a time")
     dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
     runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
     iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
@@ -95,6 +95,8 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
     print("Evidence",evidence,flush=True)
     def seat(i):
         auth=[red,blue][i]
+        codes=[player["connectCode"].encode("ascii") for player in (auth,[red,blue][1-i])]
+        assert all(0<len(code)<9 for code in codes)
         uid,key=auth["uid"].encode(),auth["playKey"].encode()
         assert 0<len(uid)<64 and 0<len(key)<256
         with profile() as base:
@@ -103,7 +105,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
             if scene:
                 ini=user/"Config/Dolphin.ini"
                 ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -116,6 +118,8 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
                      ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
             (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
+            if game and not any("anchor tick=600 " in l for l in relevant):
+                raise ValueError("pad restore diagnostics missing")
             if game and not any("play=600 " in l for l in relevant):
                 return False
             if scene and any("Invalid read" in line or "Invalid write" in line or "Unhandled Exception" in line for line in relevant):

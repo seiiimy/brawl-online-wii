@@ -10,16 +10,38 @@ from card import inspect, prepare, download, PACKS
 def main():
     root=tk.Tk()
     root.title("Brawl Online Wii  /  Project+ setup")
-    root.configure(bg="#161825")
+    # Sarahkittyy's renderer/styles/theme.ts fallbackPalette, used before
+    # the desktop launcher extracts the user's game textures.
+    root.configure(bg="#262626")
+    style=ttk.Style(root)
+    style.theme_use("clam")
+    style.configure(".",font=("Segoe UI",10),background="#1f1f1f",foreground="#e9e9e9")
+    style.configure("TButton",padding=(12,7),background="#404040",bordercolor="#555555",
+                    lightcolor="#404040",darkcolor="#404040")
+    style.configure("Primary.TButton",background="#d0d0d0",foreground="#1f1f1f",
+                    font=("Segoe UI Semibold",10))
+    style.map("TButton",background=[("disabled","#303030"),("active","#565656")],
+              foreground=[("disabled","#999999")])
+    style.map("Primary.TButton",background=[("disabled","#303030"),("active","#ffffff")],
+              foreground=[("disabled","#999999")])
+    for kind in ("TCombobox","TEntry"):
+        style.configure(kind,padding=6,arrowcolor="#e9e9e9",bordercolor="#555555")
+        style.map(kind,fieldbackground=[("readonly","#303030")],
+                  foreground=[("readonly","#e9e9e9")],background=[("readonly","#404040")])
+    style.configure("Horizontal.TProgressbar",background="#d0d0d0",troughcolor="#303030")
+    root.option_add("*TCombobox*Listbox.background","#303030")
+    root.option_add("*TCombobox*Listbox.foreground","#e9e9e9")
     root.minsize(610,430)
-    panel=tk.Frame(root,bg="#161825",padx=28,pady=22)
-    panel.pack(fill="both",expand=True)
-    def label(value,size=11,color="#ebedf9"):
-        w=tk.Label(panel,text=value,font=("Segoe UI",size),fg=color,bg="#161825",
+    panel=tk.Frame(root,bg="#1f1f1f",padx=28,pady=22)
+    panel.pack(fill="both",expand=True,padx=12,pady=12)
+    def label(value,size=11,color="#e9e9e9"):
+        w=tk.Label(panel,text=value,font=("Segoe UI",size),fg=color,bg="#1f1f1f",
                    justify="left",anchor="w",wraplength=555)
         w.pack(fill="x",pady=4)
         return w
-    label("BRAWL ONLINE    /    WII    /    PREVIEW",10,"#99acf9")
+    label("BRAWL ONLINE    /    WII SETUP",10,"#b4b4b4")
+    label("Brawl Online by Sarahkittyy    /    Wii development by Seimy",10)
+    ttk.Separator(panel).pack(fill="x",pady=8)
     label("Prepare Project+ 3.2.1",21)
     label("Installs the official Wii base only. Online play is still in development.",10,"#ffd695")
     path=tk.StringVar()
@@ -34,17 +56,19 @@ def main():
         if folder:
             path.set(folder)
             status.configure(text=inspect(Path(folder)))
-            for button in buttons[1:]:
+            for button in buttons[2:]:
                 button.configure(state="normal")
     browse=ttk.Button(row,text="Choose folder...",command=choose)
     browse.pack(side="right")
-    label("Edition                                      Launch method",10)
-    opts=tk.Frame(panel,bg="#161825")
+    opts=tk.Frame(panel,bg="#1f1f1f")
     opts.pack(fill="x")
     combos=[]
-    for var,choices in [(edition,["Lite","Full"]),(method,["Disc","USB","Hackless (disc)"])]:
-        box=ttk.Combobox(opts,values=choices,textvariable=var,state="readonly",width=29)
-        box.pack(side="left",padx=(0,16))
+    for title,var,choices in [("Edition",edition,["Lite","Full"]),("Launch method",method,["Disc","USB","Hackless (disc)"])]:
+        group=ttk.Frame(opts)
+        group.pack(side="left",fill="x",expand=True,padx=3)
+        ttk.Label(group,text=title).pack(anchor="w",pady=4)
+        box=ttk.Combobox(group,values=choices,textvariable=var,state="readonly",width=29)
+        box.pack(fill="x")
         combos.append(box)
     label("Disc and USB use the same Project+ Launcher. Bring your own US Brawl game. Existing files are preserved.",10)
     source=tk.StringVar(value="Download or use verified cache")
@@ -64,14 +88,14 @@ def main():
         selected=available.get(edition.get())
         source.set(selected.name if selected else "Download or use verified cache")
     edition.trace_add("write",update_source)
-    assets=tk.Frame(panel,bg="#161825")
+    assets=tk.Frame(panel,bg="#1f1f1f")
     assets.pack(fill="x",pady=4)
     local=ttk.Button(assets,text="Use existing ZIP...",command=locate)
     local.pack(side="right")
-    tk.Label(assets,textvariable=source,bg="#161825",fg="#ebedf9",wraplength=390).pack(side="left")
+    tk.Label(assets,textvariable=source,bg="#1f1f1f",fg="#e9e9e9",wraplength=390).pack(side="left")
     bar=ttk.Progressbar(panel,maximum=100)
     bar.pack(fill="x",pady=10)
-    actions=tk.Frame(panel,bg="#161825")
+    actions=tk.Frame(panel,bg="#1f1f1f")
     actions.pack(fill="x")
     events=queue.Queue()
     def progress(msg,n,total):
@@ -119,7 +143,7 @@ def main():
         root.after(100,poll)
     buttons=[browse,local]
     for name,write in [("Verify files",False),("Install missing files",True)]:
-        b=ttk.Button(actions,text=name,command=lambda w=write:start(w),state="disabled")
+        b=ttk.Button(actions,text=name,style="Primary.TButton" if write else "TButton",command=lambda w=write:start(w),state="disabled")
         b.pack(side="right",padx=4)
         buttons.append(b)
     import sys

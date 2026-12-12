@@ -7,14 +7,28 @@ def trace(folder):
     if any(t in log for t in ("Unhandled Exception","Invalid read","Invalid write",
                               "play session lost","play timeout","submit failed","mismatch")):
         raise ValueError("runtime fault in "+str(folder))
-    pads={int(n):(int(f),h) for n,f,h in re.findall(r"play=(\d+) game=(\d+) hash=([a-f0-9A-F]+)",log)}
-    fighters={(int(f),int(p)):(int(s),d) for p,s,f,d in re.findall(
-        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9A-F]+)",log)}
+    passes=[int(n) for n in re.findall(r"anchor tick=\d+ passes=(\d+)",log)]
+    if passes and (len(passes)<2 or passes[-1]==0 or any(a>b for a,b in zip(passes,passes[1:]))):
+        raise ValueError("pad thread did not restore confirmed input")
     ends=re.findall(r"game set frame=(\d+)",log)
     if len(ends)!=1 or "screen=2 " not in log.split("game set frame=")[-1]:
         raise ValueError("expected Game Set and return to character select")
-    states={int(f):s for f,s in re.findall(r"state frame=(\d+) (rng=[^\r\n]+)",log)}
-    poses={(int(f),int(p)):s for f,p,s in re.findall(r"pose frame=(\d+) port=(\d+) (x=[^\r\n]+)",log)}
+    # Ignore frozen post-match counters after Game Set. During gameplay
+    # a frame may be logged twice, but must never change under lockstep.
+    log=log.split("game set frame=")[0]
+    def unique(samples):
+        result={}
+        for key,value in samples:
+            if key in result and result[key]!=value:
+                raise ValueError(f"conflicting samples at {key}")
+            result[key]=value
+        return result
+    pads=unique((int(n),(int(f),h)) for n,f,h in re.findall(r"play=(\d+) game=(\d+) hash=([a-f0-9A-F]+)",log))
+    fighters=unique(((int(f),int(p)),(int(s),d)) for p,s,f,d in re.findall(
+        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9A-F]+)",log))
+    states=unique((int(f),s) for f,s in re.findall(r"state frame=(\d+) (rng=[^\r\n]+)",log))
+    poses=unique(((int(f),int(p)),s) for f,p,s in re.findall(
+        r"pose frame=(\d+) port=(\d+) (x=[a-fA-F0-9]+ y=[a-fA-F0-9]+ lr=[a-fA-F0-9]+ action=\d+)",log))
     return pads,fighters,int(ends[0]),states,poses
 
 def compare(folder):
@@ -32,9 +46,12 @@ def compare(folder):
             if a.get(k)!=b.get(k):
                 raise ValueError(f"{label} differ at {k}: {a.get(k)} != {b.get(k)}")
         print(label,len(keys),"matching through",limit)
-    if any(k not in x[0] or k not in y[0] for k in range(120,601,120)):
+    pads,fighters,end,states,poses=x
+    if set(pads)!=set(range(120,end-119,120)) or any(f!=119+n for n,(f,h) in pads.items()):
         raise ValueError("incomplete input run")
-    if any((f,p) not in x[1] or (f,p) not in y[1] for f in (240,360,480,600) for p in (0,1)):
+    if set(states)!=set(range(120,end,30)):
+        raise ValueError("incomplete RNG trace")
+    if fighters.keys()!=poses.keys() or any((f,p) not in fighters for f in range(120,end,30) for p in (0,1)):
         raise ValueError("incomplete fighter sample set")
 
 if __name__=="__main__":

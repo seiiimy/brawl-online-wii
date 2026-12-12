@@ -1,5 +1,7 @@
 # Project+ Wii card setup preview
 
+Brawl Online by Sarahkittyy. Wii development by Seimy.
+
 Use [BrawlWiiSetup.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-2) on Windows or run `py -3.12 companion.py`.
 The app installs the official Project+ 3.2.1 Wii base. The network plugin
 is still under test and is excluded. This download contains no game data.

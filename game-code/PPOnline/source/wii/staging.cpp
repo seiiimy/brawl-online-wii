@@ -15,7 +15,7 @@ namespace {
 struct Fixture {
     unsigned version;
     unsigned seat;
-    char uid[64],key[256];
+    char uid[64],key[256],selfCode[9],peerCode[9];
 };
 Fixture cfg;
 Transport* udp;
@@ -123,8 +123,9 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
-    return ok && (cfg.version>=1 && cfg.version<=8) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
-           !cfg.uid[63] && !cfg.key[255];
+    return ok && (cfg.version>=1 && cfg.version<=10) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
+           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
+           !cfg.selfCode[8] && !cfg.peerCode[8];
 }
 }
 extern "C" unsigned boDriveGame;
@@ -177,6 +178,23 @@ static bool syncGame(unsigned frameNo) {
             *(volatile unsigned*)(stage+0x1b4+i*4)=peer[10+i];
     }
     return true;
+}
+// Match GameplayRollback.cpp WriteSlots and PadsOnPadThreadUpdated.
+// Single-core Wii. Publish a completed pair in one aligned pointer store.
+// The pad thread must never block, log or drive the network.
+static Link::Pad confirmed[2][2];
+static Link::Pad* volatile activePads;
+static volatile unsigned restored;
+extern "C" void boRestorePads() {
+    auto slots=activePads;
+    if(!slots) return;
+    ++restored;
+    for(unsigned i=0;i<2;++i) {
+        Link::Pad empty={};
+        empty.data[0x38]=255; empty.data[0x3f]=2;
+        memcpy((void*)(0x805bad00+i*64),slots[i].data,64);
+        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
+    }
 }
 // Gameplay baseline. Consume only confirmed remote pads. The staging
 // controllers are scripted and neither seat authors the other seat's pad.
@@ -241,13 +259,21 @@ void stagingMatch(unsigned game) {
         asm volatile("mftb %0":"=r"(now));
         elapsed=(now-start)/60750;
     } while(true);
-    // Same layout as desktop WriteSlots, including the absent Wii pads.
+    auto next=confirmed[tick&1];
+    memcpy(next,slots,sizeof(slots));
+    asm volatile("sync" ::: "memory");
+    activePads=next;
+    // updateGame must read the confirmed slots instead of popping a
+    // timing-dependent sample from the low-level controller queue.
+    if(*(volatile unsigned*)0x805a0040!=0x805bacc0) {
+        failed=true; OSReport("[BO-Wii] pad system mismatch\n"); return;
+    }
+    *(volatile unsigned char*)0x805bacf4 &= ~8u;
+    boRestorePads();
+    if(tick%600==0)
+        OSReport("[BO-Wii] anchor tick=%u passes=%u\n",tick,restored-tick-1);
     for(unsigned i=0;i<2;++i) {
         auto p=slots[i].data;
-        Link::Pad empty={};
-        empty.data[0x38]=255; empty.data[0x3f]=2;
-        memcpy((void*)(0x805bad00+i*64),p,64);
-        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
         for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
     }
     if(tick%30==0)
@@ -268,10 +294,10 @@ void stagingTick(unsigned ms) {
     if(!udp) return;
     if(udp->state()==Failed) { OSReport("[BO-Wii] bind failed\n"); udp=nullptr; return; }
     if(!attached && udp->state()==Searching) {
-        id={cfg.uid,cfg.key,cfg.seat?"BLUE#1":"RED#1",cfg.seat?"Blue":"Red",
+        id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
             "0.1.0","dev","Project+:00000000000000000000000000000000"};
         const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
+        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || cfg.version>=9)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
         startTime=ms;
         OSReport("[BO-Wii] attached=%d\n",attached);
     }
@@ -279,8 +305,8 @@ void stagingTick(unsigned ms) {
     if(!requested && ms-startTime>8000 && menu.ticket==Off) {
         PPOM::FindOpponent q={};
         q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
-        const char* code=cfg.seat?"RED#1":"BLUE#1";
-        for(int i=0;code[i];++i) q.code[i]=code[i];
+        const char* code=cfg.peerCode;
+        for(int i=0;q.mode==PPOM::MODE_DIRECT && code[i];++i) q.code[i]=code[i];
         PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
         requested=true;
     }
@@ -294,7 +320,7 @@ void stagingTick(unsigned ms) {
         ++block.session.seq;
     }
     if(cfg.version>=5 && lastScreen!=block.local.screen) {
-        if(lastScreen==PPOM::SCREEN_MATCH) boDriveGame=0;
+        if(lastScreen==PPOM::SCREEN_MATCH) { activePads=nullptr; boDriveGame=0; }
         lastScreen=block.local.screen;
         OSReport("[BO-Wii] screen=%u frame=%u session=%u\n",lastScreen,block.debug.frames,unsigned(block.session.state));
     }

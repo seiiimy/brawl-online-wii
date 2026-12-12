@@ -72,10 +72,30 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
             from signup_flow import test_signup
             test_signup(s.STAGE/"mail.jsonl")
             if "--signup-only" in sys.argv: raise SystemExit(0)
-        red,blue=identity("Red"),identity("Blue")
+        paired=[]
+        if "--stock" in sys.argv and "--new-accounts" in sys.argv:
+            from signup_flow import register, request
+            for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
+                auth,pc=register(s.STAGE/"mail.jsonl",name,prefix)
+                console=request("auth/login",auth)["sessionToken"]
+                assert pc!=console
+                profile=request("me/user-json",token=console)
+                assert profile==request("me/user-json",token=pc)
+                paired.append((pc,console,profile))
+            red,blue=[entry[2] for entry in paired]
+            print("PASS two new accounts, verified email and independent PC and game sessions")
+        else:
+            red,blue=identity("Red"),identity("Blue")
         if "--stock" in sys.argv:
             from stock_pair import run_pair
             run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv)
+            for pc,console,profile in paired:
+                assert profile==request("me/user-json",token=pc)==request("me/user-json",token=console)
+                assert request("me/matches",token=pc)==request("me/matches",token=console)
+                request("auth/logout",{},console,204)
+                request("me",token=console,expect=401)
+                assert profile==request("me/user-json",token=pc)
+            if paired: print("PASS both sessions retained through game and PC survives game logout")
             raise SystemExit(0)
         pc=sessions["Red"]
         second=identity("Red")

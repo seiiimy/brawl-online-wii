@@ -324,9 +324,31 @@ namespace Online {
             "bctr\n\t");
     }
 #endif
+#ifdef WII_STAGING
+    // P+ returns here after updateLow. The preceding call already clobbers
+    // volatile registers. Restore LR and replay the displaced lbz.
+    __attribute__((naked)) static void padPassHook() {
+        asm volatile(
+            "stwu 1,-32(1)\n\t"
+            "mflr 0\n\t"
+            "stw 0,28(1)\n\t"
+            "bl boRestorePads\n\t"
+            "lwz 0,28(1)\n\t"
+            "mtlr 0\n\t"
+            "addi 1,1,32\n\t"
+            "lbz 0,0x340(31)\n\t"
+            "lis 12,0x8002\n\t"
+            "ori 12,12,0xba88\n\t"
+            "mtctr 12\n\t"
+            "bctr\n\t");
+    }
+#endif
     void install(CoreApi* api)
     {
 #ifdef WII_STAGING
+        if(*(volatile u32*)0x8002ba84==0x881f0340) {
+            api->sySimpleHook(0x8002ba84,reinterpret_cast<void*>(padPassHook));
+        } else OSReport("[BO-Wii] pad hook mismatch\n");
         if(*(volatile u32*)0x800172d0==0x7f43d378 && *(volatile u32*)0x8001730c==0xa07700f8) {
             api->sySimpleHook(0x800172d0,reinterpret_cast<void*>(elapsedHook));
             api->sySimpleHook(0x8001730c,reinterpret_cast<void*>(stepsHook));

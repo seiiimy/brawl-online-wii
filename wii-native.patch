@@ -578,7 +578,7 @@ index 6add234..d6cf0cc 100644
 +#include "wii/dol.inc"
 +#endif
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 132efa7..81e4fcd 100644
+index 132efa7..671b50b 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
 @@ -12,6 +12,12 @@
@@ -617,7 +617,7 @@ index 132efa7..81e4fcd 100644
          OnlineMenu::tick();
          StageLegal::tick();
          SssPortraits::tick();
-@@ -266,8 +288,50 @@ namespace Online {
+@@ -266,8 +288,72 @@ namespace Online {
          return m;
      }
  
@@ -657,9 +657,31 @@ index 132efa7..81e4fcd 100644
 +            "bctr\n\t");
 +    }
 +#endif
++#ifdef WII_STAGING
++    // P+ returns here after updateLow. The preceding call already clobbers
++    // volatile registers. Restore LR and replay the displaced lbz.
++    __attribute__((naked)) static void padPassHook() {
++        asm volatile(
++            "stwu 1,-32(1)\n\t"
++            "mflr 0\n\t"
++            "stw 0,28(1)\n\t"
++            "bl boRestorePads\n\t"
++            "lwz 0,28(1)\n\t"
++            "mtlr 0\n\t"
++            "addi 1,1,32\n\t"
++            "lbz 0,0x340(31)\n\t"
++            "lis 12,0x8002\n\t"
++            "ori 12,12,0xba88\n\t"
++            "mtctr 12\n\t"
++            "bctr\n\t");
++    }
++#endif
      void install(CoreApi* api)
      {
 +#ifdef WII_STAGING
++        if(*(volatile u32*)0x8002ba84==0x881f0340) {
++            api->sySimpleHook(0x8002ba84,reinterpret_cast<void*>(padPassHook));
++        } else OSReport("[BO-Wii] pad hook mismatch\n");
 +        if(*(volatile u32*)0x800172d0==0x7f43d378 && *(volatile u32*)0x8001730c==0xa07700f8) {
 +            api->sySimpleHook(0x800172d0,reinterpret_cast<void*>(elapsedHook));
 +            api->sySimpleHook(0x8001730c,reinterpret_cast<void*>(stepsHook));
@@ -2182,10 +2204,10 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..7b6d8e2
+index 0000000..d7804a9
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,309 @@
+@@ -0,0 +1,335 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/link.h"
@@ -2203,7 +2225,7 @@ index 0000000..7b6d8e2
 +struct Fixture {
 +    unsigned version;
 +    unsigned seat;
-+    char uid[64],key[256];
++    char uid[64],key[256],selfCode[9],peerCode[9];
 +};
 +Fixture cfg;
 +Transport* udp;
@@ -2311,8 +2333,9 @@ index 0000000..7b6d8e2
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
-+    return ok && (cfg.version>=1 && cfg.version<=8) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
-+           !cfg.uid[63] && !cfg.key[255];
++    return ok && (cfg.version>=1 && cfg.version<=10) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
++           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
++           !cfg.selfCode[8] && !cfg.peerCode[8];
 +}
 +}
 +extern "C" unsigned boDriveGame;
@@ -2365,6 +2388,23 @@ index 0000000..7b6d8e2
 +            *(volatile unsigned*)(stage+0x1b4+i*4)=peer[10+i];
 +    }
 +    return true;
++}
++// Match GameplayRollback.cpp WriteSlots and PadsOnPadThreadUpdated.
++// Single-core Wii. Publish a completed pair in one aligned pointer store.
++// The pad thread must never block, log or drive the network.
++static Link::Pad confirmed[2][2];
++static Link::Pad* volatile activePads;
++static volatile unsigned restored;
++extern "C" void boRestorePads() {
++    auto slots=activePads;
++    if(!slots) return;
++    ++restored;
++    for(unsigned i=0;i<2;++i) {
++        Link::Pad empty={};
++        empty.data[0x38]=255; empty.data[0x3f]=2;
++        memcpy((void*)(0x805bad00+i*64),slots[i].data,64);
++        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
++    }
 +}
 +// Gameplay baseline. Consume only confirmed remote pads. The staging
 +// controllers are scripted and neither seat authors the other seat's pad.
@@ -2429,13 +2469,21 @@ index 0000000..7b6d8e2
 +        asm volatile("mftb %0":"=r"(now));
 +        elapsed=(now-start)/60750;
 +    } while(true);
-+    // Same layout as desktop WriteSlots, including the absent Wii pads.
++    auto next=confirmed[tick&1];
++    memcpy(next,slots,sizeof(slots));
++    asm volatile("sync" ::: "memory");
++    activePads=next;
++    // updateGame must read the confirmed slots instead of popping a
++    // timing-dependent sample from the low-level controller queue.
++    if(*(volatile unsigned*)0x805a0040!=0x805bacc0) {
++        failed=true; OSReport("[BO-Wii] pad system mismatch\n"); return;
++    }
++    *(volatile unsigned char*)0x805bacf4 &= ~8u;
++    boRestorePads();
++    if(tick%600==0)
++        OSReport("[BO-Wii] anchor tick=%u passes=%u\n",tick,restored-tick-1);
 +    for(unsigned i=0;i<2;++i) {
 +        auto p=slots[i].data;
-+        Link::Pad empty={};
-+        empty.data[0x38]=255; empty.data[0x3f]=2;
-+        memcpy((void*)(0x805bad00+i*64),p,64);
-+        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
 +        for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
 +    }
 +    if(tick%30==0)
@@ -2456,10 +2504,10 @@ index 0000000..7b6d8e2
 +    if(!udp) return;
 +    if(udp->state()==Failed) { OSReport("[BO-Wii] bind failed\n"); udp=nullptr; return; }
 +    if(!attached && udp->state()==Searching) {
-+        id={cfg.uid,cfg.key,cfg.seat?"BLUE#1":"RED#1",cfg.seat?"Blue":"Red",
++        id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
 +            "0.1.0","dev","Project+:00000000000000000000000000000000"};
 +        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-+        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || cfg.version>=9)?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
 +        startTime=ms;
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
@@ -2467,8 +2515,8 @@ index 0000000..7b6d8e2
 +    if(!requested && ms-startTime>8000 && menu.ticket==Off) {
 +        PPOM::FindOpponent q={};
 +        q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
-+        const char* code=cfg.seat?"RED#1":"BLUE#1";
-+        for(int i=0;code[i];++i) q.code[i]=code[i];
++        const char* code=cfg.peerCode;
++        for(int i=0;q.mode==PPOM::MODE_DIRECT && code[i];++i) q.code[i]=code[i];
 +        PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
 +        requested=true;
 +    }
@@ -2482,7 +2530,7 @@ index 0000000..7b6d8e2
 +        ++block.session.seq;
 +    }
 +    if(cfg.version>=5 && lastScreen!=block.local.screen) {
-+        if(lastScreen==PPOM::SCREEN_MATCH) boDriveGame=0;
++        if(lastScreen==PPOM::SCREEN_MATCH) { activePads=nullptr; boDriveGame=0; }
 +        lastScreen=block.local.screen;
 +        OSReport("[BO-Wii] screen=%u frame=%u session=%u\n",lastScreen,block.debug.frames,unsigned(block.session.state));
 +    }
@@ -2779,10 +2827,10 @@ index 0000000..3fb0b43
 +}
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..20dfccf
+index 0000000..9c657f8
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,59 @@
 +"""Compare in-game evidence without distributing profiles or game data."""
 +from pathlib import Path
 +import re
@@ -2792,14 +2840,28 @@ index 0000000..20dfccf
 +    if any(t in log for t in ("Unhandled Exception","Invalid read","Invalid write",
 +                              "play session lost","play timeout","submit failed","mismatch")):
 +        raise ValueError("runtime fault in "+str(folder))
-+    pads={int(n):(int(f),h) for n,f,h in re.findall(r"play=(\d+) game=(\d+) hash=([a-f0-9A-F]+)",log)}
-+    fighters={(int(f),int(p)):(int(s),d) for p,s,f,d in re.findall(
-+        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9A-F]+)",log)}
++    passes=[int(n) for n in re.findall(r"anchor tick=\d+ passes=(\d+)",log)]
++    if passes and (len(passes)<2 or passes[-1]==0 or any(a>b for a,b in zip(passes,passes[1:]))):
++        raise ValueError("pad thread did not restore confirmed input")
 +    ends=re.findall(r"game set frame=(\d+)",log)
 +    if len(ends)!=1 or "screen=2 " not in log.split("game set frame=")[-1]:
 +        raise ValueError("expected Game Set and return to character select")
-+    states={int(f):s for f,s in re.findall(r"state frame=(\d+) (rng=[^\r\n]+)",log)}
-+    poses={(int(f),int(p)):s for f,p,s in re.findall(r"pose frame=(\d+) port=(\d+) (x=[^\r\n]+)",log)}
++    # Ignore frozen post-match counters after Game Set. During gameplay
++    # a frame may be logged twice, but must never change under lockstep.
++    log=log.split("game set frame=")[0]
++    def unique(samples):
++        result={}
++        for key,value in samples:
++            if key in result and result[key]!=value:
++                raise ValueError(f"conflicting samples at {key}")
++            result[key]=value
++        return result
++    pads=unique((int(n),(int(f),h)) for n,f,h in re.findall(r"play=(\d+) game=(\d+) hash=([a-f0-9A-F]+)",log))
++    fighters=unique(((int(f),int(p)),(int(s),d)) for p,s,f,d in re.findall(
++        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9A-F]+)",log))
++    states=unique((int(f),s) for f,s in re.findall(r"state frame=(\d+) (rng=[^\r\n]+)",log))
++    poses=unique(((int(f),int(p)),s) for f,p,s in re.findall(
++        r"pose frame=(\d+) port=(\d+) (x=[a-fA-F0-9]+ y=[a-fA-F0-9]+ lr=[a-fA-F0-9]+ action=\d+)",log))
 +    return pads,fighters,int(ends[0]),states,poses
 +
 +def compare(folder):
@@ -2817,9 +2879,12 @@ index 0000000..20dfccf
 +            if a.get(k)!=b.get(k):
 +                raise ValueError(f"{label} differ at {k}: {a.get(k)} != {b.get(k)}")
 +        print(label,len(keys),"matching through",limit)
-+    if any(k not in x[0] or k not in y[0] for k in range(120,601,120)):
++    pads,fighters,end,states,poses=x
++    if set(pads)!=set(range(120,end-119,120)) or any(f!=119+n for n,(f,h) in pads.items()):
 +        raise ValueError("incomplete input run")
-+    if any((f,p) not in x[1] or (f,p) not in y[1] for f in (240,360,480,600) for p in (0,1)):
++    if set(states)!=set(range(120,end,30)):
++        raise ValueError("incomplete RNG trace")
++    if fighters.keys()!=poses.keys() or any((f,p) not in fighters for f in range(120,end,30) for p in (0,1)):
 +        raise ValueError("incomplete fighter sample set")
 +
 +if __name__=="__main__":
@@ -3057,10 +3122,10 @@ index 0000000..e236472
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
 diff --git a/game-code/PPOnline/tests/signup_flow.py b/game-code/PPOnline/tests/signup_flow.py
 new file mode 100644
-index 0000000..a17e930
+index 0000000..bf492e4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/signup_flow.py
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,54 @@
 +"""End-to-end account lifecycle against the temporary local accounts server only."""
 +import json
 +import re
@@ -3085,21 +3150,26 @@ index 0000000..a17e930
 +        raise AssertionError(f"{path} returned {status}, expected {expect}")
 +    return json.loads(data) if data else {}
 +
-+def test_signup(mail):
++def register(mail,name,prefix):
++    offset=mail.stat().st_size if mail.exists() else 0
 +    auth={"email":"cardtest-"+secrets.token_hex(5)+"@example.com",
 +          "password":secrets.token_urlsafe(18)+"7aA!"}
-+    session=request("auth/signup",dict(auth,displayName="CardTest"),expect=201)
++    session=request("auth/signup",dict(auth,displayName=name),expect=201)
 +    token=session["sessionToken"]
 +    request("me/netplay",{"codeStart":"CARD"},token,403)
-+    contents=mail.read_text(encoding="utf8")
++    contents=mail.read_bytes()[offset:].decode("utf8")
 +    result=re.search(r"verify-email[^ \n<>]*?token=([a-zA-Z0-9_-]+)",contents)
 +    if not result:
 +        raise AssertionError("No verification link in isolated file mailer")
 +    proof={"token":result[1]}
 +    assert request("auth/verify-email",proof)["verified"]
 +    request("auth/verify-email",proof,expect=400)
-+    record=request("me/netplay",{"codeStart":"CARD"},token)
-+    assert record["connectCode"].startswith("CARD#")
++    record=request("me/netplay",{"codeStart":prefix},token)
++    assert record["connectCode"].startswith(prefix+"#")
++    return auth,token
++
++def test_signup(mail):
++    auth,token=register(mail,"CardTest","CARD")
 +    request("auth/login",dict(auth,password=secrets.token_hex(20)),expect=401)
 +    other=request("auth/login",auth)["sessionToken"]
 +    assert token!=other
@@ -3112,10 +3182,10 @@ index 0000000..a17e930
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..aac4650
+index 0000000..2c98142
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,135 @@
+@@ -0,0 +1,139 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import os
 +import time
@@ -3203,7 +3273,7 @@ index 0000000..aac4650
 +
 +def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
 +    scene=scene or game
-+    if scene and jitter: raise ValueError("Use one fixture at a time")
++    if scene and jitter and not game: raise ValueError("Use one fixture at a time")
 +    dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
 +    runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
 +    iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
@@ -3213,6 +3283,8 @@ index 0000000..aac4650
 +    print("Evidence",evidence,flush=True)
 +    def seat(i):
 +        auth=[red,blue][i]
++        codes=[player["connectCode"].encode("ascii") for player in (auth,[red,blue][1-i])]
++        assert all(0<len(code)<9 for code in codes)
 +        uid,key=auth["uid"].encode(),auth["playKey"].encode()
 +        assert 0<len(uid)<64 and 0<len(key)<256
 +        with profile() as base:
@@ -3221,7 +3293,7 @@ index 0000000..aac4650
 +            if scene:
 +                ini=user/"Config/Dolphin.ini"
 +                ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s2x",1+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game),i,uid,key,*codes),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
@@ -3234,6 +3306,8 @@ index 0000000..aac4650
 +                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
 +            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
 +            print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
++            if game and not any("anchor tick=600 " in l for l in relevant):
++                raise ValueError("pad restore diagnostics missing")
 +            if game and not any("play=600 " in l for l in relevant):
 +                return False
 +            if scene and any("Invalid read" in line or "Invalid write" in line or "Unhandled Exception" in line for line in relevant):
@@ -3251,6 +3325,61 @@ index 0000000..aac4650
 +        compare(evidence)
 +    print("PASS native stock Dolphin and 600 synthetic frames on both sides")
 +    if game: print("PASS two stock clients, scripted lockstep through Game Set and character select")
+diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
+new file mode 100644
+index 0000000..142bddc
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_match_evidence.py
+@@ -0,0 +1,49 @@
++"""Replay the sanitized stock pair traces stored in the Wii repository."""
++import contextlib
++import io
++import json
++from pathlib import Path
++import tempfile
++import unittest
++from check_match import compare
++
++class Evidence(unittest.TestCase):
++    def setUp(self):
++        self.data=json.loads((Path(__file__).resolve().parents[3]/"stock-results.json").read_text())
++        self.good=self.data["unrankedAnchor"]
++
++    def replay(self, pair):
++        with tempfile.TemporaryDirectory() as temp, contextlib.redirect_stdout(io.StringIO()):
++            for i, rows in enumerate(pair):
++                seat=Path(temp,str(i))
++                seat.mkdir()
++                (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
++            compare(Path(temp))
++
++    def test_fixed(self):
++        self.replay(self.good)
++        self.replay(self.data["directAnchorJitter"])
++        self.replay(self.data["directNewAccounts"])
++
++    def test_old_divergence(self):
++        with self.assertRaisesRegex(ValueError,"3330, 0"):
++            self.replay(self.data["unrankedPose"])
++
++    def test_matching_gaps(self):
++        for prefix in ("play=2400 ", "state frame=2100 ", "pose frame=3330 ", "fighter port=1 "):
++            with self.subTest(prefix=prefix), self.assertRaises(ValueError):
++                self.replay([[x for x in rows if not x.startswith(prefix)] for rows in self.good])
++
++    def test_conflicting_duplicate(self):
++        rows=self.good[0]
++        i=next(i for i,x in enumerate(rows) if x.startswith("pose frame=3330 "))
++        rows.insert(i,rows[i].replace("x=","x=1"))
++        with self.assertRaisesRegex(ValueError,"conflicting samples"):
++            self.replay(self.good)
++
++    def test_missing_return(self):
++        with self.assertRaisesRegex(ValueError,"return to character select"):
++            self.replay([[x for x in rows if not x.startswith("screen=2 ")] for rows in self.good])
++
++if __name__=="__main__":
++    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_wii_gekko.py b/game-code/PPOnline/tests/test_wii_gekko.py
 new file mode 100644
 index 0000000..92f0745
@@ -3609,10 +3738,10 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..3d15b1a
+index 0000000..3d5b8ca
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,124 @@
+@@ -0,0 +1,144 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -3687,10 +3816,30 @@ index 0000000..3d15b1a
 +            from signup_flow import test_signup
 +            test_signup(s.STAGE/"mail.jsonl")
 +            if "--signup-only" in sys.argv: raise SystemExit(0)
-+        red,blue=identity("Red"),identity("Blue")
++        paired=[]
++        if "--stock" in sys.argv and "--new-accounts" in sys.argv:
++            from signup_flow import register, request
++            for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
++                auth,pc=register(s.STAGE/"mail.jsonl",name,prefix)
++                console=request("auth/login",auth)["sessionToken"]
++                assert pc!=console
++                profile=request("me/user-json",token=console)
++                assert profile==request("me/user-json",token=pc)
++                paired.append((pc,console,profile))
++            red,blue=[entry[2] for entry in paired]
++            print("PASS two new accounts, verified email and independent PC and game sessions")
++        else:
++            red,blue=identity("Red"),identity("Blue")
 +        if "--stock" in sys.argv:
 +            from stock_pair import run_pair
 +            run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv)
++            for pc,console,profile in paired:
++                assert profile==request("me/user-json",token=pc)==request("me/user-json",token=console)
++                assert request("me/matches",token=pc)==request("me/matches",token=console)
++                request("auth/logout",{},console,204)
++                request("me",token=console,expect=401)
++                assert profile==request("me/user-json",token=pc)
++            if paired: print("PASS both sessions retained through game and PC survives game logout")
 +            raise SystemExit(0)
 +        pc=sessions["Red"]
 +        second=identity("Red")
