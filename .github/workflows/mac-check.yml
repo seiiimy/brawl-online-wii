@@ -1,0 +1,30 @@
+name: Verify Mac SD staging
+on:
+  push:
+    branches: [crossplay/input-session]
+    paths: [.github/workflows/mac-check.yml]
+permissions:
+  contents: read
+jobs:
+  stage:
+    runs-on: macos-15
+    timeout-minutes: 12
+    steps:
+      - name: Fetch and verify the exact tester archive
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release download wii-321-g2-c6 -R "$GITHUB_REPOSITORY" -p BrawlWii-Mac-Manual.zip
+          echo '6a23cd051eb319656a7ea7cb6cc55b349ce1d2d988e4d18a47647c694f939158  BrawlWii-Mac-Manual.zip' | shasum -a 256 -c -
+          unzip -q BrawlWii-Mac-Manual.zip -d "Mac package"
+      - name: Run the shipped helper in an empty test home
+        run: |
+          cd "Mac package"
+          export HOME="$RUNNER_TEMP/Temporary Home"
+          mkdir -p "$HOME"
+          test -x "./Prepare Wii SD.command"
+          "./Prepare Wii SD.command"
+          cd "$HOME"/BrawlWii.*/"Project+ v3.2.1 (Wii Lite)"
+          test -s apps/project+/loader.dol
+          test -s Project+/RSBE01.GCT
+          echo '96697299af869928f5a4f3ccf39f6cd64aca715d642f5e28910c8b1ef891668e  apps/brawl-wii-check/boot.dol' | shasum -a 256 -c -
