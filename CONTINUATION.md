@@ -35,6 +35,45 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 10:04 Phoenix
+
+Run 99 used the flags of run 96 plus --heap-audit. Stock Dolphin ran the
+Wii PowerPC client against Sarahkittyy's installed desktop client using
+disposable accounts and loopback services. Unranked and rematch finished.
+6,838 fighter checks and 3,423 inputs matched, including both winner and
+stage reports. Companion history, Wii badges, retry deduplication and
+independent sign-out passed. Post-start waits peaked at 22 and 20 ms
+through tick 1200 respectively. Desktop memory warnings failed both
+short samples and the full pair. See region-audit-results.json.
+
+The staging-only mirror covers both fighter heaps plus 46 static spans
+from gp-v29 (15,264 extra bytes before padding). Two initial probes stopped
+at tick 240 on a low OS address. Excluding that range kept the existing
+address boundary. The corrected stage 45 and 33 probes and run 99 completed
+14 windows with seven hash-checked restores each. Peak word journal use
+was 36,456 of 73,728 bytes in addition to the 687,936 byte mirror.
+The mirror, packing and seven validation hashes add work. Do not infer
+hardware performance or full-state determinism. Only PC rolls back live.
+
+From game-code/PPOnline with the same isolated harness environment, run
+py -3.12 tests/snapshot_pressure.py --regions --chunk 64 --samples 12
+--countdown <private-countdown.sav> <new-output.json> on one line. Omit
+--countdown for offline Versus. A disposable Netplay boot timed out at
+CSS, so the desktop-plugin measurements use private countdowns. The
+rematch repeated frame 65. Three attempts rejected it before the probe
+was updated to wait at most eight fields for the next tick. Count only
+consecutive game frames. Run 99 then passed frames 61-73 and 65-77. The host
+oracle checks all selected bytes after every capture and each of seven
+reversals. A 60 MB mirror plus oracle copies is PC-only. Console rollback
+still needs complete coverage, bounded state capture and replay without
+duplicating presentation or network side effects. Pairing, automatic
+updates, diagnostics and physical crossplay remain open. Keep this
+diagnostic build off user cards.
+
+Jev evidence ratings out of 100 for this batch were 83 mixed gameplay,
+86 concurrent staging sessions and history, 4 hardware, 18 live Wii
+rollback and 9 release. These scores are qualitative, not pass rates.
+
 ### December 12 at 09:48 Phoenix
 
 Latest code 733b170. Run 98 used --desktop --desktop-menu --new-accounts

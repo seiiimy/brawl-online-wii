@@ -780,6 +780,67 @@ index 0000000..44e26b9
 +bool selectFromGame(Lobby&,const PPOM::Local&,unsigned& seen);
 +bool stageSession(const Lobby& lobby, PPOM::Session& session);
 +}
+diff --git a/game-code/PPOnline/include/wii/static_regions.h b/game-code/PPOnline/include/wii/static_regions.h
+new file mode 100644
+index 0000000..386cb8d
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/static_regions.h
+@@ -0,0 +1,55 @@
++#pragma once
++namespace wii {
++// Selected gp-v29 add ranges after merging and exclusions. Skip the
++// low OS list, stack, high MEM2, file IO and the large EffectSystem allocation.
++// Only for read-only staging audits. Each range gets its own zero tail.
++struct StaticRegion { unsigned address,bytes; };
++constexpr StaticRegion auditRegions[]={
++    {0x80494e00,0x3c0},
++    {0x804953b0,0x20},
++    {0x804977b4,0xc},
++    {0x8049dedc,0xc},
++    {0x8049e020,0x40},
++    {0x8049e570,0x30},
++    {0x8049ede0,0x80},
++    {0x804a3de0,0x60},
++    {0x804a3e60,0x30},
++    {0x804a4580,0x40},
++    {0x804a4680,0x20},
++    {0x804a56c0,0x20},
++    {0x804a5700,0x20},
++    {0x804a5740,0x20},
++    {0x804a7f40,0x40},
++    {0x804a9a80,0xb20},
++    {0x804aa640,0x40},
++    {0x804aa6e0,0x40},
++    {0x804aa740,0x2e0},
++    {0x804adb20,0x140},
++    {0x804adc80,0x100},
++    {0x804afa80,0x20},
++    {0x80584080,0x20},
++    {0x80588000,0x4c0},
++    {0x8059c480,0x40},
++    {0x8059c690,0x8},
++    {0x8059e900,0x40},
++    {0x8059ff58,0x4},
++    {0x805a0000,0x40},
++    {0x805a0080,0x8},
++    {0x805a00b8,0x8},
++    {0x805a0100,0x80},
++    {0x805a0280,0x80},
++    {0x805a0340,0x40},
++    {0x805a03c0,0x40},
++    {0x805a0420,0x8},
++    {0x805b6200,0x200},
++    {0x805b69e0,0x280},
++    {0x805b6d20,0x740},
++    {0x805b7480,0x1e0},
++    {0x805b8a00,0x140},
++    {0x805baf04,0x700},
++    {0x805bb608,0x238},
++    {0x805bb860,0x20},
++    {0x805bbfc0,0x4c8},
++    {0x807824d4,0x4},
++};
++}
 diff --git a/game-code/PPOnline/include/wii/substage.h b/game-code/PPOnline/include/wii/substage.h
 new file mode 100644
 index 0000000..85e06d1
@@ -1023,6 +1084,104 @@ index 0000000..4f01688
 +// Start only after Brawl networking is available. Join outside the frame loop.
 +Transport* startUdp(Endpoint server, unsigned short localPort);
 +bool stopUdp();
++}
+diff --git a/game-code/PPOnline/include/wii/word_undo.h b/game-code/PPOnline/include/wii/word_undo.h
+new file mode 100644
+index 0000000..43a8f7e
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/word_undo.h
+@@ -0,0 +1,92 @@
++#pragma once
++#include "wii/prediction.h"
++
++namespace wii {
++// A queue of old words for seven adjacent transitions. The caller supplies
++// one private mirror, not seven copies. Never apply this to live memory or
++// omit a write from the scan. Only the host tests hold full oracle copies.
++struct WordUndo {
++    using Word=unsigned;
++    static_assert(sizeof(Word)==4,"requires a 32-bit word");
++    enum { Slots=Prediction::Window, Words=16 };
++    struct Frame { unsigned id,count,blocks; };
++    Frame frames[Slots];
++    Word *mirror,*ring;
++    unsigned size,capacity,head,used,next,cursor;
++    bool failed,open;
++
++    bool init(Word* target,unsigned length,Word* storage,unsigned limit) {
++        failed=true;
++        if(!target || !storage || !length || length%Words || limit<3) return false;
++        mirror=target; size=length; ring=storage; capacity=limit;
++        head=used=next=cursor=0;
++        for(auto& f:frames) f={~0u,0,0};
++        open=failed=false;
++        return true;
++    }
++    bool begin(unsigned id) {
++        if(failed || open || id!=next || id>=0x40000000u) return false;
++        auto& f=frames[id%Slots];
++        used-=f.count;
++        f={id,0,0};
++        cursor=0;
++        open=true;
++        return true;
++    }
++    void push(Word w) {
++        ring[head]=w;
++        if(++head==capacity) head=0;
++    }
++    Word pop() {
++        if(!head) head=capacity;
++        return ring[--head];
++    }
++    // Multiple chunks are allowed, in address order. A record ends with a
++    // bit mask and a block number so undo can walk it backwards across wrap.
++    bool scan(const Word* live,unsigned length) {
++        if(failed || !open || !live || !length || length%Words || length>size-cursor) return false;
++        auto& f=frames[next%Slots];
++        for(unsigned i=0;i<length;i+=Words,cursor+=Words) {
++            Word* dst=mirror+cursor;
++            Word mask=0;
++            for(unsigned k=0;k<Words;++k) {
++                Word value=live[i+k];
++                if(dst[k]==value) continue;
++                if(capacity-used<3) { failed=true; return false; }
++                push(dst[k]);
++                ++used; ++f.count;
++                mask|=1u<<k;
++                dst[k]=value;
++            }
++            if(mask) {
++                push(mask); push(cursor/Words);
++                used+=2; f.count+=2; ++f.blocks;
++            }
++        }
++        return true;
++    }
++    bool finish() {
++        if(failed || !open || cursor!=size) return false;
++        ++next;
++        open=false;
++        return true;
++    }
++    bool restore(unsigned id) {
++        if(failed || open || id>=next || next-id>Slots) return false;
++        for(unsigned i=id;i<next;++i) if(frames[i%Slots].id!=i) return false;
++        while(next>id) {
++            auto& f=frames[(--next)%Slots];
++            used-=f.count;
++            while(f.blocks) {
++                unsigned block=pop(),mask=pop();
++                if(block>=size/Words || !mask || mask>65535) { failed=true; return false; }
++                for(int k=Words-1;k>=0;--k)
++                    if(mask&(1u<<k)) mirror[block*Words+k]=pop();
++                --f.blocks;
++            }
++            f={~0u,0,0};
++        }
++        return true;
++    }
++};
 +}
 diff --git a/game-code/PPOnline/source/dol_calls.cpp b/game-code/PPOnline/source/dol_calls.cpp
 index 6add234..d6cf0cc 100644
@@ -3052,14 +3211,16 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..c1200f4
+index 0000000..83ee4f8
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1088 @@
+@@ -0,0 +1,1102 @@
 +#include "wii/substage.h"
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/journal.h"
++#include "wii/static_regions.h"
++#include "wii/word_undo.h"
 +#include "wii/menu_key.h"
 +#include "wii/task_order.h"
 +#include "wii/early.h"
@@ -3292,8 +3453,8 @@ index 0000000..c1200f4
 +    if(!fullAudit || tick<240) return true;
 +    unsigned step=(tick-240)%300;
 +    if(step>7) return !heapCopy;
-+    using Undo=Journal<64,true>;
-+    enum { Entries=7*192 };
++    using Undo=WordUndo;
++    enum { Pool=73728 };
 +    static Undo undo;
 +    static unsigned address[2], size[2], high, peak, capturePeak;
 +    static unsigned long long digest[7];
@@ -3307,35 +3468,45 @@ index 0000000..c1200f4
 +        if(step && (a!=address[i] || n!=size[i])) return false;
 +        address[i]=a; size[i]=n; total+=n;
 +    }
++    unsigned extra=0;
++    for(auto r:auditRegions) {
++        if(!validRange(r.address,r.bytes)) return false;
++        total+=(r.bytes+63)&~63u;
++        extra+=r.bytes;
++    }
 +    if(!step) {
-+        unsigned bits=(total/64+7)/8;
-+        unsigned bytes=total+Entries*sizeof(Undo::Entry)+bits;
++        unsigned bytes=total+Pool;
 +        auto net=(gfMemoryPool*)gfHeapManager::getHeap(Heaps::Network);
 +        if(heapCopy || !net || net->getMaxFreeBlockSize()<bytes+32768) return false;
 +        heapCopy=(unsigned char*)gfHeapManager::alloc(Heaps::Network,bytes);
-+        if(!heapCopy || !undo.init(heapCopy,total,(Undo::Entry*)(heapCopy+total),Entries,
-+                                   heapCopy+bytes-bits,bits)) return false;
++        if(!heapCopy || !undo.init((unsigned*)heapCopy,total/4,
++                                   (unsigned*)(heapCopy+total),Pool/4)) return false;
 +        high=peak=capturePeak=0;
-+    } else if(!heapCopy || !undo.begin(step-1,step-1)) return false;
++    } else if(!heapCopy || !undo.begin(step-1)) return false;
 +    unsigned offset=0;
-+    for(unsigned i=0;i<2;++i) {
-+        auto src=(const unsigned char*)address[i];
-+        if(!step) memcpy(heapCopy+offset,src,size[i]);
-+        else for(unsigned j=0;j<size[i];j+=64) {
-+            auto dst=heapCopy+offset+j;
-+            unsigned k=0;
-+            while(k<64 && *(const unsigned*)(src+j+k)==*(const unsigned*)(dst+k)) k+=4;
-+            if(k==64) continue;
-+            if(!undo.before(offset+j,64)) {
-+                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Entries));
-+                return false;
-+            }
-+            memcpy(dst,src+j,64);
++    auto sample=[&](unsigned addr,unsigned bytes) {
++        auto src=(const unsigned char*)addr;
++        unsigned tail=bytes%64;
++        if(!step) {
++            memcpy(heapCopy+offset,src,bytes);
++            if(tail) memset(heapCopy+offset+bytes,0,64-tail);
++            offset+=(bytes+63)&~63u;
++            return true;
 +        }
-+        offset+=size[i];
-+    }
-+    if(step && undo.frames[step-1].count>high) high=undo.frames[step-1].count;
-+    unsigned captured,restoreTicks=0,blocks=undo.used;
++        if(bytes>tail && !undo.scan((const unsigned*)src,(bytes-tail)/4)) return false;
++        if(!tail) return true;
++        unsigned padded[16]={};
++        memcpy(padded,src+bytes-tail,tail);
++        return undo.scan(padded,16);
++    };
++    for(unsigned i=0;i<2;++i)
++        if(!sample(address[i],size[i])) return false;
++    for(auto r:auditRegions)
++        if(!sample(r.address,r.bytes)) return false;
++    if(step ? !undo.finish() : offset!=total) return false;
++    if(step && undo.frames[step-1].blocks>high) high=undo.frames[step-1].blocks;
++    unsigned captured,restoreTicks=0,blocks=0,used=undo.used*4;
++    for(auto f:undo.frames) blocks+=f.blocks;
 +    asm volatile("mftb %0":"=r"(captured)::"memory");
 +    if(captured-stamp>capturePeak) capturePeak=captured-stamp;
 +    if(step<7) digest[step]=XXH3_64bits(heapCopy,total);
@@ -3343,7 +3514,7 @@ index 0000000..c1200f4
 +        for(int f=6;f>=0;--f) {
 +            unsigned before,after;
 +            asm volatile("mftb %0":"=r"(before)::"memory");
-+            if(!undo.restore(f,f)) return false;
++            if(!undo.restore(f)) return false;
 +            asm volatile("mftb %0":"=r"(after)::"memory");
 +            restoreTicks+=after-before;
 +            if(XXH3_64bits(heapCopy,total)!=digest[f]) return false;
@@ -3354,6 +3525,8 @@ index 0000000..c1200f4
 +    asm volatile("mftb %0":"=r"(end));
 +    if(end-stamp>peak) peak=end-stamp;
 +    if(step==7) {
++        OSReport("[BO-Wii] words tick=%u staticBytes=%u undoBytes=%u limit=%u\n",
++                 tick,extra,used,unsigned(Pool));
 +        OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u totalBlocks=%u\n",tick,capturePeak,restoreTicks,blocks);
 +        OSReport("[BO-Wii] full heap tick=%u bytes=%u blocks=%u peakTicks=%u restores=7\n",
 +                 tick,total,high,peak);
@@ -4457,27 +4630,35 @@ index 0000000..0801b49
 +}
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..5219e74
+index 0000000..a3c9c5e
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
-@@ -0,0 +1,118 @@
+@@ -0,0 +1,126 @@
 +"""Compare in-game evidence without distributing profiles or game data."""
 +from pathlib import Path
 +import re
 +
-+def validate_heap_audit(log):
++def validate_heap_audit(log, require_words=False):
 +    rows=re.findall(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)",log)
 +    if not rows or "full overflow" in log:
 +        raise ValueError("missing or overflowing full fighter heap audit")
 +    pooled=re.findall(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)",log)
 +    if pooled and len(rows)!=len(pooled):
 +        raise ValueError("missing pooled heap cost")
++    words=re.findall(r"words tick=(\d+) staticBytes=(\d+) undoBytes=(\d+) limit=(\d+)",log)
++    if (require_words or words) and (len(words)!=len(rows) or not pooled):
++        raise ValueError("missing word journal evidence")
 +    for i,row in enumerate(rows):
 +        tick,size,high,ticks,restores=map(int,row)
 +        limit=192
 +        if pooled:
 +            sample,limit=map(int,pooled[i])
-+            if sample!=tick or limit>1344 or limit>7*high:
++            if words:
++                index,extra,used,capacity=map(int,words[i])
++                if (index!=tick or extra!=15264 or capacity!=73728 or used>capacity
++                        or used%4 or not 12*limit<=used<=72*limit or size<=16192):
++                    raise ValueError("invalid word journal usage")
++            if sample!=tick or (not words and limit>1344) or limit>7*high:
 +                raise ValueError("invalid pooled heap occupancy")
 +        if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=limit
 +                or not ticks or restores!=7):
@@ -5233,10 +5414,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..991ade0
+index 0000000..7124140
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,151 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -5289,6 +5470,7 @@ index 0000000..991ade0
 +    rec["ackWaits"]=numbers(r"ack wait tick=(\d+) elapsed=(\d+) ack=(\d+)")
 +    rec["submitFailures"]=numbers(r"submit failed tick=(\d+) sent=(\d+) ack=(\d+) next=(\d+) received=(\d+) stopped=(\d+) conflict=(\d+)")
 +    rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
++    rec["wordUsage"]=numbers(r"words tick=(\d+) staticBytes=(\d+) undoBytes=(\d+) limit=(\d+)")
 +    rec["heapUsage"]=numbers(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)")
 +    rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
 +    rec["overflow"]=numbers(r"full overflow tick=(\d+) limit=(\d+)")
@@ -5631,6 +5813,240 @@ index 0000000..fda2d75
 +        parser.add_argument(key,type=Path)
 +    a=parser.parse_args()
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
+diff --git a/game-code/PPOnline/tests/region_audit.py b/game-code/PPOnline/tests/region_audit.py
+new file mode 100644
+index 0000000..3fe92f7
+--- /dev/null
++++ b/game-code/PPOnline/tests/region_audit.py
+@@ -0,0 +1,181 @@
++"""Offline gp-v29 region audit. Reads a disposable Dolphin instance only.
++
++Mirror Sarahkittyy's ResolveRegionSet and PreparePlaybackKeyframes. A
++desktop full mirror is an oracle for the native undo format, not an
++allocation plan for the Wii. Persist counts only.
++"""
++from pathlib import Path
++import struct
++import subprocess
++import tempfile
++
++
++def combine(intervals, holes=()):
++    union=[]
++    for lo,hi in sorted(intervals):
++        if hi<=lo:
++            raise ValueError("empty region")
++        if union and lo<=union[-1][1]:
++            union[-1]=(union[-1][0],max(hi,union[-1][1]))
++        else:
++            union.append((lo,hi))
++    for start,end in holes:
++        if end<=start:
++            raise ValueError("empty exclusion")
++        kept=[]
++        for lo,hi in union:
++            if hi<=start or lo>=end:
++                kept.append((lo,hi))
++                continue
++            if lo<start:
++                kept.append((lo,start))
++            if end<hi:
++                kept.append((end,hi))
++        union=kept
++    return union
++
++
++def mailbox(section):
++    # Header offsets and version-specific LOCAL sizes in GameBridge.cpp.
++    sizes=[0x80]*5+[0xc8,0xf0,0xf4,0xf8,0x180,0x1a0,0x1a4]
++    for i in range(0,len(section)-0x23,4):
++        if section[i:i+4]!=b"PPOM":
++            continue
++        v,size,mb,mn,session,sn,local,ln=struct.unpack_from(">8H",section,i+4)
++        if (4<=v<=15 and ln==sizes[v-4] and mn==0x410 and mb>=0x24
++                and mb+mn==local and local+ln<=size and session>=0x24
++                and sn and session+sn<=size and i+size<=len(section)):
++            return i+mb,i+local+ln
++    return None
++
++
++def resolve(c,brawl,spec):
++    if spec["name"]!="gp-v29":
++        raise ValueError("review region rules for this version")
++    read=c.read_mem
++    valid=brawl.is_mem_addr
++    def u32(p):
++        if not valid(p,4):
++            raise ValueError("region pointer is outside guest RAM")
++        return int.from_bytes(read(p,4),"big")
++    def pair(p,n):
++        if n<=0 or not valid(p,n):
++            raise ValueError("invalid guest range")
++        return (p,p+n)
++    regions,holes=[],[]
++    heaps=brawl.read_heap_table(read)
++    for h in heaps:
++        if h.name in spec["heaps"]:
++            regions.append(pair(h.start,h.size))
++        if h.name in spec.get("remove_heaps",[]):
++            holes.append(pair(h.start,h.size))
++    if not {"Fighter1Instance","Fighter2Instance"}<={h.name for h in heaps}:
++        raise ValueError("expected two live fighters")
++    seen=set()
++    modules=0
++    plugin=False
++    excluded=False
++    m=u32(0x800030c8) if spec["rel_data"] else 0
++    while m:
++        if m in seen or len(seen)>=64 or not valid(m,0x34):
++            raise ValueError("invalid module chain")
++        seen.add(m)
++        kind,m,_,count,base=struct.unpack(">5I",read(m,20))
++        if not 0<count<=64 or not valid(base,count*8):
++            raise ValueError("invalid module section table")
++        plugin|=kind==20560
++        for addr,size in struct.iter_unpack(">II",read(base,count*8)):
++            if not size or addr&1 or not valid(addr,size):
++                continue
++            regions.append(pair(addr,size))
++            modules+=1
++            if kind==20560 and size>=0x410 and not excluded:
++                if size>0x200000:
++                    raise ValueError("unexpected PPOM data size")
++                result=mailbox(read(addr,size))
++                if result:
++                    holes.append(tuple(addr+x for x in result))
++                    excluded=True
++    if not modules or (plugin and not excluded):
++        raise ValueError("missing module sections or mailbox boundary")
++    snd=u32(0x805a01d0)
++    sounds=groups=0
++    if spec["sound_heaps"]:
++        hs=u32(snd+0x2d0)
++        pair(hs,0x504)
++        regions.append(pair(hs,0x258))
++        arrays=hs+0x258+0x2c*12
++        regions.append(pair(arrays,hs+0x504-arrays))
++        tables=struct.unpack(">24I",read(hs+0x474,96))
++        for i in range(12):
++            regions.append(pair(hs+0x258+0x2c*i+0x1c,0x10))
++            p,n=tables[i],tables[i+12]
++            if n and n<=0x1000000 and valid(p,n):
++                regions.append(pair(p,n))
++                sounds+=1
++        if not sounds:
++            raise ValueError("missing sound heap")
++    if spec["sound_group_table"]:
++        table=u32(snd+0x18c+0x14)
++        groups=u32(table)
++        if not 0<groups<=0x10000:
++            raise ValueError("invalid group table")
++        regions.append(pair(table,4+groups*8))
++    for name,dest in (("add",regions),("remove",holes),("exclude",holes)):
++        for p,n,*_ in spec[name]:
++            dest.append(pair(int(p,16),int(n,16)))
++    result=combine(regions,holes)
++    return result,dict(moduleSections=modules,soundHeaps=sounds,groups=groups,
++                       plugin=plugin,mailboxExcluded=excluded,regions=len(result),
++                       bytes=sum(hi-lo for lo,hi in result))
++
++
++def measure(c,brawl,spec,samples):
++    c.pause()
++    ranges,info=resolve(c,brawl,spec)
++    aligned=(info["bytes"]+63)&~63
++    print("Resolved",info,flush=True)
++    with tempfile.TemporaryDirectory() as tmp:
++        exe=Path(tmp)/"regions.exe"
++        subprocess.run(["g++","-std=c++17","-O2","-Iinclude",
++                        Path(__file__).with_name("region_probe.cpp"),"-o",exe],check=True)
++        frames=[]
++        with subprocess.Popen([exe,str(aligned),str(samples)],stdin=subprocess.PIPE,
++                              stdout=subprocess.PIPE) as proc:
++            try:
++                for step in range(samples+1):
++                    if step:
++                        c.frame_advance()
++                    frame=brawl.read_frame_counters(c.read_mem)["game_frame"]
++                    # A video field can repeat a game tick. Never count it
++                    # as a new sample or advance past a skipped game tick.
++                    for _ in range(8):
++                        if not frames or frame!=frames[-1]:
++                            break
++                        info["repeatedFields"]=info.get("repeatedFields",0)+1
++                        c.frame_advance()
++                        frame=brawl.read_frame_counters(c.read_mem)["game_frame"]
++                    if frames and frame!=frames[-1]+1:
++                        raise RuntimeError(f"nonadjacent simulation frames {frames[-1]} -> {frame}")
++                    frames.append(frame)
++                    for lo,hi in ranges:
++                        for p in range(lo,hi,0x400000):
++                            proc.stdin.write(c.read_mem(p,min(hi-p,0x400000)))
++                    proc.stdin.write(bytes(aligned-info["bytes"]))
++                    proc.stdin.flush()
++                    if brawl.read_frame_counters(c.read_mem)["game_frame"]!=frame:
++                        raise RuntimeError("game advanced during capture")
++                    print("Captured",step,"frame",frame,flush=True)
++                if resolve(c,brawl,spec)[0]!=ranges:
++                    raise RuntimeError("dynamic regions changed")
++                output,_=proc.communicate(timeout=20)
++            finally:
++                if proc.poll() is None:
++                    proc.kill()
++        rows=[list(map(int,row.split())) for row in output.splitlines()]
++        if proc.returncode or len(rows)!=samples or any(len(r)!=3 or not r[0] for r in rows):
++            raise RuntimeError("region restore check failed")
++        info.update(firstFrame=frames[0],lastFrame=frames[-1],restoredFrames=7,
++                    mirrorBytes=aligned,peakUndoBytes=max(r[2] for r in rows),
++                    transitions=[dict(blocks=a,deltaBytes=b,windowBytes=d) for a,b,d in rows])
++        return info
+diff --git a/game-code/PPOnline/tests/region_probe.cpp b/game-code/PPOnline/tests/region_probe.cpp
+new file mode 100644
+index 0000000..3f00f87
+--- /dev/null
++++ b/game-code/PPOnline/tests/region_probe.cpp
+@@ -0,0 +1,41 @@
++// Host-side byte oracle. All snapshots are transient and stdin only.
++#include "wii/word_undo.h"
++#include <cassert>
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
++#ifdef _WIN32
++#include <fcntl.h>
++#include <io.h>
++#endif
++int main(int argc,char** argv) {
++#ifdef _WIN32
++    _setmode(_fileno(stdin),_O_BINARY);
++#endif
++    assert(argc==3);
++    unsigned bytes=std::strtoul(argv[1],nullptr,10);
++    unsigned count=std::strtoul(argv[2],nullptr,10);
++    assert(bytes && bytes<=0x6000000 && bytes%64==0 && count>=7 && count<=512);
++    const unsigned n=bytes/4;
++    using Buffer=std::vector<unsigned>;
++    Buffer previous[8],mirror(n),pool(4*1024*1024);
++    wii::WordUndo undo{};
++    assert(undo.init(mirror.data(),n,pool.data(),pool.size()));
++    for(unsigned i=0;i<=count;++i) {
++        auto& current=previous[i%8];
++        current.resize(n);
++        assert(std::fread(current.data(),4,n,stdin)==n);
++        if(!i) { mirror=current; continue; }
++        assert(undo.begin(i-1));
++        assert(undo.scan(current.data(),n));
++        assert(undo.finish() && current==mirror);
++        auto f=undo.frames[(i-1)%7];
++        std::printf("%u %u %u\n",f.blocks,f.count*4,undo.used*4);
++    }
++    for(unsigned back=1;back<=7;++back) {
++        assert(undo.restore(count-back));
++        assert(mirror==previous[(count-back)%8]);
++    }
++    assert(!undo.used);
++    return 0;
++}
 diff --git a/game-code/PPOnline/tests/replay_captures.py b/game-code/PPOnline/tests/replay_captures.py
 new file mode 100644
 index 0000000..53353ac
@@ -6095,10 +6511,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/snapshot_pressure.py b/game-code/PPOnline/tests/snapshot_pressure.py
 new file mode 100644
-index 0000000..36efad7
+index 0000000..2862dee
 --- /dev/null
 +++ b/game-code/PPOnline/tests/snapshot_pressure.py
-@@ -0,0 +1,156 @@
+@@ -0,0 +1,186 @@
 +"""Measure changes across adjacent emulated fields in a private offline P+ match.
 +
 +Sarahkittyy's gameplay region configuration guides this estimate. The result
@@ -6190,7 +6606,14 @@ index 0000000..36efad7
 +    parser.add_argument("output", type=Path)
 +    parser.add_argument("--chunk", type=int, choices=(64,128,256,512,1024,4096), default=256)
 +    parser.add_argument("--samples", type=int, default=24)
++    parser.add_argument("--regions",action="store_true",help="Validate the full gp-v29 byte ranges offline")
++    parser.add_argument("--countdown",type=Path,
++                        help="Load a private staging countdown.sav with its installed desktop plugin")
 +    args = parser.parse_args()
++    if args.countdown and not args.regions:
++        parser.error("--countdown requires --regions")
++    if args.regions and (args.samples>32 or args.chunk!=64):
++        parser.error("use --chunk 64 and 7..32 samples for the region audit")
 +    if args.samples < 7 or args.output.exists():
 +        parser.error("use at least seven samples and a new output file")
 +    root = Path(__file__).resolve().parents[3]
@@ -6204,7 +6627,10 @@ index 0000000..36efad7
 +    from ppharness import brawl as B
 +    spec = json.loads((root/"dolphin/Data/Sys/Rollback/gp-v29.json").read_text())
 +    inst = G.make_instance("wii-pressure", video="D3D", cpu_thread=False,
-+        dolphin_ini={"Online":{"UseDevServer":True,"DevAccountsUrl":"http://127.0.0.1:18184"}})
++        config=["Dolphin.Core.EmulationSpeed=0"] if args.countdown else [],
++        dolphin_ini={"Online":{"UseDevServer":True,"DevAccountsUrl":"http://127.0.0.1:18184",
++                              "MatchmakingPort":43314,"SaveReplays":False,"StreamGames":False},
++                     "Interface":{"UsePanicHandlers":False}})
 +    child = c = None
 +    with tempfile.TemporaryDirectory() as tmp:
 +        stop = Path(tmp)/"finished"
@@ -6212,7 +6638,18 @@ index 0000000..36efad7
 +            if (inst.user_dir/"Online/user.json").exists():
 +                raise ValueError("expected disposable offline profile")
 +            inst.port = find_free_port()
-+            inst.boot = "offline"
++            inst.boot = "netplay" if args.countdown else "offline"
++            if args.countdown:
++                from prepare_dolphin_wii import fat32,patch_sd
++                card=inst.user_dir/"Wii/sd.raw"
++                if card.is_symlink() or card.stat().st_nlink!=1:
++                    raise ValueError("expected isolated SD image")
++                plugin="/Project+/pf/plugins/PPOnline.rel"
++                with (exe.parent/"pponline-sd/sd.raw").open("rb") as f:
++                    data=fat32.Fat32(f).read_file(plugin)
++                if not data or b"bo-test.bin" in data:
++                    raise ValueError("expected desktop plugin")
++                patch_sd.patch_image(card,[(data,plugin)])
 +            argv = inst.build_args()
 +            if Path(argv[0]).resolve() != exe.resolve():
 +                raise ValueError("unexpected desktop client")
@@ -6220,24 +6657,33 @@ index 0000000..36efad7
 +            argv[position:position+2] = ["-b"]
 +            child = subprocess.Popen(["powershell.exe","-NoProfile","-File",
 +                Path(__file__).with_name("scene_hidden.ps1"),"-Exe",exe,
-+                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","210",
++                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","480" if args.regions else "210",
 +                "-ShotDir",tmp,"-ShotEvery","30","-StopFile",stop])
 +            c = HarnessClient.connect_with_retry(inst.port,total_timeout=45,
 +                is_alive=lambda:child.poll() is None, timeout=15)
-+            c.wait_state("running",timeout=45)
-+            T.setup_match(c, "fox", "samus", "battlefield", False)
-+            # The stage select can still report the previous scene counter.
-+            B.wait_scene(c, [B.Scene.IN_MATCH], 60 * 60)
-+            deadline = time.monotonic()+45
-+            while not (320 <= (B.read_frame_counters(c.read_mem).get("game_frame") or 0) < 1500 and
-+                       any(h.name=="Fighter1Instance" for h in B.read_heap_table(c.read_mem))):
-+                if time.monotonic()>deadline:
-+                    raise RuntimeError("match start timeout")
-+                time.sleep(.1)
-+            for port in (0,1):
-+                c.pad_script(port,[{"buttons":["A"],"hold":4},{"hold":7},
-+                                   {"buttons":["X"],"hold":2},{"hold":6}]*20)
-+            result = measure(c,B,spec,args.chunk,args.samples)
++            if args.countdown:
++                G.load_fixture(c,args.countdown.resolve(strict=True),timeout=45)
++            else:
++                c.wait_state("running",timeout=45)
++                T.setup_match(c, "fox", "samus", "battlefield", False)
++                # The stage select can still report the previous scene counter.
++                B.wait_scene(c, [B.Scene.IN_MATCH], 60 * 60)
++                deadline = time.monotonic()+45
++                while not (320 <= (B.read_frame_counters(c.read_mem).get("game_frame") or 0) < 1500 and
++                           any(h.name=="Fighter1Instance" for h in B.read_heap_table(c.read_mem))):
++                    if time.monotonic()>deadline:
++                        raise RuntimeError("match start timeout")
++                    time.sleep(.1)
++                for port in (0,1):
++                    c.pad_script(port,[{"buttons":["A"],"hold":4},{"hold":7},
++                                       {"buttons":["X"],"hold":2},{"hold":6}]*20)
++            if args.regions:
++                import region_audit
++                result=region_audit.measure(c,B,spec,args.samples)
++                if args.countdown and not result["mailboxExcluded"]:
++                    raise RuntimeError("missing desktop mailbox exclusion")
++            else:
++                result = measure(c,B,spec,args.chunk,args.samples)
 +            args.output.write_text(json.dumps(result,indent=2)+"\n")
 +            print({k:v for k,v in result.items() if k!="transitions"})
 +        finally:
@@ -6257,7 +6703,7 @@ index 0000000..36efad7
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..3953415
+index 0000000..78ab2bb
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
 @@ -0,0 +1,373 @@
@@ -6523,7 +6969,7 @@ index 0000000..3953415
 +                        validate_substage(part,index)
 +                        if "--heap-audit" in sys.argv:
 +                            from check_match import validate_heap_audit
-+                            validate_heap_audit(part)
++                            validate_heap_audit(part, require_words=True)
 +                    if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
 +                    validate_control(part)
 +                    if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:
@@ -6780,10 +7226,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..ffa0331
+index 0000000..56906e8
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,101 @@
+@@ -0,0 +1,107 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -6812,6 +7258,12 @@ index 0000000..ffa0331
 +        costs="costs tick=247 capturePeak=100 restoreAll=60 totalBlocks=522\n"
 +        burst=row.replace("57","210")
 +        validate_heap_audit(costs+burst)
++        words="words tick=247 staticBytes=15264 undoBytes=12196 limit=73728\n"
++        validate_heap_audit(words+costs+burst,require_words=True)
++        for bad in ("",words*2,words.replace("247","547"),words.replace("12196","73732"),
++                    words.replace("12196","400"),words.replace("15264","0")):
++            with self.assertRaises(ValueError):
++                validate_heap_audit(bad+costs+burst,require_words=True)
 +        for bad in (costs+row,costs.replace("522","1345")+burst,
 +                    costs.replace("522","209")+burst,costs+burst+burst):
 +            with self.assertRaises(ValueError):
@@ -7018,6 +7470,62 @@ index 0000000..26bbc94
 +            (folder/"desktop-set").write_text("240")
 +            with self.assertRaises(OutcomeMismatch):
 +                audit(folder)
++
++
++if __name__=="__main__":
++    unittest.main()
+diff --git a/game-code/PPOnline/tests/test_region_audit.py b/game-code/PPOnline/tests/test_region_audit.py
+new file mode 100644
+index 0000000..8bf3b6e
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_region_audit.py
+@@ -0,0 +1,50 @@
++"""Verify the memory selection used by the isolated Dolphin probes."""
++import json
++import re
++import struct
++import unittest
++from pathlib import Path
++from region_audit import combine,mailbox
++
++
++class Selection(unittest.TestCase):
++    def test_holes(self):
++        self.assertEqual(combine([(10,30),(0,20),(30,31),(45,50)],
++                                 [(4,5),(6,8),(20,46),(7,9)]),
++                         [(0,4),(5,6),(9,20),(46,50)])
++        with self.assertRaises(ValueError):
++            combine([(1,1)])
++        with self.assertRaises(ValueError):
++            combine([(1,2)],[(3,2)])
++
++    def test_mailbox(self):
++        for version,size in enumerate([128]*5+[200,240,244,248,384,416,420],4):
++            buf=bytearray(2048)
++            struct.pack_into(">4s8H",buf,8,b"PPOM",version,2040,64,1040,36,28,1104,size)
++            self.assertEqual(mailbox(buf),(72,1112+size))
++            self.assertIsNone(mailbox(buf[:-1]))
++            buf[27]^=1
++            self.assertIsNone(mailbox(buf))
++
++    def test_static_subset(self):
++        base=Path(__file__).resolve().parents[1]
++        path=base.parents[1]/"dolphin/Data/Sys/Rollback/gp-v29.json"
++        src=(base/"include/wii/static_regions.h").read_text()
++        selected=[(int(a,16),int(a,16)+int(n,16))
++                  for a,n in re.findall(r"[{](0x\w+),(0x\w+)[}]",src)]
++        self.assertEqual(len(selected),46)
++        self.assertEqual(sum(y-x for x,y in selected),15264)
++        self.assertEqual(sum((y-x+63)&~63 for x,y in selected),16192)
++        for x,y in selected:
++            self.assertTrue(0x80004000<=x<y<=0x81800000 and x%4==y%4==0)
++        if path.exists():
++            spec=json.loads(path.read_text())
++            def spans(key):
++                return [(int(a,16),int(a,16)+int(n,16)) for a,n,*_ in spec[key]]
++            skip={0x800030C8,0x805B4E80,0x935F0000,0x805A7400,0x805BF860,0x805CA1C0,0x8049EDD8}
++            self.assertEqual(selected,combine([p for p in spans("add") if p[0] not in skip],
++                                              spans("remove")+spans("exclude")))
 +
 +
 +if __name__=="__main__":
@@ -8670,6 +9178,69 @@ index 0000000..7a47980
 +        run(5)
 +        assert not run(1) and local.fileno()==-1
 +        print("PASS UDP loopback, queue bounds, handoff, sender filter, MTU, wrap, close")
+diff --git a/game-code/PPOnline/tests/test_word_undo.py b/game-code/PPOnline/tests/test_word_undo.py
+new file mode 100644
+index 0000000..db697a0
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_word_undo.py
+@@ -0,0 +1,57 @@
++"""Wrap, branch, replay and overflow a seven-frame word journal."""
++from pathlib import Path
++import subprocess
++import tempfile
++
++with tempfile.TemporaryDirectory() as tmp:
++    src=Path(tmp)/"exercise.cpp"
++    src.write_text("""
++#include "wii/word_undo.h"
++#include <cassert>
++#include <array>
++#include <random>
++#include <cstdio>
++using namespace wii;
++int main() {
++    WordUndo u{};
++    using Buffer=std::array<unsigned,256>;
++    Buffer mirror{}, gold[8]{}, live{};
++    unsigned pool[7*16*18];
++    assert(!u.init(nullptr,256,pool,3));
++    assert(!u.init(mirror.data(),0,pool,3));
++    assert(!u.init(mirror.data(),255,pool,3));
++    assert(!u.init(mirror.data(),256,pool,2));
++    assert(u.init(mirror.data(),256,pool,3));
++    live[0]=1;
++    assert(!u.begin(1) && u.begin(0) && !u.begin(0));
++    assert(!u.scan(nullptr,16) && !u.scan(live.data(),0));
++    assert(!u.scan(live.data(),15) && u.scan(live.data(),16));
++    assert(!u.finish() && !u.restore(0) && !u.scan(live.data(),256));
++    assert(u.scan(live.data()+16,240) && u.finish() && u.used==3);
++    assert(u.restore(0) && !u.used && mirror==gold[0]);
++    live[15]=1;
++    assert(u.begin(0) && !u.scan(live.data(),256) && u.failed);
++    assert(!u.finish() && !u.restore(0) && !u.begin(0));
++    mirror={};
++    assert(u.init(mirror.data(),256,pool,7*16*18));
++    std::mt19937 rng(123);
++    unsigned id=0;
++    for(unsigned test=0;test<10000;++test) {
++        for(unsigned i=0;i<9;++i) {
++            live=mirror;
++            for(auto& w:live) if(test%11==0 || rng()%4==0) w=rng();
++            assert(u.begin(id));
++            assert(u.scan(live.data(),32) && u.scan(live.data()+32,224));
++            assert(u.finish() && mirror==live && u.used<=u.capacity);
++            gold[++id%8]=live;
++        }
++        assert(!u.restore(id-8) && !u.restore(id));
++        id-=1+rng()%7;
++        assert(u.restore(id) && mirror==gold[id%8]);
++    }
++    std::puts("90000 transitions and 10000 randomized reverse branches passed");
++}
++""")
++    exe=src.with_suffix(".exe")
++    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",src,"-o",exe],check=True)
++    subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnlineLoader/Makefile b/game-code/PPOnlineLoader/Makefile
 index c97a209..81a507c 100644
 --- a/game-code/PPOnlineLoader/Makefile

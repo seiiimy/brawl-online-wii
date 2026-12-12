@@ -89,7 +89,14 @@ def main():
     parser.add_argument("output", type=Path)
     parser.add_argument("--chunk", type=int, choices=(64,128,256,512,1024,4096), default=256)
     parser.add_argument("--samples", type=int, default=24)
+    parser.add_argument("--regions",action="store_true",help="Validate the full gp-v29 byte ranges offline")
+    parser.add_argument("--countdown",type=Path,
+                        help="Load a private staging countdown.sav with its installed desktop plugin")
     args = parser.parse_args()
+    if args.countdown and not args.regions:
+        parser.error("--countdown requires --regions")
+    if args.regions and (args.samples>32 or args.chunk!=64):
+        parser.error("use --chunk 64 and 7..32 samples for the region audit")
     if args.samples < 7 or args.output.exists():
         parser.error("use at least seven samples and a new output file")
     root = Path(__file__).resolve().parents[3]
@@ -103,7 +110,10 @@ def main():
     from ppharness import brawl as B
     spec = json.loads((root/"dolphin/Data/Sys/Rollback/gp-v29.json").read_text())
     inst = G.make_instance("wii-pressure", video="D3D", cpu_thread=False,
-        dolphin_ini={"Online":{"UseDevServer":True,"DevAccountsUrl":"http://127.0.0.1:18184"}})
+        config=["Dolphin.Core.EmulationSpeed=0"] if args.countdown else [],
+        dolphin_ini={"Online":{"UseDevServer":True,"DevAccountsUrl":"http://127.0.0.1:18184",
+                              "MatchmakingPort":43314,"SaveReplays":False,"StreamGames":False},
+                     "Interface":{"UsePanicHandlers":False}})
     child = c = None
     with tempfile.TemporaryDirectory() as tmp:
         stop = Path(tmp)/"finished"
@@ -111,7 +121,18 @@ def main():
             if (inst.user_dir/"Online/user.json").exists():
                 raise ValueError("expected disposable offline profile")
             inst.port = find_free_port()
-            inst.boot = "offline"
+            inst.boot = "netplay" if args.countdown else "offline"
+            if args.countdown:
+                from prepare_dolphin_wii import fat32,patch_sd
+                card=inst.user_dir/"Wii/sd.raw"
+                if card.is_symlink() or card.stat().st_nlink!=1:
+                    raise ValueError("expected isolated SD image")
+                plugin="/Project+/pf/plugins/PPOnline.rel"
+                with (exe.parent/"pponline-sd/sd.raw").open("rb") as f:
+                    data=fat32.Fat32(f).read_file(plugin)
+                if not data or b"bo-test.bin" in data:
+                    raise ValueError("expected desktop plugin")
+                patch_sd.patch_image(card,[(data,plugin)])
             argv = inst.build_args()
             if Path(argv[0]).resolve() != exe.resolve():
                 raise ValueError("unexpected desktop client")
@@ -119,24 +140,33 @@ def main():
             argv[position:position+2] = ["-b"]
             child = subprocess.Popen(["powershell.exe","-NoProfile","-File",
                 Path(__file__).with_name("scene_hidden.ps1"),"-Exe",exe,
-                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","210",
+                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","480" if args.regions else "210",
                 "-ShotDir",tmp,"-ShotEvery","30","-StopFile",stop])
             c = HarnessClient.connect_with_retry(inst.port,total_timeout=45,
                 is_alive=lambda:child.poll() is None, timeout=15)
-            c.wait_state("running",timeout=45)
-            T.setup_match(c, "fox", "samus", "battlefield", False)
-            # The stage select can still report the previous scene counter.
-            B.wait_scene(c, [B.Scene.IN_MATCH], 60 * 60)
-            deadline = time.monotonic()+45
-            while not (320 <= (B.read_frame_counters(c.read_mem).get("game_frame") or 0) < 1500 and
-                       any(h.name=="Fighter1Instance" for h in B.read_heap_table(c.read_mem))):
-                if time.monotonic()>deadline:
-                    raise RuntimeError("match start timeout")
-                time.sleep(.1)
-            for port in (0,1):
-                c.pad_script(port,[{"buttons":["A"],"hold":4},{"hold":7},
-                                   {"buttons":["X"],"hold":2},{"hold":6}]*20)
-            result = measure(c,B,spec,args.chunk,args.samples)
+            if args.countdown:
+                G.load_fixture(c,args.countdown.resolve(strict=True),timeout=45)
+            else:
+                c.wait_state("running",timeout=45)
+                T.setup_match(c, "fox", "samus", "battlefield", False)
+                # The stage select can still report the previous scene counter.
+                B.wait_scene(c, [B.Scene.IN_MATCH], 60 * 60)
+                deadline = time.monotonic()+45
+                while not (320 <= (B.read_frame_counters(c.read_mem).get("game_frame") or 0) < 1500 and
+                           any(h.name=="Fighter1Instance" for h in B.read_heap_table(c.read_mem))):
+                    if time.monotonic()>deadline:
+                        raise RuntimeError("match start timeout")
+                    time.sleep(.1)
+                for port in (0,1):
+                    c.pad_script(port,[{"buttons":["A"],"hold":4},{"hold":7},
+                                       {"buttons":["X"],"hold":2},{"hold":6}]*20)
+            if args.regions:
+                import region_audit
+                result=region_audit.measure(c,B,spec,args.samples)
+                if args.countdown and not result["mailboxExcluded"]:
+                    raise RuntimeError("missing desktop mailbox exclusion")
+            else:
+                result = measure(c,B,spec,args.chunk,args.samples)
             args.output.write_text(json.dumps(result,indent=2)+"\n")
             print({k:v for k,v in result.items() if k!="transitions"})
         finally:

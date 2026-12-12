@@ -50,6 +50,7 @@ def summarize(code, raw):
     rec["ackWaits"]=numbers(r"ack wait tick=(\d+) elapsed=(\d+) ack=(\d+)")
     rec["submitFailures"]=numbers(r"submit failed tick=(\d+) sent=(\d+) ack=(\d+) next=(\d+) received=(\d+) stopped=(\d+) conflict=(\d+)")
     rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
+    rec["wordUsage"]=numbers(r"words tick=(\d+) staticBytes=(\d+) undoBytes=(\d+) limit=(\d+)")
     rec["heapUsage"]=numbers(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)")
     rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
     rec["overflow"]=numbers(r"full overflow tick=(\d+) limit=(\d+)")

@@ -2,19 +2,27 @@
 from pathlib import Path
 import re
 
-def validate_heap_audit(log):
+def validate_heap_audit(log, require_words=False):
     rows=re.findall(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)",log)
     if not rows or "full overflow" in log:
         raise ValueError("missing or overflowing full fighter heap audit")
     pooled=re.findall(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)",log)
     if pooled and len(rows)!=len(pooled):
         raise ValueError("missing pooled heap cost")
+    words=re.findall(r"words tick=(\d+) staticBytes=(\d+) undoBytes=(\d+) limit=(\d+)",log)
+    if (require_words or words) and (len(words)!=len(rows) or not pooled):
+        raise ValueError("missing word journal evidence")
     for i,row in enumerate(rows):
         tick,size,high,ticks,restores=map(int,row)
         limit=192
         if pooled:
             sample,limit=map(int,pooled[i])
-            if sample!=tick or limit>1344 or limit>7*high:
+            if words:
+                index,extra,used,capacity=map(int,words[i])
+                if (index!=tick or extra!=15264 or capacity!=73728 or used>capacity
+                        or used%4 or not 12*limit<=used<=72*limit or size<=16192):
+                    raise ValueError("invalid word journal usage")
+            if sample!=tick or (not words and limit>1344) or limit>7*high:
                 raise ValueError("invalid pooled heap occupancy")
         if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=limit
                 or not ticks or restores!=7):

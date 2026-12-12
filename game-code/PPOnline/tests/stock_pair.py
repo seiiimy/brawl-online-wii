@@ -260,7 +260,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         validate_substage(part,index)
                         if "--heap-audit" in sys.argv:
                             from check_match import validate_heap_audit
-                            validate_heap_audit(part)
+                            validate_heap_audit(part, require_words=True)
                     if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
                     validate_control(part)
                     if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:

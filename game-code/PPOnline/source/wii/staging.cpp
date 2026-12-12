@@ -2,6 +2,8 @@
 #ifdef WII_STAGING
 #include "wii/menu.h"
 #include "wii/journal.h"
+#include "wii/static_regions.h"
+#include "wii/word_undo.h"
 #include "wii/menu_key.h"
 #include "wii/task_order.h"
 #include "wii/early.h"
@@ -234,8 +236,8 @@ static bool auditFighters(unsigned tick) {
     if(!fullAudit || tick<240) return true;
     unsigned step=(tick-240)%300;
     if(step>7) return !heapCopy;
-    using Undo=Journal<64,true>;
-    enum { Entries=7*192 };
+    using Undo=WordUndo;
+    enum { Pool=73728 };
     static Undo undo;
     static unsigned address[2], size[2], high, peak, capturePeak;
     static unsigned long long digest[7];
@@ -249,35 +251,45 @@ static bool auditFighters(unsigned tick) {
         if(step && (a!=address[i] || n!=size[i])) return false;
         address[i]=a; size[i]=n; total+=n;
     }
+    unsigned extra=0;
+    for(auto r:auditRegions) {
+        if(!validRange(r.address,r.bytes)) return false;
+        total+=(r.bytes+63)&~63u;
+        extra+=r.bytes;
+    }
     if(!step) {
-        unsigned bits=(total/64+7)/8;
-        unsigned bytes=total+Entries*sizeof(Undo::Entry)+bits;
+        unsigned bytes=total+Pool;
         auto net=(gfMemoryPool*)gfHeapManager::getHeap(Heaps::Network);
         if(heapCopy || !net || net->getMaxFreeBlockSize()<bytes+32768) return false;
         heapCopy=(unsigned char*)gfHeapManager::alloc(Heaps::Network,bytes);
-        if(!heapCopy || !undo.init(heapCopy,total,(Undo::Entry*)(heapCopy+total),Entries,
-                                   heapCopy+bytes-bits,bits)) return false;
+        if(!heapCopy || !undo.init((unsigned*)heapCopy,total/4,
+                                   (unsigned*)(heapCopy+total),Pool/4)) return false;
         high=peak=capturePeak=0;
-    } else if(!heapCopy || !undo.begin(step-1,step-1)) return false;
+    } else if(!heapCopy || !undo.begin(step-1)) return false;
     unsigned offset=0;
-    for(unsigned i=0;i<2;++i) {
-        auto src=(const unsigned char*)address[i];
-        if(!step) memcpy(heapCopy+offset,src,size[i]);
-        else for(unsigned j=0;j<size[i];j+=64) {
-            auto dst=heapCopy+offset+j;
-            unsigned k=0;
-            while(k<64 && *(const unsigned*)(src+j+k)==*(const unsigned*)(dst+k)) k+=4;
-            if(k==64) continue;
-            if(!undo.before(offset+j,64)) {
-                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Entries));
-                return false;
-            }
-            memcpy(dst,src+j,64);
+    auto sample=[&](unsigned addr,unsigned bytes) {
+        auto src=(const unsigned char*)addr;
+        unsigned tail=bytes%64;
+        if(!step) {
+            memcpy(heapCopy+offset,src,bytes);
+            if(tail) memset(heapCopy+offset+bytes,0,64-tail);
+            offset+=(bytes+63)&~63u;
+            return true;
         }
-        offset+=size[i];
-    }
-    if(step && undo.frames[step-1].count>high) high=undo.frames[step-1].count;
-    unsigned captured,restoreTicks=0,blocks=undo.used;
+        if(bytes>tail && !undo.scan((const unsigned*)src,(bytes-tail)/4)) return false;
+        if(!tail) return true;
+        unsigned padded[16]={};
+        memcpy(padded,src+bytes-tail,tail);
+        return undo.scan(padded,16);
+    };
+    for(unsigned i=0;i<2;++i)
+        if(!sample(address[i],size[i])) return false;
+    for(auto r:auditRegions)
+        if(!sample(r.address,r.bytes)) return false;
+    if(step ? !undo.finish() : offset!=total) return false;
+    if(step && undo.frames[step-1].blocks>high) high=undo.frames[step-1].blocks;
+    unsigned captured,restoreTicks=0,blocks=0,used=undo.used*4;
+    for(auto f:undo.frames) blocks+=f.blocks;
     asm volatile("mftb %0":"=r"(captured)::"memory");
     if(captured-stamp>capturePeak) capturePeak=captured-stamp;
     if(step<7) digest[step]=XXH3_64bits(heapCopy,total);
@@ -285,7 +297,7 @@ static bool auditFighters(unsigned tick) {
         for(int f=6;f>=0;--f) {
             unsigned before,after;
             asm volatile("mftb %0":"=r"(before)::"memory");
-            if(!undo.restore(f,f)) return false;
+            if(!undo.restore(f)) return false;
             asm volatile("mftb %0":"=r"(after)::"memory");
             restoreTicks+=after-before;
             if(XXH3_64bits(heapCopy,total)!=digest[f]) return false;
@@ -296,6 +308,8 @@ static bool auditFighters(unsigned tick) {
     asm volatile("mftb %0":"=r"(end));
     if(end-stamp>peak) peak=end-stamp;
     if(step==7) {
+        OSReport("[BO-Wii] words tick=%u staticBytes=%u undoBytes=%u limit=%u\n",
+                 tick,extra,used,unsigned(Pool));
         OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u totalBlocks=%u\n",tick,capturePeak,restoreTicks,blocks);
         OSReport("[BO-Wii] full heap tick=%u bytes=%u blocks=%u peakTicks=%u restores=7\n",
                  tick,total,high,peak);

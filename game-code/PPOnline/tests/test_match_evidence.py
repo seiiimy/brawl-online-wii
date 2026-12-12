@@ -26,6 +26,12 @@ class Evidence(unittest.TestCase):
         costs="costs tick=247 capturePeak=100 restoreAll=60 totalBlocks=522\n"
         burst=row.replace("57","210")
         validate_heap_audit(costs+burst)
+        words="words tick=247 staticBytes=15264 undoBytes=12196 limit=73728\n"
+        validate_heap_audit(words+costs+burst,require_words=True)
+        for bad in ("",words*2,words.replace("247","547"),words.replace("12196","73732"),
+                    words.replace("12196","400"),words.replace("15264","0")):
+            with self.assertRaises(ValueError):
+                validate_heap_audit(bad+costs+burst,require_words=True)
         for bad in (costs+row,costs.replace("522","1345")+burst,
                     costs.replace("522","209")+burst,costs+burst+burst):
             with self.assertRaises(ValueError):
