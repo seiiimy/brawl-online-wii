@@ -1,0 +1,98 @@
+"""Prepare an official Project+ Wii base. Never modify game images."""
+import os
+from pathlib import Path
+import shutil
+import tempfile
+import zipfile
+from releases import verify, download, PACKS
+
+def inspect(root):
+    if (root/"Project+/NETPLAY.GCT").exists():
+        return "Desktop Netplay card. Choose a separate Wii card."
+    if (root/"Project+/RSBE01.GCT").exists():
+        meta=root/"apps/project+/meta.xml"
+        if meta.is_file() and b"<version>3.2.1</version>" in meta.read_bytes():
+            return "Wii launcher 3.2.1 detected. Verify files to check edition."
+        return "Existing Wii files. Check for conflicts before installing."
+    return "No Project+ Wii installation detected."
+
+def check_file(path,entry):
+    if path.stat().st_size!=entry.file_size:
+        return False
+    with path.open("rb") as stream:
+        crc=0
+        while block:=stream.read(1024*1024):
+            crc=zipfile.crc32(block,crc)
+        return crc==entry.CRC
+
+def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *args: None):
+    root=root.resolve(strict=True)
+    if not root.is_dir() or root.name.lower() in ("project+","apps","private"):
+        raise ValueError("Select the card root or an empty staging folder.")
+    if (root/"Project+/NETPLAY.GCT").exists():
+        raise ValueError(inspect(root))
+    progress("Verifying official download",0,1)
+    with zipfile.ZipFile(verify(archive,edition)) as z:
+        entries=[]
+        for member in z.infolist():
+            if member.is_dir():
+                continue
+            rel=Path(member.filename.split("/",1)[1])
+            if rel.parts[0]=="private" and not hackless:
+                continue
+            if rel.parts[0] not in ("Project+","apps","private") or ".." in rel.parts:
+                raise ValueError("Unexpected release path")
+            path=root/rel
+            if not path.resolve().is_relative_to(root) or any(
+                    p.is_symlink() or p.is_junction() for p in (path,*path.parents) if p!=root):
+                raise ValueError(f"Linked path, choose a clean folder. {rel}")
+            entries.append((path,member))
+        missing=[]
+        for i,(path,m) in enumerate(entries):
+            if i%40==0:
+                progress("Checking card",i,len(entries))
+            if path.exists():
+                if not path.is_file() or not check_file(path,m):
+                    raise ValueError(f"Keep existing {path.relative_to(root)}. Select a clean folder for {edition}.")
+            else:
+                missing.append((path,m))
+        if not write or not missing:
+            return len(missing)
+        required=sum(m.file_size+32768 for _,m in missing)
+        if shutil.disk_usage(root).free<required:
+            raise ValueError(f"Free at least {required/1e9:.2f} GB first.")
+        # Publish the executable last. A retry resumes at missing files.
+        missing.sort(key=lambda pair: pair[0].name=="boot.dol")
+        for i,(path,m) in enumerate(missing):
+            if i%20==0:
+                progress("Installing and checking files",i,len(missing))
+            path.parent.mkdir(parents=True,exist_ok=True)
+            with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
+                part=Path(tmp.name)
+                try:
+                    with z.open(m) as source:
+                        shutil.copyfileobj(source,tmp,1024*1024)
+                    tmp.close()
+                    if not check_file(part,m):
+                        raise IOError(f"Read-back failed for {path}")
+                    if os.name=="nt":
+                        part.rename(path)  # Windows refuses existing destinations
+                    else:
+                        os.link(part,path)
+                finally:
+                    tmp.close()
+                    part.unlink(missing_ok=True)
+        return len(missing)
+
+if __name__=="__main__":
+    import argparse
+    p=argparse.ArgumentParser(description=__doc__)
+    p.add_argument("folder",type=Path)
+    p.add_argument("--edition",choices=PACKS,default="Lite")
+    p.add_argument("--cache",type=Path,default=Path.home()/".bo-wii")
+    p.add_argument("--install",action="store_true")
+    p.add_argument("--hackless",action="store_true")
+    args=p.parse_args()
+    print(inspect(args.folder))
+    count=prepare(args.folder,download(args.cache,args.edition),args.edition,args.hackless,args.install)
+    print(count,"installed" if args.install else "missing")
