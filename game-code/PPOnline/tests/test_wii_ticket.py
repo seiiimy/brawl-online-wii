@@ -110,10 +110,16 @@ API int exchange() {
 }
 API int room(unsigned now) { return lobby.step(now); }
 API int pick(unsigned kind) {
-    Pick b={};
-    b.ready=true; b.game=1; b.css=kind; b.kind=kind; b.costume=2;
-    b.stage=0x41; b.asl=0x104; b.controls[59]=blue;
-    return lobby.select(b);
+    static PPOM::Local local;
+    static unsigned seen;
+    auto& b=local.lockIn;
+    ++b.seq;
+    b.ready=1; b.game=1; b.cssChar=kind; b.charKind=kind; b.costume=2;
+    b.stagePick=0x41; b.asl=4; local.lockAslHigh=1;
+    local.lockPad=8;
+    if(selectFromGame(lobby,local,seen)) return 0;
+    local.lockPad=blue?7:3;
+    return selectFromGame(lobby,local,seen) && !selectFromGame(lobby,local,seen);
 }
 API int remoteKind() {
     return lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&

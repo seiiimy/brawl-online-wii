@@ -427,16 +427,19 @@ index 0000000..8db6567
 +}
 diff --git a/game-code/PPOnline/include/wii/stage_session.h b/game-code/PPOnline/include/wii/stage_session.h
 new file mode 100644
-index 0000000..0617597
+index 0000000..44e26b9
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/stage_session.h
-@@ -0,0 +1,8 @@
+@@ -0,0 +1,11 @@
 +#pragma once
 +#include "wii/lobby.h"
 +#include "ppom.h"
 +namespace wii {
 +// Call only after filling a fresh SS_LOBBY session with the ticket's validated
 +// rules and accounts. The caller owns PPOM and the scene transition.
++// Consume the game's own lock-in only once per change. The local controller
++// number is private, only the controller family crosses the network.
++bool selectFromGame(Lobby&,const PPOM::Local&,unsigned& seen);
 +bool stageSession(const Lobby& lobby, PPOM::Session& session);
 +}
 diff --git a/game-code/PPOnline/include/wii/ticket.h b/game-code/PPOnline/include/wii/ticket.h
@@ -1993,12 +1996,32 @@ index 0000000..c86a3e5
 +}
 diff --git a/game-code/PPOnline/source/wii/stage_session.cpp b/game-code/PPOnline/source/wii/stage_session.cpp
 new file mode 100644
-index 0000000..cebc639
+index 0000000..fbdc10c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/stage_session.cpp
-@@ -0,0 +1,30 @@
+@@ -0,0 +1,50 @@
 +#include "wii/stage_session.h"
 +namespace wii {
++bool selectFromGame(Lobby& lobby,const PPOM::Local& local,unsigned& seen) {
++    const auto& lock=local.lockIn;
++    if(!lock.seq || lock.seq==seen || lock.ready>1 ||
++       (lock.ready && (local.lockPad>=PPOM::CSS_PADS || lock.game!=1))) return false;
++    Pick p={};
++    p.kind=255;
++    p.stage=65535;
++    if(lock.ready) {
++        p.ready=true;
++        p.css=lock.cssChar; p.kind=lock.charKind; p.game=lock.game;
++        p.costume=lock.costume; p.stage=lock.stagePick;
++        p.asl=unsigned(lock.asl)|(unsigned(local.lockAslHigh)<<8);
++        const auto* src=(const unsigned char*)&local.own;
++        for(unsigned j=0;j<sizeof p.controls;++j) p.controls[j]=src[j];
++        p.controls[59]=local.lockPad>=4?PPOM::PV_WII:0;
++    }
++    if(!lobby.select(p)) return false;
++    seen=lock.seq;
++    return true;
++}
 +bool stageSession(const Lobby& lobby, PPOM::Session& session) {
 +    static_assert(sizeof(PPOM::PortValues)==60,"Port layout changed");
 +    static_assert(sizeof(PPOM::Session)==0x640,"Session layout changed");
@@ -2029,14 +2052,15 @@ index 0000000..cebc639
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..f3a33eb
+index 0000000..5b68987
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,130 @@
+@@ -0,0 +1,146 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/link.h"
 +#include "wii/play.h"
++#include "wii/stage_session.h"
 +#include <OS/OSError.h>
 +#include <gf/gf_file_io_handle.h>
 +#include <memory.h>
@@ -2070,11 +2094,14 @@ index 0000000..f3a33eb
 +}
 +void exercise(unsigned now) {
 +    if(room.state==Present && !room.local.ready) {
-+        Pick p={};
-+        p.ready=true; p.game=1; p.kind=p.css=cfg.seat?7:3;
-+        p.stage=65; p.asl=0x104; p.costume=2;
++        static PPOM::Local local;
++        static unsigned seen;
++        auto& p=local.lockIn;
++        p.seq=1; p.ready=1; p.game=1; p.charKind=p.cssChar=cfg.seat?7:3;
++        p.stagePick=65; p.asl=4; local.lockAslHigh=1; p.costume=2;
++        local.lockPad=cfg.seat?4:0;
 +        room.inputs.hint=hint;
-+        room.select(p);
++        selectFromGame(room,local,seen);
 +    }
 +    if(room.state!=BothLocked) return;
 +    bool host=room.match.host;
@@ -2082,6 +2109,17 @@ index 0000000..f3a33eb
 +        if(host) room.configure(0xfedcba98u,65,0x104);
 +        return;
 +    }
++    // Isolated PPOM block. Never start a game from an injected selection.
++    static PPOM::Session shadow;
++    if(!shadow.seq) {
++        shadow.state=PPOM::SS_LOBBY;
++        shadow.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
++        shadow.numPlayers=2; shadow.game=1;
++        shadow.players[0].present=shadow.players[1].present=1;
++        if(!stageSession(room,shadow)) return;
++    }
++    if(shadow.stageKind!=65 || shadow.special.aslHigh!=1 ||
++       shadow.players[room.match.remotePort-1].pv.controller!=1-cfg.seat) return;
 +    if(!room.inputsActive && !room.connectInputs(cfg.seat?55:99,now)) return;
 +    Barrier& b=room.barrier;
 +    if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
@@ -2124,7 +2162,7 @@ index 0000000..f3a33eb
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
-+    return ok && (cfg.version==1 || cfg.version==2) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
++    return ok && (cfg.version>=1 && cfg.version<=4) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
 +           !cfg.uid[63] && !cfg.key[255];
 +}
 +}
@@ -2140,14 +2178,15 @@ index 0000000..f3a33eb
 +    if(!attached && udp->state()==Searching) {
 +        id={cfg.uid,cfg.key,cfg.seat?"BLUE#1":"RED#1",cfg.seat?"Blue":"Red",
 +            "0.1.0","dev","Project+:00000000000000000000000000000000"};
-+        attached=menu.attach(*udp,id,cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
++        attached=menu.attach(*udp,id,cfg.version>2?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
 +        startTime=ms;
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
 +    if(!attached) return;
 +    if(!requested && ms-startTime>8000 && menu.ticket==Off) {
 +        PPOM::FindOpponent q={};
-+        q.mode=cfg.version==2?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
++        q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
 +        const char* code=cfg.seat?"RED#1":"BLUE#1";
 +        for(int i=0;code[i];++i) q.code[i]=code[i];
 +        PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
@@ -2642,10 +2681,10 @@ index 0000000..e236472
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..4f6e032
+index 0000000..d602d84
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,119 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import os
 +import time
@@ -2655,10 +2694,83 @@ index 0000000..4f6e032
 +import tempfile
 +import subprocess
 +import shutil
++import random
++import socket
++import heapq
++import select
++import threading
++from contextlib import contextmanager
++
++@contextmanager
++def relay(enabled):
++    """Private loopback only. Delay, reorder and discard short bursts."""
++    if not enabled:
++        yield
++        return
++    stop=threading.Event()
++    stats=[0,0,0]
++    rng=random.Random(3107)
++    ip="127.0.0.1"
++    clients=[(ip,43321),(ip,43322)]
++    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
++        pair=[a,b]
++        for i,sock in enumerate(pair):
++            sock.bind((ip,43331+i))
++        def serve():
++            pending=[]
++            while not stop.is_set():
++                now=time.monotonic()
++                while pending and pending[0][0]<=now:
++                    _,i,data=heapq.heappop(pending)
++                    pair[1-i].sendto(data,clients[i])
++                for sock in select.select(pair,[],[],.002)[0]:
++                    i=pair.index(sock)
++                    try:
++                        data,source=sock.recvfrom(2048)
++                    except ConnectionResetError:
++                        continue
++                    if source!=clients[1-i]:
++                        continue
++                    stats[i]+=1
++                    if stats[i]%101 in (75,76):
++                        stats[2]+=1
++                        continue
++                    heapq.heappush(pending,(time.monotonic()+rng.uniform(.015,.045),i,data))
++        worker=threading.Thread(target=serve)
++        worker.start()
++        try:
++            yield
++        finally:
++            stop.set()
++            worker.join()
++        print("Relay packets to each side and dropped",stats)
++        assert min(stats)>0, "test traffic did not cross the impairment relay"
++
 +
 +from prepare_dolphin_wii import prepare,patch_sd
 +
-+def run_pair(red,blue,unranked=False):
++@contextmanager
++def profile():
++    base=tempfile.mkdtemp(prefix="bo-sim-")
++    try:
++        yield base
++    finally:
++        # On Windows the D3D driver can retain its cache after process exit.
++        # Remove the private card first, then retry only the generated folder.
++        for target in (Path(base)/"user/Wii/sd.raw",Path(base)):
++            for attempt in range(30):
++                try:
++                    if target==Path(base):
++                        shutil.rmtree(target)
++                    else:
++                        target.unlink(missing_ok=True)
++                    break
++                except PermissionError:
++                    if attempt==29:
++                        raise
++                    time.sleep(1)
++
++def run_pair(red,blue,unranked=False,jitter=False):
 +    dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
 +    runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
 +    iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
@@ -2670,10 +2782,10 @@ index 0000000..4f6e032
 +        auth=[red,blue][i]
 +        uid,key=auth["uid"].encode(),auth["playKey"].encode()
 +        assert 0<len(uid)<64 and 0<len(key)<256
-+        with tempfile.TemporaryDirectory(prefix="bo-sim-") as base:
++        with profile() as base:
 +            user=Path(base)/"user"
 +            prepare(netplay,iso,rel,user)
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",2 if unranked else 1,i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
@@ -2684,10 +2796,10 @@ index 0000000..4f6e032
 +            log=(user/"Logs/dolphin.log").read_text(errors="replace")
 +            relevant=[l for l in log.splitlines() if any(w in l for w in
 +                     ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO")) and auth["playKey"] not in l]
-+            (out/"network.log").write_text("\n".join(relevant[:200]),encoding="utf8")
++            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l]),encoding="utf8")
 +            print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
 +            return any("verified=600" in l and " hints=0" not in l and " corrections=0 " not in l for l in relevant)
-+    with ThreadPoolExecutor(2) as pool:
++    with relay(jitter), ThreadPoolExecutor(2) as pool:
 +        ok=list(pool.map(seat,(0,1)))
 +    if not all(ok):
 +        raise RuntimeError(f"Native P2P not confirmed {ok}")
@@ -3049,7 +3161,7 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..28911fc
+index 0000000..ed60211
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
 @@ -0,0 +1,120 @@
@@ -3126,7 +3238,7 @@ index 0000000..28911fc
 +        red,blue=identity("Red"),identity("Blue")
 +        if "--stock" in sys.argv:
 +            from stock_pair import run_pair
-+            run_pair(red,blue,"--unranked" in sys.argv)
++            run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv)
 +            raise SystemExit(0)
 +        pc=sessions["Red"]
 +        second=identity("Red")
@@ -3175,10 +3287,10 @@ index 0000000..28911fc
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..7583d61
+index 0000000..117423e
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,500 @@
+@@ -0,0 +1,506 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -3291,10 +3403,16 @@ index 0000000..7583d61
 +}
 +API int room(unsigned now) { return lobby.step(now); }
 +API int pick(unsigned kind) {
-+    Pick b={};
-+    b.ready=true; b.game=1; b.css=kind; b.kind=kind; b.costume=2;
-+    b.stage=0x41; b.asl=0x104; b.controls[59]=blue;
-+    return lobby.select(b);
++    static PPOM::Local local;
++    static unsigned seen;
++    auto& b=local.lockIn;
++    ++b.seq;
++    b.ready=1; b.game=1; b.cssChar=kind; b.charKind=kind; b.costume=2;
++    b.stagePick=0x41; b.asl=4; local.lockAslHigh=1;
++    local.lockPad=8;
++    if(selectFromGame(lobby,local,seen)) return 0;
++    local.lockPad=blue?7:3;
++    return selectFromGame(lobby,local,seen) && !selectFromGame(lobby,local,seen);
 +}
 +API int remoteKind() {
 +    return lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&

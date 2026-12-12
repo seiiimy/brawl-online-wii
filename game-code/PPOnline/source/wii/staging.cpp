@@ -2,6 +2,7 @@
 #include "wii/menu.h"
 #include "wii/link.h"
 #include "wii/play.h"
+#include "wii/stage_session.h"
 #include <OS/OSError.h>
 #include <gf/gf_file_io_handle.h>
 #include <memory.h>
@@ -35,11 +36,14 @@ void hint(int f,unsigned seq,const unsigned char* p) {
 }
 void exercise(unsigned now) {
     if(room.state==Present && !room.local.ready) {
-        Pick p={};
-        p.ready=true; p.game=1; p.kind=p.css=cfg.seat?7:3;
-        p.stage=65; p.asl=0x104; p.costume=2;
+        static PPOM::Local local;
+        static unsigned seen;
+        auto& p=local.lockIn;
+        p.seq=1; p.ready=1; p.game=1; p.charKind=p.cssChar=cfg.seat?7:3;
+        p.stagePick=65; p.asl=4; local.lockAslHigh=1; p.costume=2;
+        local.lockPad=cfg.seat?4:0;
         room.inputs.hint=hint;
-        room.select(p);
+        selectFromGame(room,local,seen);
     }
     if(room.state!=BothLocked) return;
     bool host=room.match.host;
@@ -47,6 +51,17 @@ void exercise(unsigned now) {
         if(host) room.configure(0xfedcba98u,65,0x104);
         return;
     }
+    // Isolated PPOM block. Never start a game from an injected selection.
+    static PPOM::Session shadow;
+    if(!shadow.seq) {
+        shadow.state=PPOM::SS_LOBBY;
+        shadow.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
+        shadow.numPlayers=2; shadow.game=1;
+        shadow.players[0].present=shadow.players[1].present=1;
+        if(!stageSession(room,shadow)) return;
+    }
+    if(shadow.stageKind!=65 || shadow.special.aslHigh!=1 ||
+       shadow.players[room.match.remotePort-1].pv.controller!=1-cfg.seat) return;
     if(!room.inputsActive && !room.connectInputs(cfg.seat?55:99,now)) return;
     Barrier& b=room.barrier;
     if(!b.local.atS) b.enter(0xabcdef12,0x33445566,host);
@@ -89,7 +104,7 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
-    return ok && (cfg.version==1 || cfg.version==2) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
+    return ok && (cfg.version>=1 && cfg.version<=4) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
            !cfg.uid[63] && !cfg.key[255];
 }
 }
@@ -105,14 +120,15 @@ void stagingTick(unsigned ms) {
     if(!attached && udp->state()==Searching) {
         id={cfg.uid,cfg.key,cfg.seat?"BLUE#1":"RED#1",cfg.seat?"Blue":"Red",
             "0.1.0","dev","Project+:00000000000000000000000000000000"};
-        attached=menu.attach(*udp,id,cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
+        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
+        attached=menu.attach(*udp,id,cfg.version>2?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
         startTime=ms;
         OSReport("[BO-Wii] attached=%d\n",attached);
     }
     if(!attached) return;
     if(!requested && ms-startTime>8000 && menu.ticket==Off) {
         PPOM::FindOpponent q={};
-        q.mode=cfg.version==2?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
+        q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
         const char* code=cfg.seat?"RED#1":"BLUE#1";
         for(int i=0;code[i];++i) q.code[i]=code[i];
         PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));

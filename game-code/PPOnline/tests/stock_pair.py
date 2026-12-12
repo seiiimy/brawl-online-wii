@@ -7,10 +7,83 @@ from concurrent.futures import ThreadPoolExecutor
 import tempfile
 import subprocess
 import shutil
+import random
+import socket
+import heapq
+import select
+import threading
+from contextlib import contextmanager
+
+@contextmanager
+def relay(enabled):
+    """Private loopback only. Delay, reorder and discard short bursts."""
+    if not enabled:
+        yield
+        return
+    stop=threading.Event()
+    stats=[0,0,0]
+    rng=random.Random(3107)
+    ip="127.0.0.1"
+    clients=[(ip,43321),(ip,43322)]
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
+        pair=[a,b]
+        for i,sock in enumerate(pair):
+            sock.bind((ip,43331+i))
+        def serve():
+            pending=[]
+            while not stop.is_set():
+                now=time.monotonic()
+                while pending and pending[0][0]<=now:
+                    _,i,data=heapq.heappop(pending)
+                    pair[1-i].sendto(data,clients[i])
+                for sock in select.select(pair,[],[],.002)[0]:
+                    i=pair.index(sock)
+                    try:
+                        data,source=sock.recvfrom(2048)
+                    except ConnectionResetError:
+                        continue
+                    if source!=clients[1-i]:
+                        continue
+                    stats[i]+=1
+                    if stats[i]%101 in (75,76):
+                        stats[2]+=1
+                        continue
+                    heapq.heappush(pending,(time.monotonic()+rng.uniform(.015,.045),i,data))
+        worker=threading.Thread(target=serve)
+        worker.start()
+        try:
+            yield
+        finally:
+            stop.set()
+            worker.join()
+        print("Relay packets to each side and dropped",stats)
+        assert min(stats)>0, "test traffic did not cross the impairment relay"
+
 
 from prepare_dolphin_wii import prepare,patch_sd
 
-def run_pair(red,blue,unranked=False):
+@contextmanager
+def profile():
+    base=tempfile.mkdtemp(prefix="bo-sim-")
+    try:
+        yield base
+    finally:
+        # On Windows the D3D driver can retain its cache after process exit.
+        # Remove the private card first, then retry only the generated folder.
+        for target in (Path(base)/"user/Wii/sd.raw",Path(base)):
+            for attempt in range(30):
+                try:
+                    if target==Path(base):
+                        shutil.rmtree(target)
+                    else:
+                        target.unlink(missing_ok=True)
+                    break
+                except PermissionError:
+                    if attempt==29:
+                        raise
+                    time.sleep(1)
+
+def run_pair(red,blue,unranked=False,jitter=False):
     dolphin=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
     runner=Path(os.environ["BO_HIDDEN_RUNNER"]).resolve(strict=True)
     iso=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
@@ -22,10 +95,10 @@ def run_pair(red,blue,unranked=False):
         auth=[red,blue][i]
         uid,key=auth["uid"].encode(),auth["playKey"].encode()
         assert 0<len(uid)<64 and 0<len(key)<256
-        with tempfile.TemporaryDirectory(prefix="bo-sim-") as base:
+        with profile() as base:
             user=Path(base)/"user"
             prepare(netplay,iso,rel,user)
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",2 if unranked else 1,i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s",1+int(unranked)+2*int(jitter),i,uid,key),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -36,10 +109,10 @@ def run_pair(red,blue,unranked=False):
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
             relevant=[l for l in log.splitlines() if any(w in l for w in
                      ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO")) and auth["playKey"] not in l]
-            (out/"network.log").write_text("\n".join(relevant[:200]),encoding="utf8")
+            (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l]),encoding="utf8")
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
             return any("verified=600" in l and " hints=0" not in l and " corrections=0 " not in l for l in relevant)
-    with ThreadPoolExecutor(2) as pool:
+    with relay(jitter), ThreadPoolExecutor(2) as pool:
         ok=list(pool.map(seat,(0,1)))
     if not all(ok):
         raise RuntimeError(f"Native P2P not confirmed {ok}")

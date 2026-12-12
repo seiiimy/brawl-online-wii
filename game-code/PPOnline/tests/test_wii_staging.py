@@ -71,7 +71,7 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         red,blue=identity("Red"),identity("Blue")
         if "--stock" in sys.argv:
             from stock_pair import run_pair
-            run_pair(red,blue,"--unranked" in sys.argv)
+            run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv)
             raise SystemExit(0)
         pc=sessions["Red"]
         second=identity("Red")

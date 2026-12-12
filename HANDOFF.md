@@ -10,7 +10,7 @@ Las dos partidas terminadas y el cambio de escenario se verificaron entre dos cl
 Use the README build steps on Sarah's 8a80bbbc37117056c940709a917b05b4c3c7bb7d.
 Build in a path without spaces with Python 3.12, GNU Make and Bash.
 The native loader uses the existing Network heap and fails if absent.
-The staging REL is 405232 bytes and requests 433060 of 600000.
+The staging REL is 406208 bytes and requests 435820 of 600000.
 This budget does not establish safe runtime headroom for costumes or snapshots.
 
 From the patched upstream root on Windows, with the launcher already installed,
@@ -94,6 +94,23 @@ This checks a small integer simulation. It does not save or replay fighters,
 measure controller sampling time or establish game performance.
 
 See [Windows setup](companion/README.md) for the offline Wii card base.
+
+## Impaired link and controller selection
+
+Add --jitter to --stock for a local relay between the two stock Dolphin
+instances. Each direction adds 15 to 45 ms and discards two consecutive
+datagrams every 101 packets. The fixture writes a separate PPOM lock-in
+for GameCube and Wii Remote, verifies the remote controller family and
+stage in an isolated PPOM session, then checks the predicted simulation.
+The first Unranked run confirmed 600 frames per side and reached correction
+depth seven with 2 and 11 stalls. The test process reported a cleanup
+failure after both checks passed. Windows retained a D3D cache lock. The
+harness now removes the test card first and retries locked cache cleanup.
+
+Desktop auto delay on simulated LAN reached Game Set twice, with 2606
+and 3698 matching checksums. The first auto bad_wifi attempt timed out
+before Game Set with 3522 matching checksums. Both peers timed out on
+the rematch. Inspect desktop-results.json even if the script exits zero.
 
 ## Required before a Wii test
 
