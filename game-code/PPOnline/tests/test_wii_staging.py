@@ -128,7 +128,7 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
                                 native_uid=native_uid,desktop_reports=reports,index=index,previous=wins,games=games)
                 if "--check-companion" in sys.argv:
                     who,=[p["displayName"] for _,_,p in paired if p["uid"]==native_uid]
-                    check_history(companion_test_users,"unranked" if "--unranked" in sys.argv else "direct",who)
+                    check_history(companion_test_users,"unranked" if "--unranked" in sys.argv else "direct",who,wins)
             elif paired and result:
                 from stock_stats import report
                 report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")

@@ -7,6 +7,16 @@ import mixed_matrix as matrix
 
 
 class MixedGate(unittest.TestCase):
+    def test_missing_network_log(self):
+        with tempfile.TemporaryDirectory() as d:
+            for code in (0,1):
+                raw=f"Evidence {d}\nTcl_AsyncDelete: async handler deleted by the wrong thread"
+                row=matrix.summarize(code, raw)
+                self.assertEqual(row["runnerError"],"Tk thread cleanup")
+                self.assertFalse(row["passed"])
+                self.assertFalse(row["games"])
+                self.assertIsNone(row["nativeFault"])
+
     def test_round_totals(self):
         sample=("delay setting=-1 ping=80 frames=1 lead=0 early=1\n"
                 "totals ticks=4 startup=50 peak=35 over16=2 over33=1 waited=3 ms=105\n"

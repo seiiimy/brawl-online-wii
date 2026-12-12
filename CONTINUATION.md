@@ -35,6 +35,23 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 11:30 Phoenix
+
+Windows setup preview 6 adds automatic Direct and Unranked history
+on sign-in and game totals for the displayed matches. See
+companion/preview6-results.json. The EXE passed a startup smoke test.
+The companion source UI passed signup, activation, login, account
+isolation, friends and per-account win and loss checks against private
+staging. The initial Friends test process crashed in Tcl cleanup
+and lost its relay. A staging restart failed while ports were occupied.
+After cleanup the Friends UI ran in a separate process. The next
+two Direct and two Unranked games passed with the patched desktop
+peer, 13,350 fighter comparisons and 6,683 inputs. Midpoint hints
+reduced wrong predictions from 536 to 297 in these four games.
+Wii still waits for confirmed controls. Peak waits reached 50 ms
+after startup. The companion installs only the offline Project+ base.
+No retail console credentials or automatic updates are included.
+
 ### December 12 at 11:17 Phoenix
 
 COMPACT-REPLAY.md and compact-replay-results.json now cover direct

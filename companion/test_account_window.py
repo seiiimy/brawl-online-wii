@@ -1,4 +1,7 @@
 """Exercise the companion's actual Tk buttons against disposable staging."""
+import json
+import subprocess
+import sys
 import re
 import secrets
 import time
@@ -79,7 +82,7 @@ def exercise(mail):
         root.destroy()
 
 
-def check_history(credentials, mode, native_name):
+def check_history(credentials, mode, native_name, wins):
     """New UI session after Game Set. Do not borrow the in-game session."""
     root = tk.Tk()
     root.withdraw()
@@ -100,7 +103,14 @@ def check_history(credentials, mode, native_name):
             window.fields["Email"].insert(0, auth["email"])
             window.fields["Password"].insert(0, auth["password"])
             click("Sign in")
+            assert window.session.matches and sum(window.session.record)>0
+            record=window.session.record
+            own=wins[window.session._uid]
+            assert record==(own,sum(wins.values())-own)
+            assert any("Games shown" in child.cget("text") for child in window.winfo_children()
+                       if isinstance(child, tk.Label))
             click("Refresh")
+            assert window.session.record==record
             row, = window.session.matches
             assert row.startswith(mode.title()) and row.count("[Wii]") == 1
             assert native_name + " [Wii]" in row
@@ -115,6 +125,24 @@ def check_history(credentials, mode, native_name):
 
 
 def make_friends(credentials, profiles, decline_only=False):
+    # Tk must finish on its creating thread. Let this interpreter exit
+    # before the game starts its relay and emulator threads. Otherwise
+    # GC in a worker can destroy Tk and take both connections down.
+    public = [{"connectCode": p["connectCode"]} for p in profiles]
+    result = subprocess.run([sys.executable, __file__, "--friends-child"],
+                            input=json.dumps([credentials, public, decline_only]).encode(),
+                            stdout=subprocess.PIPE, timeout=160, check=True)
+    codes = json.loads(result.stdout)
+    if decline_only:
+        assert codes is None
+        print("PASS silent decline")
+    else:
+        assert codes == [p["connectCode"] for p in profiles]
+        print("PASS companion friend request, accept and both Direct codes")
+    return codes
+
+
+def _friends_child(credentials, profiles, decline_only=False):
     """Use disposable staging profiles only. Never change the system clipboard."""
     root = tk.Tk()
     root.withdraw()
@@ -171,10 +199,12 @@ def make_friends(credentials, profiles, decline_only=False):
             window.destroy()
         if decline_only:
             assert not codes
-            print("PASS silent decline")
             return
         assert codes==[p["connectCode"] for p in profiles]
-        print("PASS companion friend request, accept and both Direct codes")
         return codes
     finally:
         root.destroy()
+
+
+if __name__ == "__main__" and sys.argv[1:] == ["--friends-child"]:
+    print(json.dumps(_friends_child(*json.load(sys.stdin))))

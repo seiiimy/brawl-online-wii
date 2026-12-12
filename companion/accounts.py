@@ -16,7 +16,8 @@ class Account:
 
     def _clear(self):
         self._token = None
-        self.name = self.code = ""
+        self.name = self.code = self._uid = ""
+        self.record = None
         self.screen = "login"
         self.matches = []
         self.contacts = []
@@ -62,6 +63,7 @@ class Account:
         if not isinstance(user, dict) or not isinstance(user.get("displayName"), str):
             raise AccountError("Could not read your profile. Try Refresh.")
         self.name = user["displayName"]
+        self._uid = user.get("uid") or ""
         self.code = user.get("connectCode") or ""
         if user.get("emailVerificationRequired", True) and not user.get("emailVerified"):
             self.screen = "verify"
@@ -85,24 +87,49 @@ class Account:
         self._token = token
         self.screen = "verify"
         self._profile(result.get("user"))
+        self._history()
 
     def refresh(self):
-        self._profile(self._request("me"))
         self.matches = []
-        if self.screen == "ready":
-            page = self._request("me/matches")
-            for match in page.get("matches", []):
-                if match.get("mode") not in ("direct", "unranked") or match.get("ranked"):
-                    continue
-                players = match.get("players", [])
-                if len(players) != 2:
-                    continue
-                names = [p["displayName"] + (" [Wii]" if p.get("platform") == "wii" else "")
-                         for p in players]
-                self.matches.append(f"{match['mode'].title()}    {names[0]}  {players[0]['wins']} - "
-                                    f"{players[1]['wins']}  {names[1]}")
-                if len(self.matches) == 5:
-                    break
+        self.record = None
+        self._profile(self._request("me"))
+        self._history()
+
+    def _history(self):
+        self.matches = []
+        self.record = None
+        if self.screen != "ready":
+            return
+        page = self._request("me/matches")
+        rows = page.get("matches")
+        if not isinstance(rows, list) or not isinstance(self._uid, str) or not self._uid:
+            raise AccountError("Could not read recent results. Try Refresh.")
+        recent = []
+        wins = losses = 0
+        for match in rows:
+            if not isinstance(match, dict) or match.get("mode") not in ("direct", "unranked") or match.get("ranked"):
+                continue
+            players = match.get("players")
+            if not isinstance(players, list) or len(players) != 2:
+                continue
+            if any(not isinstance(p, dict) or not isinstance(p.get("displayName"), str)
+                   or not isinstance(p.get("uid"), str) or not p["uid"]
+                   or type(p.get("wins")) is not int or p["wins"] < 0 for p in players):
+                continue
+            seats = [i for i, p in enumerate(players) if p["uid"] == self._uid]
+            if len(seats) != 1:
+                continue
+            seat = seats[0]
+            wins += players[seat]["wins"]
+            losses += players[1-seat]["wins"]
+            names = [(p["displayName"] or "Deleted player") +
+                     (" [Wii]" if p.get("platform") == "wii" else "") for p in players]
+            recent.append(f"{match['mode'].title()}    {names[0]}  {players[0]['wins']} - "
+                          f"{players[1]['wins']}  {names[1]}")
+            if len(recent) == 5:
+                break
+        self.matches = recent
+        self.record = (wins, losses)
 
     def friends(self, action="refresh", target=""):
         if self.screen != "ready":
@@ -145,6 +172,7 @@ class Account:
         if self.screen != "code" or not re.fullmatch("[A-Za-z]{2,4}", prefix.strip()):
             raise AccountError("Choose 2 to 4 English letters after email verification.")
         self._profile(self._request("me/netplay", {"codeStart": prefix.strip().upper()}))
+        self._history()
 
     def logout(self):
         if self._token:

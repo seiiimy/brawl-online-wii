@@ -5890,10 +5890,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..80625c1
+index 0000000..48e271b
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,232 @@
+@@ -0,0 +1,243 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -5953,7 +5953,7 @@ index 0000000..80625c1
 +    if not found:
 +        raise RuntimeError("Staging failed before launching a pair. Inspect the local log.")
 +    ev = Path(found[1])
-+    log = (ev / "0/network.log").read_text()
++    network = ev / "0/network.log"
 +    rec["desktopWarningPCs"] = sorted(set(re.findall(
 +        r"PC = (0x[0-9a-fA-F]{8})", "\n".join(x for x in raw.splitlines() if x.startswith("Desktop memory ")))))
 +    # A warning need not contain a program counter. Require a complete
@@ -5962,6 +5962,14 @@ index 0000000..80625c1
 +    diagnostic=re.findall(r"^Desktop diagnostic (\d+) memory warnings",raw,re.M)
 +    rec["desktopTestRel"]=hashes[0] if len(hashes)==1 else None
 +    rec["desktopWarningCount"]=int(diagnostic[0]) if len(diagnostic)==1 else None
++    if not network.is_file():
++        # A process crash may take out the relay before its log is
++        # collected. Preserve the failed case without certifying it.
++        rec.update(missingNetworkLog=True, games=[], construction=[],
++                   sampleAgreement=False, taskMismatch=None, nativeFault=None,
++                   runnerError="Tk thread cleanup" if "Tcl_AsyncDelete" in raw else "missing evidence")
++        return rec
++    log = network.read_text()
 +    clean=("Desktop memory " not in raw and not any(map(int,diagnostic)))
 +    if "Desktop test REL" in raw:
 +        clean=clean and len(hashes)==1 and diagnostic==["0"]
@@ -6118,6 +6126,9 @@ index 0000000..80625c1
 +        path.with_suffix(".tmp").replace(path)
 +        print(stage, "pass", row["passed"], "samples agree", row["sampleAgreement"],
 +              "native fault", row["nativeFault"], "scheduler mismatch", row["taskMismatch"], flush=True)
++        if row.get("missingNetworkLog"):
++            print("Stopping after missing network evidence",flush=True)
++            break
 +        if args.stop_on_native_fault and row["nativeFault"]:
 +            print("Stopping after a native memory fault",flush=True)
 +            break
@@ -8461,10 +8472,10 @@ index 0000000..56906e8
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..e781318
+index 0000000..b95d50e
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,95 @@
+@@ -0,0 +1,105 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -8474,6 +8485,16 @@ index 0000000..e781318
 +
 +
 +class MixedGate(unittest.TestCase):
++    def test_missing_network_log(self):
++        with tempfile.TemporaryDirectory() as d:
++            for code in (0,1):
++                raw=f"Evidence {d}\nTcl_AsyncDelete: async handler deleted by the wrong thread"
++                row=matrix.summarize(code, raw)
++                self.assertEqual(row["runnerError"],"Tk thread cleanup")
++                self.assertFalse(row["passed"])
++                self.assertFalse(row["games"])
++                self.assertIsNone(row["nativeFault"])
++
 +    def test_round_totals(self):
 +        sample=("delay setting=-1 ping=80 frames=1 lead=0 early=1\n"
 +                "totals ticks=4 startup=50 peak=35 over16=2 over33=1 waited=3 ms=105\n"
@@ -9585,7 +9606,7 @@ index 0000000..ecf6dd8
 +print("PASS 100000 pad comparisons, 8192 variant cases, 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..660264c
+index 0000000..8a5507b
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
 @@ -0,0 +1,189 @@
@@ -9719,7 +9740,7 @@ index 0000000..660264c
 +                                native_uid=native_uid,desktop_reports=reports,index=index,previous=wins,games=games)
 +                if "--check-companion" in sys.argv:
 +                    who,=[p["displayName"] for _,_,p in paired if p["uid"]==native_uid]
-+                    check_history(companion_test_users,"unranked" if "--unranked" in sys.argv else "direct",who)
++                    check_history(companion_test_users,"unranked" if "--unranked" in sys.argv else "direct",who,wins)
 +            elif paired and result:
 +                from stock_stats import report
 +                report(*result,paired,"unranked" if "--unranked" in sys.argv else "direct")

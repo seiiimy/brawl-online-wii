@@ -2,7 +2,7 @@
 
 Brawl Online by Sarahkittyy. Wii development by Seimy.
 
-Use [BrawlWiiSetupPreview.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-5) on Windows or run `py -3.12 companion.py`.
+Use [BrawlWiiSetupPreview.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-6) on Windows or run `py -3.12 companion.py`.
 The app installs the official Project+ 3.2.1 Wii base. The network plugin
 is still under test and is excluded. This download contains no game data.
 
@@ -31,6 +31,14 @@ is still under test and is excluded. This download contains no game data.
    For alternate launch requirements see [Project+](https://projectplusgame.com/).
    Setup never formats media, installs system software or configures a USB drive.
 
+## Recent game scores
+
+On sign-in and Refresh, the companion shows up to five Direct and
+Unranked matches from the newest history page. The W and L counts
+sum the reported games in those rows for the signed-in account. They
+exclude Ranked and rooms. A 0-0 result adds no games. The Wii label
+comes from the match report. Signing out clears these results.
+
 ## Friends and Direct
 
 After signing in, choose Friends. Use the full connect code, including
@@ -42,7 +50,7 @@ client or test fixture still handles the Direct match.
 
 ## Account preview in this branch
 
-Preview 5 includes the desktop account and Friends screens. The app is a community port of Sarahkittyy's
+Preview 6 includes the desktop account and Friends screens. The app is a community port of Sarahkittyy's
 Brawl Online, with Wii development by Seimy. The Account window uses
 brawlonline.net over HTTPS. Local testing used only the temporary server.
 
@@ -50,8 +58,8 @@ brawlonline.net over HTTPS. Local testing used only the temporary server.
    email link. Follow it and choose Refresh.
 2. If prompted, pick two to four letters for your connect code. The
    service assigns a number. Existing codes stay unchanged.
-3. Choose Refresh to see recent Direct and Unranked games from the latest
-   history page. The Wii badge requires the history patch on the server.
+3. Recent Direct and Unranked scores load automatically after sign-in.
+   Choose Refresh to check for new results. The Wii badge requires the history patch on the server.
 4. Sign out to end this session. Closing the window tries to sign out.
    If the server is unavailable, closing locally leaves the server session
    active until it expires. The companion never writes account data to

@@ -88,8 +88,14 @@ class AccountWindow(tk.Toplevel):
         else:
             text(account.code, 16)
             action("Friends", self.show_friends)
-            text("Recent Direct and Unranked games", 11)
-            text("\n".join(account.matches) or "Refresh to check for recent games.", 10)
+            text("Recent Direct and Unranked matches", 11)
+            if account.matches:
+                wins, losses = account.record
+                text(f"Games shown    {wins} W    {losses} L", 11, "#90d8c9")
+                text("\n".join(account.matches), 10)
+            else:
+                text("No recent matches to show." if account.record is not None
+                     else "Refresh to check for recent games.", 10)
         self.status = text(message, 10, "#ffd695")
         action("Refresh", self.refresh, True)
         action("Sign out", lambda: self.start(account.logout, closing=False))

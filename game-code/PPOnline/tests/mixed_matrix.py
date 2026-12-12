@@ -57,7 +57,7 @@ def summarize(code, raw):
     if not found:
         raise RuntimeError("Staging failed before launching a pair. Inspect the local log.")
     ev = Path(found[1])
-    log = (ev / "0/network.log").read_text()
+    network = ev / "0/network.log"
     rec["desktopWarningPCs"] = sorted(set(re.findall(
         r"PC = (0x[0-9a-fA-F]{8})", "\n".join(x for x in raw.splitlines() if x.startswith("Desktop memory ")))))
     # A warning need not contain a program counter. Require a complete
@@ -66,6 +66,14 @@ def summarize(code, raw):
     diagnostic=re.findall(r"^Desktop diagnostic (\d+) memory warnings",raw,re.M)
     rec["desktopTestRel"]=hashes[0] if len(hashes)==1 else None
     rec["desktopWarningCount"]=int(diagnostic[0]) if len(diagnostic)==1 else None
+    if not network.is_file():
+        # A process crash may take out the relay before its log is
+        # collected. Preserve the failed case without certifying it.
+        rec.update(missingNetworkLog=True, games=[], construction=[],
+                   sampleAgreement=False, taskMismatch=None, nativeFault=None,
+                   runnerError="Tk thread cleanup" if "Tcl_AsyncDelete" in raw else "missing evidence")
+        return rec
+    log = network.read_text()
     clean=("Desktop memory " not in raw and not any(map(int,diagnostic)))
     if "Desktop test REL" in raw:
         clean=clean and len(hashes)==1 and diagnostic==["0"]
@@ -222,6 +230,9 @@ def main():
         path.with_suffix(".tmp").replace(path)
         print(stage, "pass", row["passed"], "samples agree", row["sampleAgreement"],
               "native fault", row["nativeFault"], "scheduler mismatch", row["taskMismatch"], flush=True)
+        if row.get("missingNetworkLog"):
+            print("Stopping after missing network evidence",flush=True)
+            break
         if args.stop_on_native_fault and row["nativeFault"]:
             print("Stopping after a native memory fault",flush=True)
             break
