@@ -1,5 +1,6 @@
 // Standalone Dolphin-only timing probe. The optional data comes from a paused offline match.
 #include "wii/sparse_undo.h"
+#include "wii/sparse_layout.h"
 using U=unsigned;
 extern "C" void* memset(void* dst,int c,unsigned size) {
     auto p=(volatile unsigned char*)dst;
@@ -21,15 +22,37 @@ extern "C" void run() {
     out[0]=11;
     while(out[13]!=1) {}
     U words=out[14];
-    if(!words || words>0x80000 || words%256) return;
+    if(!words || words>wii::SparseLayout::MaxPages*256 || words%256) return;
 #else
     constexpr U words=1315840/4;
     out[0]=1;
     U v=123;
     for(U j=0;j<words;++j) data[j]=(v=v*1664525+1013904223);
 #endif
+    U left=(budget-sizeof(u))/4;
+#ifdef FROM_MATCH
+    wii::SparseLayout layout;
+    wii::SparseLayout::Span spans[wii::SparseLayout::MaxSpans];
+    left-=(sizeof(layout)+sizeof(spans))/4;
+    U count=out[15];
+    if(!count || count>wii::SparseLayout::MaxSpans) return;
+    U offset=0;
+    for(U i=0;i<count;++i) {
+        U n=out[16+i];
+        if(!n || n>words || offset+n>0x52000) return;
+        spans[i]={data+offset,n};
+        offset+=n+64;
+    }
+    if(!layout.build(spans,count,words,pool,left)) return;
+    u.mapped=layout.pages;
+    out[112]=layout.edgeCount;
+    out[113]=budget-sizeof(u)-4*left;
+#endif
     U t=now();
-    if(!u.warm(data,words,pool,(budget-sizeof(u))/4)) return;
+#ifdef FROM_MATCH
+    layout.transfer(false);
+#endif
+    if(!u.warm(data,words,pool,left)) return;
     out[1]=now()-t;
 #ifdef FROM_MATCH
     out[0]=12;
@@ -38,6 +61,9 @@ extern "C" void run() {
     for(U p=0;p<135;++p) data[p*256]^=1;
 #endif
     t=now();
+#ifdef FROM_MATCH
+    layout.transfer(false);
+#endif
     if(!u.start(data)) return;
     out[2]=now()-t;
     U initial=u.current;
@@ -54,6 +80,9 @@ extern "C" void run() {
         for(U p=0;p<18;++p) data[(300+p*70)*256+round]^=round+1;
 #endif
         t=now();
+#ifdef FROM_MATCH
+        layout.transfer(false);
+#endif
         if(!u.capture(data)) return;
         out[3+round]=now()-t;
         out[0]=3+round;
@@ -61,6 +90,9 @@ extern "C" void run() {
     out[11]=budget-u.capacity+u.used;
     t=now();
     if(!u.restore(data,0) || u.current!=initial) return;
+#ifdef FROM_MATCH
+    layout.transfer(true);
+#endif
     out[10]=now()-t;
     out[12]=*(volatile U*)0x800000f8;
     out[0]=10;

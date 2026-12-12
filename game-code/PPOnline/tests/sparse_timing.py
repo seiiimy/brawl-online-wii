@@ -13,7 +13,7 @@ from ppharness.client import HarnessClient
 from ppharness.instance import find_free_port
 
 
-def main(images=None):
+def main(images=None, spans=None):
     exe=Path(os.environ["APPDATA"])/"Brawl Online/netplay/Dolphin.exe"
     tools=Path(os.environ["BO_LLVM_BIN"])
     with tempfile.TemporaryDirectory() as tmp:
@@ -39,15 +39,28 @@ def main(images=None):
             c.wait_state("running",timeout=20)
             if images:
                 size=len(images[0])
-                if not 0<size<=0x200000 or size%1024 or len(images)!=9 or any(len(i)!=size for i in images):
+                if not 0<size<=1536*1024 or size%1024 or len(images)!=9 or any(len(i)!=size for i in images):
                     raise ValueError("expected warmup, initial and seven equally sized frames")
+                if not spans or len(spans)>72 or sum(spans)!=size or any(n<=0 or n%4 for n in spans):
+                    raise ValueError("expected aligned regions covering the image")
+                layout=[len(spans)]+[n//4 for n in spans]
+                c.write_mem(0x8008003c,struct.pack(f">{len(layout)}I",*layout))
+                def scatter(frame):
+                    offset=0
+                    data=bytearray()
+                    for n in spans:
+                        data.extend(frame[offset:offset+n])
+                        data.extend(b"\xa5"*256)
+                        offset+=n
+                    return data
                 for seq,frame in enumerate(images,1):
                     deadline=time.monotonic()+7
                     while c.read_u32(0x80080000)!=10+seq:
                         if time.monotonic()>deadline:
                             raise RuntimeError(f"probe stalled at step {seq}")
                         time.sleep(.025)
-                    for off in range(0,size,0x10000):
+                    frame=bytes(scatter(frame))
+                    for off in range(0,len(frame),0x10000):
                         c.write_mem(0x80200000+off,frame[off:off+0x10000])
                     c.write_mem(0x80080038,struct.pack(">I",size//4))
                     c.write_mem(0x80080034,struct.pack(">I",seq))
@@ -59,13 +72,20 @@ def main(images=None):
                 time.sleep(.15)
             print("Stage, warm, init, seven captures, restore, storage, bus",values)
             if values[0]!=10 or values[12]!=243000000:
-                raise RuntimeError("incomplete probe or unexpected time base")
+                raise RuntimeError(f"incomplete probe or unexpected time base, layout bytes {c.read_u32(0x800801c4)}")
             print("Emulated milliseconds",[round(v/60750,3) for v in values[1:11]])
             if images:
-                result=c.read_mem(0x80200000,size)
-                if result!=images[1]:
+                expected=scatter(images[1])
+                result=c.read_mem(0x80200000,len(expected))
+                if result!=expected:
                     raise RuntimeError("PowerPC restore failed byte verification")
-                return result,dict(captureTicks=list(values[3:10]),restoreTicks=values[10],
+                offset=0
+                joined=bytearray()
+                for n in spans:
+                    joined.extend(result[offset:offset+n])
+                    offset+=n+256
+                return bytes(joined),dict(spans=len(spans),edgeCopies=c.read_u32(0x800801c0),
+                                   layoutBytes=c.read_u32(0x800801c4),captureTicks=list(values[3:10]),restoreTicks=values[10],
                                    storageBytes=values[11],busHz=values[12])
         finally:
             if c:

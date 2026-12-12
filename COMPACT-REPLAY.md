@@ -46,8 +46,27 @@ The 736 KiB limit covers the journal object, page index, retained pages,
 parity, temporary compression table and log. The harness keeps full-size
 independent reference images on the PC to verify correctness. The limit
 excludes emulator memory, the running game, stack, code and test transport.
-The PowerPC probe operates on contiguous data. A console implementation
-would need to gather noncontiguous regions or address them in place.
+The PowerPC probe now uses a separate address range per selected
+span in simulated RAM. It inserts 256 guard bytes between spans and
+checks all guards and all restored bytes. Complete pages are accessed
+directly. Only pages crossing a region boundary require scratch space.
+The timing includes copying those fragments before capture and after
+restore. Storage includes the page table, span and fragment descriptors
+and scratch. The harness still supplies samples to a separate process.
+It does not measure reading live game pointers in the match plugin.
+
+The first fragmented test stopped at the seventh capture. Coalescing
+contiguous resource chunks within each heap and bounding the map to
+72 spans and 1,536 pages reduced storage. The map is fixed before any
+branch runs. The C++ regression suite checks 256 alignments, including
+a page split into two nonadjacent regions, with external guard words.
+
+The new page checksum folds eight words per multiply during parity
+generation. A test identified a missed bit in the cold-page marker.
+Folding before marking now passes all 8,192 single-bit changes on a
+zero page. The hash remains probabilistic. The probe independently
+verifies the entire output. Literal runs stay in local byte order and
+the journal is never exchanged between machines.
 
 The optional trim uses 8 KiB chunks of fighter resources and a 32 KiB
 margin around warmup changes. All other selected ranges are retained.
@@ -62,7 +81,7 @@ Run without --trim-resources and --powerpc for the full host scan.
 
 See compact-replay-results.json for the two final sweeps. Convert the
 PowerPC time-base counts to emulated milliseconds by dividing by 60,750.
-Capture and restore timings exclude copying, Python, emulator transport,
+Capture and restore timings exclude host copies, Python, emulator transport,
 the game's own execution and replaying fighter actions. They do not
 measure retail Wii latency. Missing regions, effects and sound, prevention
 of duplicate presentation and safe recovery on overflow are still open.

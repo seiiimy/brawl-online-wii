@@ -21,12 +21,18 @@ struct SparseUndo {
     U lengths[Slots],coldBytes[Slots],hashes[Slots],ids[Slots],current;
     bool failed=true,ready=false;
 
+    // Fold eight words per multiply. Alternate addition and XOR so
+    // adjacent identical changes do not simply cancel.
+    static U fold(U a,U word,U k) {
+        if(k&1) a+=word; else a^=word;
+        return (a<<5)|(a>>27);
+    }
     static U hash(const U* p,U n) {
         U a=2166136261u;
-#ifdef __clang__
-#pragma clang loop unroll_count(8)
-#endif
-        for(U i=0;i<n;++i) { a=(a^p[i])*16777619u; a=(a<<13)|(a>>19); }
+        for(U i=0;i<n;i+=8) {
+            for(U k=0;k<8;++k) a=fold(a,p[i+k],k);
+            a*=16777619u;
+        }
         return a;
     }
     static U bucket(U page,U bank) {
@@ -35,30 +41,33 @@ struct SparseUndo {
         z=(z^(z>>15))*0x846ca68bu;
         return bank*Width+((z^(z>>16))%Width);
     }
-    static U digest(const U* src,U pages) {
+    // Optional fixed layout for discontiguous test images. It must be
+    // valid and unchanged from warmup through the last restore.
+    U* const* mapped=nullptr;
+    template<class T> T* pageAt(T* src,U p) const {
+        return mapped?mapped[p]:src+p*Page;
+    }
+    U digest(const U* src,U pages) const {
         U v=2166136261u;
-        for(U p=0;p<pages;++p) v=(v^hash(src+p*Page,Page))*16777619u;
+        for(U p=0;p<pages;++p) v=(v^hash(pageAt(src,p),Page))*16777619u;
         return v;
     }
-    static void addPage(U* bank,U p,const U* src) {
-        U* a=bank+bucket(p,0)*Page;
-        U* b=bank+bucket(p,1)*Page;
-        U* c=bank+bucket(p,2)*Page;
-#ifdef __clang__
-#pragma clang loop unroll_count(8)
-#endif
-        for(U i=0;i<Page;++i) {
-            U x=src[i];
-            a[i]^=x;
-            b[i]^=x;
-            c[i]^=x;
+    static U addPage(U* bank,U p,const U* __restrict src) {
+        U* __restrict a=bank+bucket(p,0)*Page;
+        U* __restrict b=bank+bucket(p,1)*Page;
+        U* __restrict c=bank+bucket(p,2)*Page;
+        U v=2166136261u;
+        for(U i=0;i<Page;i+=8) {
+            for(U k=0;k<8;++k) {
+                U x=src[i+k];
+                v=fold(v,x,k);
+                a[i+k]^=x;
+                b[i+k]^=x;
+                c[i+k]^=x;
+            }
+            v*=16777619u;
         }
-    }
-    void mix(U p,const U* src) {
-        for(U i=0;i<Banks;++i) {
-            U* out=parity+bucket(p,i)*Page;
-            for(U j=0;j<Page;++j) out[j]^=src[j];
-        }
+        return v;
     }
     void toggle(U p,bool add) {
         for(U i=0;i<Banks;++i) {
@@ -68,19 +77,22 @@ struct SparseUndo {
         }
     }
     bool isHot(U p) const { return checks[p]<hot; }
-    static U tag(const U* src) { return hash(src,Page)|0x80000000u; }
+    // Mix the high bit into the retained bits before reserving it for
+    // the cold-page marker. A bare OR hides bit 26 of the last word.
+    static U mark(U v) { return (v^(v>>16))|0x80000000u; }
+    static U tag(const U* src) { return mark(hash(src,Page)); }
     void seed(const U* src) {
         for(U j=0;j<Buckets*Page;++j) parity[j]=0;
-        for(U i=0;i<pages;++i,src+=Page) {
+        for(U i=0;i<pages;++i) {
+            const U* in=pageAt(src,i);
             if(isHot(i)) {
                 U* out=copies+checks[i]*Page;
-                for(U j=0;j<Page;++j) out[j]=src[j];
+                for(U j=0;j<Page;++j) out[j]=in[j];
             } else {
-                checks[i]=tag(src);
-                mix(i,src);
+                checks[i]=mark(addPage(parity,i,in));
             }
         }
-        current=digest(src-pages*Page,pages);
+        current=digest(src,pages);
     }
     // Both passes precede the first speculative input. No training trace
     // needs to be retained while the next image is produced.
@@ -94,7 +106,7 @@ struct SparseUndo {
         parity=pool+pages;
         copies=parity+Buckets*Page;
         capacity=poolWords-pages-Buckets*Page;
-        for(U i=0;i<pages;++i) checks[i]=tag(src+i*Page);
+        for(U i=0;i<pages;++i) checks[i]=tag(pageAt(src,i));
         ready=true;
         return true;
     }
@@ -103,7 +115,7 @@ struct SparseUndo {
         ready=false;
         hot=0;
         for(U i=0;i<pages;++i)
-            if(checks[i]!=tag(src+i*Page)) checks[i]=hot++;
+            if(checks[i]!=tag(pageAt(src,i))) checks[i]=hot++;
         if(capacity<=hot*Page) return false;
         log=(Byte*)(copies+hot*Page);
         capacity=(capacity-hot*Page)*4;
@@ -180,7 +192,22 @@ struct SparseUndo {
             if(literals) {
                 if(capacity-used<1+4*literals) return false;
                 put(63+literals,1);
-                for(U k=i-literals;k<i;++k) put(copies[k],4);
+                // Literal runs stay in native word order within this
+                // private ring. memcpy also handles unaligned records.
+                U bytes=4*literals;
+                const Byte* in=(const Byte*)(copies+i-literals);
+                used+=bytes;
+                while(bytes) {
+                    U span=capacity-head;
+                    if(span>bytes) span=bytes;
+                    U k=0;
+                    for(;k+4<=span;k+=4) __builtin_memcpy(log+head+k,in+k,4);
+                    for(;k<span;++k) log[head+k]=in[k];
+                    in+=span;
+                    bytes-=span;
+                    head+=span;
+                    if(head==capacity) head=0;
+                }
                 literals=0;
             }
             if(!count) continue;
@@ -209,7 +236,20 @@ struct SparseUndo {
             } else if(code>=64) {
                 if(left<4*count) return false;
                 left-=4*count;
-                while(count--) copies[i++]=get(pos,4);
+                U bytes=count*4;
+                Byte* out=(Byte*)(copies+i);
+                i+=count;
+                while(bytes) {
+                    U span=capacity-pos;
+                    if(span>bytes) span=bytes;
+                    U k=0;
+                    for(;k+4<=span;k+=4) __builtin_memcpy(out+k,log+pos+k,4);
+                    for(;k<span;++k) out[k]=log[pos+k];
+                    out+=span;
+                    bytes-=span;
+                    pos+=span;
+                    if(pos==capacity) pos=0;
+                }
             } else while(count--) copies[i++]=0;
         }
         return i==n;
@@ -225,15 +265,15 @@ struct SparseUndo {
         if(fresh) for(U i=0;i<Buckets*Page;++i) fresh[i]=0;
         for(auto& b:buckets) b={0,0};
         for(U p=0;p<pages;++p) {
-            const U* in=src+p*Page;
-            U value=hash(in,Page);
+            const U* in=pageAt(src,p);
+            bool active=isHot(p);
+            U value=active?hash(in,Page):addPage(fresh?fresh:parity,p,in);
             sum=(sum^value)*16777619u;
-            if(isHot(p)) {
+            if(active) {
                 U* old=copies+checks[p]*Page;
                 for(U j=0;j<Page;++j) old[j]^=in[j];
             } else {
-                addPage(fresh?fresh:parity,p,in);
-                value|=0x80000000u;
+                value=mark(value);
                 if(checks[p]!=value) { toggle(p,true); ++pending; }
                 checks[p]=value;
             }
@@ -271,7 +311,8 @@ struct SparseUndo {
             current=sum;
             for(U p=0;p<pages;++p) if(isHot(p)) {
                 U* out=copies+checks[p]*Page;
-                for(U i=0;i<Page;++i) out[i]=src[p*Page+i];
+                const U* in=pageAt(src,p);
+                for(U i=0;i<Page;++i) out[i]=in[i];
             }
         } else seed(src);
         failed=false;
@@ -312,7 +353,7 @@ struct SparseUndo {
                     if(code) {
                         if(left<code+1) return false;
                         U x=get(pos,code+1);
-                        image[index+j]^=x;
+                        pageAt(image,page)[index%Page+j]^=x;
                         for(U bank=0;bank<Banks;++bank) parity[base[bank]+j]^=x;
                         left-=code+1;
                     }
@@ -321,7 +362,8 @@ struct SparseUndo {
             if(!unpack(pos,lengths[slot]-coldBytes[slot])) return false;
             for(U p=0;p<pages;++p) if(isHot(p)) {
                 const U* delta=copies+checks[p]*Page;
-                for(U j=0;j<Page;++j) image[p*Page+j]^=delta[j];
+                U* out=pageAt(image,p);
+                for(U j=0;j<Page;++j) out[j]^=delta[j];
             }
 
             used-=lengths[slot];
@@ -332,13 +374,13 @@ struct SparseUndo {
         // endpoints, and refresh the index for continued simulation.
         current=2166136261u;
         for(U p=0;p<pages;++p) {
-            const U* in=image+p*Page;
+            const U* in=pageAt(image,p);
             U value=hash(in,Page);
             current=(current^value)*16777619u;
             if(isHot(p)) {
                 U* out=copies+checks[p]*Page;
                 for(U j=0;j<Page;++j) out[j]=in[j];
-            } else checks[p]=value|0x80000000u;
+            } else checks[p]=mark(value);
         }
         if(current!=hashes[target%Slots]) return false;
         failed=false;

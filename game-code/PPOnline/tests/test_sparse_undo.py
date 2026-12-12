@@ -7,6 +7,7 @@ with tempfile.TemporaryDirectory() as tmp:
     src=Path(tmp)/"sparse.cpp"
     src.write_text(r"""
 #include "wii/sparse_undo.h"
+#include "wii/sparse_layout.h"
 #include <cassert>
 #include <cstdio>
 #include <random>
@@ -17,6 +18,13 @@ constexpr unsigned P=Undo::Page;
 int main() {
     std::mt19937 rng(31337);
     Image pool(736*256,0), live(48*P,0), prev[8], warm=live;
+    Image bits(P,0);
+    auto blank=Undo::tag(bits.data());
+    for(unsigned k=0;k<P*32;++k) {
+        bits[k/32]=1u<<(k%32);
+        assert(Undo::tag(bits.data())!=blank);
+        bits[k/32]=0;
+    }
     Undo u{};
     assert(!u.start(live.data()) && !u.capture(live.data()));
     assert(!u.warm(nullptr,P,pool.data(),pool.size()));
@@ -62,6 +70,39 @@ int main() {
         for(unsigned i=0;i<8;++i) assert(u.capture(live.data()));
         assert(u.restore(live.data(),1) && live==prev[id%8]);
     }
+    // Split pages, nonmonotonic backing addresses and guard words.
+    using Layout=wii::SparseLayout;
+    Layout layout;
+    for(unsigned cut=1;cut<=P;++cut) {
+        Image buf(5*P,0xfeedface);
+        Layout::Span spans[]={{buf.data()+3*P,cut},{buf.data()+1,2*P-cut},
+                              {buf.data()+2*P+1,P-1},{buf.data()+4*P,1}};
+        auto* space=pool.data();
+        unsigned left=0;
+        assert(!layout.build(spans,4,3*P,space,left));
+        space=pool.data(); left=pool.size();
+        assert(layout.build(spans,4,3*P,space,left));
+        Undo mapped{};
+        mapped.mapped=layout.pages;
+        layout.transfer(false);
+        assert(mapped.warm(buf.data(),3*P,space,left));
+        spans[0].data[0]^=1;
+        layout.transfer(false);
+        assert(mapped.start(buf.data()));
+        Image start=buf;
+        for(unsigned t=0;t<7;++t) {
+            for(auto& s:spans) {
+                s.data[0]^=rng();
+                s.data[s.words-1]^=rng();
+            }
+            layout.transfer(false);
+            assert(mapped.capture(buf.data()));
+        }
+        assert(mapped.restore(buf.data(),0));
+        layout.transfer(true);
+        assert(buf==start);
+    }
+    std::puts("256 split layouts with seven-frame rewind and guards passed");
     // Too little space for even a single dense log. Never allow a
     // partial journal to roll back.
     assert(u.warm(warm.data(),live.size(),pool.data(),Undo::Buckets*P+48+live.size()+4));

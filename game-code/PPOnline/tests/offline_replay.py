@@ -93,6 +93,41 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
     if spans()!=ranges:
         raise RuntimeError("allocations changed during warmup")
     baseline=snapshot()
+    # Plan from two neutral pre-input images only. The full oracle is
+    # never used to decide what to include in the plan. Reject even
+    # transient changes outside the selection before writing anything.
+    plan=[]
+    pos=0
+    resource={h.start for h in brawl.read_heap_table(c.read_mem)
+              if h.name in ("FighterTechqniq","FighterEffect") or
+              (h.name.startswith("Fighter") and "Resoruce" in h.name)}
+    for addr,n in ranges:
+        if trim and addr in resource:
+            for begin in range(pos,pos+n,8192):
+                end=min(begin+8192,pos+n)
+                lo,hi=max(pos,begin-32768),min(pos+n,end+32768)
+                if warm[lo:hi]!=baseline[lo:hi]:
+                    if begin>pos and plan and plan[-1][1]==begin:
+                        plan[-1]=(plan[-1][0],end)
+                    else:
+                        plan.append((begin,end))
+        else:
+            plan.append((pos,pos+n))
+        pos+=n
+    count=sum(j-i for i,j in plan)
+    pad=bytes(-count%1024)
+
+    def project(frame):
+        return b"".join(frame[i:j] for i,j in plan)+pad
+
+    def expand(image,base):
+        result=bytearray(base)
+        off=0
+        for i,j in plan:
+            result[i:j]=image[off:off+j-i]
+            off+=j-i
+        return result
+
     before=observe()
     c.save_state(state)
     def reset():
@@ -118,38 +153,6 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
             raise RuntimeError("wrong pad did not change the observed fighter state")
         if spans()!=ranges:
             raise RuntimeError("game allocations changed")
-        # Plan from two neutral pre-input images only. The full oracle is
-        # never used to decide what to include in the plan. Reject even
-        # transient changes outside the selection before writing anything.
-        plan=[]
-        pos=0
-        resource={h.start for h in brawl.read_heap_table(c.read_mem)
-                  if h.name in ("FighterTechqniq","FighterEffect") or
-                  (h.name.startswith("Fighter") and "Resoruce" in h.name)}
-        for addr,n in ranges:
-            if trim and addr in resource:
-                for begin in range(pos,pos+n,8192):
-                    end=min(begin+8192,pos+n)
-                    lo,hi=max(pos,begin-32768),min(pos+n,end+32768)
-                    if warm[lo:hi]!=baseline[lo:hi]:
-                        plan.append((begin,end))
-            else:
-                plan.append((pos,pos+n))
-            pos+=n
-        count=sum(j-i for i,j in plan)
-        pad=bytes(-count%1024)
-
-        def project(frame):
-            return b"".join(frame[i:j] for i,j in plan)+pad
-
-        def expand(image,base):
-            result=bytearray(base)
-            off=0
-            for i,j in plan:
-                result[i:j]=image[off:off+j-i]
-                off+=j-i
-            return result
-
         if trim:
             for k,frame in enumerate(captures):
                 if expand(project(frame),captures[0])!=frame:
@@ -166,7 +169,8 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         timings=None
         if powerpc and depth==7:
             import sparse_timing
-            ppc,timings=sparse_timing.main(list(map(project,[warm]+captures)))
+            ppc,timings=sparse_timing.main(list(map(project,[warm]+captures)),
+                                             [j-i for i,j in plan]+([len(pad)] if pad else []))
             if timings["storageBytes"]>limit:
                 raise RuntimeError("PowerPC storage over budget")
             if ppc!=restored:

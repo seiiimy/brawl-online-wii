@@ -35,6 +35,23 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 11:17 Phoenix
+
+COMPACT-REPLAY.md and compact-replay-results.json now cover direct
+access to 53 disjoint regions inside the standalone PowerPC probe.
+The 24 repeated cases passed with 300 ticks checked and 84 divergent.
+The four depth-seven trials include 24,836 bytes of layout overhead
+each. The maximum total was 744,729 of 753,664 bytes. Capture took
+7.786 to 8.227 emulated ms and restore took 9.808 to 10.138 ms.
+Guard bytes and all sampled data matched. The new regression tests
+exercise 256 layouts and every single-bit change on a blank 1 KiB page.
+
+The probe uses relocated private data and a second Dolphin process.
+The network plugin still waits for confirmed input. Next test a wider
+set of actions and stages, measure coverage and overflow, and tackle
+in-game execution and replay costs before enabling speculation.
+Do not transfer this probe or the staging plugin to a player card.
+
 ### December 12 at 11:03 Phoenix
 
 See COMPACT-REPLAY.md and compact-replay-results.json. Both final
