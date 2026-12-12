@@ -1,0 +1,189 @@
+diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
+index 3b0d43e..e7a8a55 100644
+--- a/game-code/PPOnline/Makefile
++++ b/game-code/PPOnline/Makefile
+@@ -19,8 +19,11 @@ include $(TOPDIR)/lib/base_rules
+ TARGET		:=	PPOnlineMain
+ RELID		:=  20560
+ BUILD		:=	build
+-SOURCES		:=	source $(wildcard source/*) ../lib/BrawlHeaders/PowerPC_EABI_Support/Runtime/Src/
++SOURCES		:=	source $(filter-out source/wii,$(wildcard source/*)) ../lib/BrawlHeaders/PowerPC_EABI_Support/Runtime/Src/
+ INCLUDES	:=	include
++ifeq ($(WII_NATIVE),1)
++SOURCES += source/wii
++endif
+ 
+ #---------------------------------------------------------------------------------
+ # options for code generation
+@@ -134,6 +137,13 @@ $(OFILES_SOURCES) : $(HFILES)
+ # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
+ # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
+ # a link-time -mattr does not change that (each function carries its own target features).
++# Switching modes removes objects from the link, which make cannot detect by timestamp.
++MODE_STAMP := $(DEPSDIR)/wii-mode.stamp
++MODE_NOW := $(if $(filter 1,$(WII_NATIVE)),native,desktop)
++ifneq ($(strip $(shell cat '$(MODE_STAMP)' 2>/dev/null)),$(MODE_NOW))
++$(shell printf '%s' '$(MODE_NOW)' > '$(MODE_STAMP)')
++endif
++$(OUTPUT).elf : $(MODE_STAMP)
+ FLAGS_STAMP := $(DEPSDIR)/flags.stamp
+ FLAGS_NOW := $(strip $(CC) $(CXXFLAGS) $(LDFLAGS) $(LDFILES) $(DOL_NAMES))
+ ifneq ($(strip $(shell cat '$(FLAGS_STAMP)' 2>/dev/null)),$(FLAGS_NOW))
+diff --git a/game-code/PPOnline/include/wii/mm.h b/game-code/PPOnline/include/wii/mm.h
+new file mode 100644
+index 0000000..c34cadd
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/mm.h
+@@ -0,0 +1,12 @@
++#pragma once
++namespace wii {
++struct Identity {
++    const char *uid, *playKey, *connectCode, *displayName;
++    const char *version, *engineVersion, *game;
++};
++enum Request { Hello, Unranked, Direct };
++// Direct takes the full-width Shift-JIS lookup bytes from the keypad.
++// Returns JSON length excluding NUL, or zero. Discard the buffer on failure.
++unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
++                const char* lan, const unsigned char* code, unsigned count);
++}
+diff --git a/game-code/PPOnline/source/wii/mm.cpp b/game-code/PPOnline/source/wii/mm.cpp
+new file mode 100644
+index 0000000..44505d6
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/mm.cpp
+@@ -0,0 +1,70 @@
++#include "wii/mm.h"
++
++namespace wii {
++namespace {
++struct Writer {
++    char* out;
++    unsigned remaining;
++    void put(char c) {
++        if (remaining) { *out++ = c; --remaining; }
++    }
++    void raw(const char* s) { while (*s && remaining) put(*s++); }
++    void quote(const char* s) {
++        if (!s) { remaining = 0; return; }
++        put('"');
++        while (*s && remaining) {
++            unsigned char c = *s++;
++            if (c < 32) {
++                const char* hex = "0123456789abcdef";
++                raw("\\u00"); put(hex[c >> 4]); put(hex[c & 15]);
++            } else {
++                if (c == '"' || c == '\\') put('\\');
++                put(c);
++            }
++        }
++        put('"');
++    }
++    void byte(unsigned n) {
++        if (n >= 100) put('0' + n / 100);
++        if (n >= 10) put('0' + n / 10 % 10);
++        put('0' + n % 10);
++    }
++};
++}
++unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
++                const char* lan, const unsigned char* code, unsigned count) {
++    if (!out || !capacity) return 0;
++    *out = 0;
++    if (!id.uid || !*id.uid || !id.playKey || !*id.playKey ||
++        !id.version || !*id.version || !id.game || !*id.game ||
++        (kind != Hello && kind != Direct && kind != Unranked) ||
++        (kind == Direct ? (!code || !count || count > 32 || count % 2) : count != 0))
++        return 0;
++    Writer w = {out, capacity};
++    w.raw(R"({"type":)");
++    w.quote(kind == Hello ? "hello" : "create-ticket");
++    w.raw(R"(,"user":{"uid":)"); w.quote(id.uid);
++    w.raw(R"(,"playKey":)"); w.quote(id.playKey);
++    if (kind == Hello) {
++        w.raw(R"(},"gameAlive":true)");
++    } else {
++        w.raw(R"(,"connectCode":)"); w.quote(id.connectCode);
++        w.raw(R"(,"displayName":)"); w.quote(id.displayName);
++        w.raw(R"(},"search":{"mode":)"); w.byte(kind == Direct ? 2 : 1);
++        w.raw(R"(,"connectCode":[)");
++        for (unsigned i = 0; i < count; ++i) {
++            if (i) w.put(',');
++            w.byte(code[i]);
++        }
++        w.raw(R"(]},"ipAddressLan":)"); w.quote(lan);
++    }
++    w.raw(R"(,"platform":"wii","engine":"wii-native","netcode":2,"appVersion":)");
++    w.quote(id.version);
++    w.raw(R"(,"engineVersion":)"); w.quote(id.engineVersion);
++    w.raw(R"(,"game":)"); w.quote(id.game);
++    w.put('}');
++    if (!w.remaining) { *out = 0; return 0; }
++    w.put(0);
++    return capacity - w.remaining - 1;
++}
++}
+diff --git a/game-code/PPOnline/tests/test_wii_mm.py b/game-code/PPOnline/tests/test_wii_mm.py
+new file mode 100644
+index 0000000..7ba9687
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_mm.py
+@@ -0,0 +1,45 @@
++﻿"""Run with embedded Python on Windows from PPOnline after setup_toolchain.py."""
++import ctypes as c
++import json
++from pathlib import Path
++import subprocess
++import tempfile
++
++bin_dir = next(Path("../../toolchains").glob("kuribo-llvm-*/bin")).resolve()
++with tempfile.TemporaryDirectory(ignore_cleanup_errors=True) as d:
++    p = Path(d)
++    src = p/"wrapper.cpp"
++    src.write_text(r"""
++#include "wii/mm.h"
++extern "C" __declspec(dllexport) unsigned run(char* out,unsigned cap,int k){
++    const wii::Identity id={"test","dummy","RED#1","A\"B\n","0.1.0","dev","Project+:fixture"};
++    const unsigned char blue[]={0x82,0x61,0x82,0x6b,0x82,0x74,0x82,0x64,0x81,0x94,0x82,0x50};
++    return wii::encode(out,cap,id,(wii::Request)k,"192.0.2.1:41001",blue,k==2?12:0);
++}
++""")
++    objs = []
++    for f in [src,Path("source/wii/mm.cpp")]:
++        obj = p/(f.stem+".obj")
++        subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-O2","-Iinclude","-c",f,"-o",obj],check=True)
++        objs.append(obj)
++    dll=p/"mm.dll"
++    subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib","/out:"+str(dll),*objs],check=True)
++    run=c.CDLL(str(dll)).run
++    buf=c.create_string_buffer(1024)
++    for k in range(3):
++        n=run(buf,1024,k)
++        assert n and n==len(buf.value)
++        msg=json.loads(buf.value)
++        assert msg["netcode"]==2 and msg["engine"]=="wii-native" and msg["platform"]=="wii"
++        assert msg["type"]==("hello" if not k else "create-ticket")
++        if k:
++            assert msg["search"]==dict(mode=k,connectCode=list("ＢＬＵＥ＃１".encode("shift_jis")) if k==2 else [])
++            assert msg["user"]["displayName"]=='A"B\n'
++        else:
++            assert msg["gameAlive"] and "search" not in msg
++        assert run(buf,n+1,k)==n
++        for size in range(1,n+1):
++            buf[size]=b'!'
++            assert not run(buf,size,k) and not buf.value and buf[size]==b'!'
++    assert not run(buf,1024,3)
++    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
+diff --git a/game-code/build.sh b/game-code/build.sh
+index bf65f4e..32a2ff2 100644
+--- a/game-code/build.sh
++++ b/game-code/build.sh
+@@ -34,7 +34,7 @@ fi
+ $MK -C PPOnlineLoader
+ PY="${PYTHON:-$(command -v python || command -v python3)}"   # Debian/Ubuntu only have python3
+ over=0
+-$MK -C PPOnline
++$MK -C PPOnline WII_NATIVE="${WII_NATIVE:-0}"
+ "$PY" ../tools/gamecode/reltool.py pack PPOnlineLoader/PPOnlineLoader.rel PPOnline/PPOnlineMain.rel PPOnline/PPOnline.rel
+ # Fail on references to symbols that are neither defined nor in the symbol maps (elf2rel only
+ # warns and leaves them 0: a call goes to address 0, or loops), and on relative branches out of

@@ -1,0 +1,70 @@
+#include "wii/mm.h"
+
+namespace wii {
+namespace {
+struct Writer {
+    char* out;
+    unsigned remaining;
+    void put(char c) {
+        if (remaining) { *out++ = c; --remaining; }
+    }
+    void raw(const char* s) { while (*s && remaining) put(*s++); }
+    void quote(const char* s) {
+        if (!s) { remaining = 0; return; }
+        put('"');
+        while (*s && remaining) {
+            unsigned char c = *s++;
+            if (c < 32) {
+                const char* hex = "0123456789abcdef";
+                raw("\\u00"); put(hex[c >> 4]); put(hex[c & 15]);
+            } else {
+                if (c == '"' || c == '\\') put('\\');
+                put(c);
+            }
+        }
+        put('"');
+    }
+    void byte(unsigned n) {
+        if (n >= 100) put('0' + n / 100);
+        if (n >= 10) put('0' + n / 10 % 10);
+        put('0' + n % 10);
+    }
+};
+}
+unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
+                const char* lan, const unsigned char* code, unsigned count) {
+    if (!out || !capacity) return 0;
+    *out = 0;
+    if (!id.uid || !*id.uid || !id.playKey || !*id.playKey ||
+        !id.version || !*id.version || !id.game || !*id.game ||
+        (kind != Hello && kind != Direct && kind != Unranked) ||
+        (kind == Direct ? (!code || !count || count > 32 || count % 2) : count != 0))
+        return 0;
+    Writer w = {out, capacity};
+    w.raw(R"({"type":)");
+    w.quote(kind == Hello ? "hello" : "create-ticket");
+    w.raw(R"(,"user":{"uid":)"); w.quote(id.uid);
+    w.raw(R"(,"playKey":)"); w.quote(id.playKey);
+    if (kind == Hello) {
+        w.raw(R"(},"gameAlive":true)");
+    } else {
+        w.raw(R"(,"connectCode":)"); w.quote(id.connectCode);
+        w.raw(R"(,"displayName":)"); w.quote(id.displayName);
+        w.raw(R"(},"search":{"mode":)"); w.byte(kind == Direct ? 2 : 1);
+        w.raw(R"(,"connectCode":[)");
+        for (unsigned i = 0; i < count; ++i) {
+            if (i) w.put(',');
+            w.byte(code[i]);
+        }
+        w.raw(R"(]},"ipAddressLan":)"); w.quote(lan);
+    }
+    w.raw(R"(,"platform":"wii","engine":"wii-native","netcode":2,"appVersion":)");
+    w.quote(id.version);
+    w.raw(R"(,"engineVersion":)"); w.quote(id.engineVersion);
+    w.raw(R"(,"game":)"); w.quote(id.game);
+    w.put('}');
+    if (!w.remaining) { *out = 0; return 0; }
+    w.put(0);
+    return capacity - w.remaining - 1;
+}
+}
