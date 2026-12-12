@@ -1,5 +1,5 @@
 # Isolated Windows Dolphin integration test. Only the child started here is stopped.
-param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "")
+param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "", [switch]$Rematch)
 $code = @'
 using System; using System.Runtime.InteropServices;
 public static class HD {
@@ -63,7 +63,11 @@ try {
         }
         if (Test-Path -LiteralPath $logFile) {
             $record = Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue
-            if ($record -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 ' -or
+            $finish = $record
+            if ($Rematch) {
+                $finish = $record -replace '(?s)^.*?BO-Wii\] game set frame=', ''
+            }
+            if ($finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 ' -or
                 $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost)') { break }
         }
     }

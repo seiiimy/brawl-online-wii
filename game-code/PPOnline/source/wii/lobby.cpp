@@ -2,7 +2,7 @@
 #include "wii/link.h"
 namespace wii {
 Lobby room;
-bool Pick::valid() const {
+bool Pick::valid(unsigned number) const {
     if(css>255 || costume>255 || asl>0x1fff || (asl&128 && asl>255)) return false;
     if((costume&63)>31 || (costume&192)==192) return false;
     if(kind>17 && !(kind>=19 && kind<=43) && kind!=50 && kind!=51 && kind!=53 &&
@@ -10,7 +10,7 @@ bool Pick::valid() const {
     if(stage!=65535 && stage!=65534 &&
        (!stage || stage>127 || (stage>=38 && stage<=40) ||
         (stage>=52 && stage<=54) || (stage>=56 && stage<=63))) return false;
-    return ready ? game==1 : game<=1;
+    return number && number<=255 && (ready ? game==number : game<=number);
 }
 namespace {
 struct Out {
@@ -83,7 +83,7 @@ bool announce(Lobby& l) {
     o.str(R"(,"host":)"); o.flag(l.match.host);
     if(l.inputs.hint) o.str(R"(,"sg":1)");
     const Signals& sig=l.barrier.local;
-    o.str(R"(,"game":"RSBE01","match":0,"at_s":)"); o.flag(sig.atS);
+    o.str(R"(,"game":"RSBE01","match":)"); o.num(l.index); o.str(R"(,"at_s":)"); o.flag(sig.atS);
     o.str(R"(,"applied":)"); o.flag(sig.applied);
     o.str(R"(,"at_start":)"); o.flag(sig.atStart);
     o.str(R"(,"go":)"); o.flag(sig.go);
@@ -94,13 +94,13 @@ bool announce(Lobby& l) {
         if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
 #endif
         if(l.haveInit) {
-            o.str(R"(,"init_match":0,"init":")");
+            o.str(R"(,"init_match":)"); o.num(l.index); o.str(R"(,"init":")");
             for(unsigned char b:l.init) o.hex(b,2);
             o.put('"');
         }
         const Setup& s=l.agreed.setup;
         o.str(R"(,"seed":)"); o.num(l.agreed.seed);
-        o.str(R"(,"match_setup":{"game":1,"stage":)"); o.num(s.stage);
+        o.str(R"(,"match_setup":{"game":)"); o.num(l.index+1); o.str(R"(,"stage":)"); o.num(s.stage);
         o.str(R"(,"asl":)"); o.num(s.asl&255);
         if(s.asl>>8) { o.str(R"(,"aslh":)"); o.num(s.asl>>8); }
         o.str(R"(,"players":[)");
@@ -179,7 +179,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     net=&udp;
     inputs=InputLink{};
     match=*m;
-    sequence=0;
+    index=sequence=0;
     agreed=Offer{};
     haveInit=peerSmallPieces=false;
     barrier=Barrier{};
@@ -200,6 +200,34 @@ bool Lobby::start(Transport& udp,unsigned now) {
     heard=now; sent=now-50; pingAt=now-200;
     return true;
 }
+// Leave the transport, ping history and session seed intact. Only local
+// Game Set plus the CSS transition can advance this counter.
+bool Lobby::nextGame(unsigned now) {
+    if(!net || !inputsActive || !agreed.configured || !agreed.seeded ||
+       !barrier.started || barrier.mismatch || state!=BothLocked || index>=254)
+        return false;
+    ++index;
+    inputsActive=false;
+    haveInit=false;
+    unsigned seed=agreed.seed;
+    agreed=Offer{};
+    agreed.seeded=true;
+    agreed.seed=seed;
+    barrier=Barrier{};
+    peerStatus=Signals{};
+#ifdef WII_STAGING
+    haveStart=false;
+    startPackets=0;
+#endif
+    parts.mask=0;
+    local=Pick{};
+    local.css=local.kind=255;
+    local.stage=65535;
+    remote=local;
+    state=Present;
+    sent=now-50;
+    return true;
+}
 bool Lobby::agrees(const Setup& s) const {
     if(!local.ready || !remote.ready || match.localPort>2 || match.remotePort>2 ||
        !match.localPort || !match.remotePort || s.stage>=65534) return false;
@@ -211,11 +239,11 @@ bool Lobby::agrees(const Setup& s) const {
     }
     Pick verify=local;
     verify.stage=s.stage; verify.asl=s.asl;
-    return verify.valid();
+    return verify.valid(index+1);
 }
 // Called with the result of the game's stage decision, never invent a random stage.
 bool Lobby::configure(unsigned seed,unsigned stage,unsigned asl) {
-    if(!match.host || state!=BothLocked || agreed.configured) return false;
+    if((index && seed!=agreed.seed) || !match.host || state!=BothLocked || agreed.configured) return false;
     Setup s={};
     s.stage=stage; s.asl=asl;
     for(unsigned i=0;i<2;++i) {
@@ -228,13 +256,13 @@ bool Lobby::configure(unsigned seed,unsigned stage,unsigned asl) {
     agreed.seeded=agreed.configured=true;
     agreed.seed=seed;
     agreed.setup=s;
-    matchSeeds(seed,0,seeds);
+    matchSeeds(seed,index,seeds);
     sent-=50;
     return true;
 }
 bool Lobby::select(const Pick& pick) {
     if(agreed.configured) return false;
-    if(state==Silent || state==Left || !pick.valid()) return false;
+    if(state==Silent || state==Left || !pick.valid(index+1)) return false;
     local=pick;
     sent-=50;
     return true;
@@ -282,13 +310,13 @@ RoomState Lobby::step(unsigned now) {
             if(size) {
                 Offer incoming={};
                 Pick candidate={};
-                Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,candidate,&incoming);
+                Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,candidate,&incoming,index);
                 if(msg==StateMessage) {
                     Pick previous=remote;
                     remote=candidate;
                     bool ok=!agreed.configured || agrees(agreed.setup);
                     if(incoming.configured) {
-                        ok=ok && !match.host && incoming.seeded && agrees(incoming.setup);
+                        ok=ok && !match.host && incoming.seeded && (!index || incoming.seed==agreed.seed) && agrees(incoming.setup);
                         if(agreed.configured)
                             ok=ok && agreed.seed==incoming.seed && agreed.setup.stage==incoming.setup.stage &&
                                agreed.setup.asl==incoming.setup.asl;
@@ -296,7 +324,7 @@ RoomState Lobby::step(unsigned now) {
                             if(!incoming.haveInit) ok=false;
                             for(unsigned j=0;j<32;++j) if(incoming.init[j]!=agreed.init[j]) ok=false;
                         }
-                        if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
+                        if(ok) { agreed=incoming; matchSeeds(agreed.seed,index,seeds); }
                     }
                     if(ok) {
                         peerSmallPieces=incoming.smallPieces;

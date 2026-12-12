@@ -1,0 +1,141 @@
+"""Measure changes across adjacent emulated fields in a private offline P+ match.
+
+Sarahkittyy's gameplay region configuration guides this estimate. The result
+includes named heaps and static ranges only, without dynamically discovered
+REL and audio sections. Never persist RAM, per-page hashes or account data.
+"""
+from pathlib import Path
+import argparse
+import json
+import os
+import subprocess
+import sys
+import tempfile
+import time
+
+
+def coverage(heaps, spec, chunk):
+    selected = set()
+    for heap in heaps:
+        if heap.name in spec["heaps"] and heap.name not in spec.get("remove_heaps", []):
+            selected.update(range(heap.start // chunk, (heap.end + chunk - 1) // chunk))
+    for key in ("add", "remove"):
+        for address, size, *_ in spec[key]:
+            lo, length = int(address, 16), int(size, 16)
+            blocks = range(lo // chunk, (lo + length + chunk - 1) // chunk)
+            if key == "add":
+                selected.update(blocks)
+            else:
+                selected.difference_update(blocks)
+    return selected
+
+
+def measure(c, brawl, spec, chunk, samples):
+    c.pause()
+    heaps = brawl.read_heap_table(c.read_mem)
+    if not heaps or not any(h.name == "Fighter1Instance" for h in heaps):
+        raise RuntimeError("not in a match")
+    selected = coverage(heaps, spec, chunk)
+    prev = None
+    frames, counts, union, window = [], [], set(), []
+    for i in range(samples + 1):
+        if i:
+            c.frame_advance()
+        frame = brawl.read_frame_counters(c.read_mem)["game_frame"]
+        data = c.call("mem_chunk_hashes", chunk=chunk, timeout=30)
+        if prev is not None:
+            changed = set()
+            all_count = 0
+            for bank, base in (("mem1", 0x80000000), ("mem2", 0x90000000)):
+                if len(data[bank]) != len(prev[bank]) or not data[bank]:
+                    raise ValueError("bank size changed")
+                for index, (old, new) in enumerate(zip(prev[bank], data[bank])):
+                    if old != new:
+                        all_count += 1
+                        page = base // chunk + index
+                        if page in selected:
+                            changed.add(page)
+            counts.append(dict(gameFrameStep=frame-frames[-1], allBlocks=all_count,
+                               selectedBlocks=len(changed)))
+            union.update(changed)
+            window.append(len(changed))
+        frames.append(frame)
+        prev = data
+    if frames[-1] <= frames[0] or not union:
+        raise ValueError("no simulation observed")
+    return dict(granule=chunk, firstFrame=frames[0], lastFrame=frames[-1],
+                regionEstimateBytes=chunk*len(selected), changedUnionBytes=chunk*len(union),
+                peakSevenFieldsBytes=chunk*max(sum(window[k:k+7]) for k in range(len(window)-6)),
+                transitions=counts)
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("output", type=Path)
+    parser.add_argument("--chunk", type=int, choices=(64,128,256,512,1024,4096), default=256)
+    parser.add_argument("--samples", type=int, default=24)
+    args = parser.parse_args()
+    if args.samples < 7 or args.output.exists():
+        parser.error("use at least seven samples and a new output file")
+    root = Path(__file__).resolve().parents[3]
+    sys.path[:0] = [str(root/"harness"), str(root/"harness/tools")]
+    exe = Path(os.environ["APPDATA"])/"Brawl Online/netplay/Dolphin.exe"
+    os.environ["PPHARNESS_DOLPHIN"] = str(exe)
+    import gameplay_rollback as G
+    import gprb_synctest as T
+    from ppharness.client import HarnessClient
+    from ppharness.instance import find_free_port
+    from ppharness import brawl as B
+    spec = json.loads((root/"dolphin/Data/Sys/Rollback/gp-v29.json").read_text())
+    inst = G.make_instance("wii-pressure", video="D3D", cpu_thread=False,
+        dolphin_ini={"Online":{"UseDevServer":True,"DevAccountsUrl":"http://127.0.0.1:18184"}})
+    child = c = None
+    with tempfile.TemporaryDirectory() as tmp:
+        stop = Path(tmp)/"finished"
+        try:
+            if (inst.user_dir/"Online/user.json").exists():
+                raise ValueError("expected disposable offline profile")
+            inst.port = find_free_port()
+            inst.boot = "offline"
+            argv = inst.build_args()
+            if Path(argv[0]).resolve() != exe.resolve():
+                raise ValueError("unexpected desktop client")
+            position = argv.index("-p")
+            argv[position:position+2] = ["-b"]
+            child = subprocess.Popen(["powershell.exe","-NoProfile","-File",
+                Path(__file__).with_name("scene_hidden.ps1"),"-Exe",exe,
+                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","210",
+                "-ShotDir",tmp,"-ShotEvery","30","-StopFile",stop])
+            c = HarnessClient.connect_with_retry(inst.port,total_timeout=45,
+                is_alive=lambda:child.poll() is None, timeout=15)
+            c.wait_state("running",timeout=45)
+            T.setup_match(c, "fox", "samus", "battlefield", False)
+            # The stage select can still report the previous scene counter.
+            B.wait_scene(c, [B.Scene.IN_MATCH], 60 * 60)
+            deadline = time.monotonic()+45
+            while not (320 <= (B.read_frame_counters(c.read_mem).get("game_frame") or 0) < 1500 and
+                       any(h.name=="Fighter1Instance" for h in B.read_heap_table(c.read_mem))):
+                if time.monotonic()>deadline:
+                    raise RuntimeError("match start timeout")
+                time.sleep(.1)
+            for port in (0,1):
+                c.pad_script(port,[{"buttons":["A"],"hold":4},{"hold":7},
+                                   {"buttons":["X"],"hold":2},{"hold":6}]*20)
+            result = measure(c,B,spec,args.chunk,args.samples)
+            args.output.write_text(json.dumps(result,indent=2)+"\n")
+            print({k:v for k,v in result.items() if k!="transitions"})
+        finally:
+            if c:
+                try:
+                    c.quit()
+                except Exception:
+                    pass
+                c.close()
+            stop.touch()
+            if child:
+                child.wait(timeout=20)
+            inst.cleanup(True)
+
+
+if __name__=="__main__":
+    main()

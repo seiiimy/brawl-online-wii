@@ -4,16 +4,16 @@
 #include "wii/inputs.h"
 
 namespace wii {
-// Ordinary 1v1 only. No teams, special modes or rematches.
+// Ordinary 1v1 only. Numbered games share one connection.
 struct Pick {
     unsigned css,kind,costume,stage,asl,game;
     bool ready;
     unsigned char controls[60];
-    bool valid() const;
+    bool valid(unsigned gameNumber=1) const;
 };
 enum RoomState { Waiting, Present, BothLocked, Left, Silent };
 enum Control { Ignore, StateMessage, LeaveMessage };
-Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr);
+Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr,unsigned index=0);
 struct Lobby {
     Transport* net;
     Match match;
@@ -34,6 +34,8 @@ struct Lobby {
 #endif
     Barrier barrier;
     unsigned seeds[3],sequence;
+    unsigned index;
+    bool nextGame(unsigned now);
     bool configure(unsigned seed,unsigned stage,unsigned asl);
     bool agrees(const Setup&) const;
     RoomState state;

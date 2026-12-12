@@ -102,9 +102,13 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
                 if not paired: raise RuntimeError("mixed history requires --new-accounts")
                 evidence,ids,native_uid=result
                 from stock_stats import report
-                reports=s.psql(cfg,"SELECT match_id,reporter,winner,stage_id FROM game_reports WHERE game_index=1")
-                report(evidence,ids,paired,"unranked" if "--unranked" in sys.argv else "direct",
-                       native_uid=native_uid,desktop_reports=reports)
+                wins={}
+                games=2 if "--rematch" in sys.argv else 1
+                for index in range(1,games+1):
+                    reports=s.psql(cfg,f"SELECT match_id,reporter,winner,stage_id FROM game_reports WHERE game_index={index}")
+                    folder=evidence/f"game{index}" if "--rematch" in sys.argv else evidence
+                    wins=report(folder,ids,paired,"unranked" if "--unranked" in sys.argv else "direct",
+                                native_uid=native_uid,desktop_reports=reports,index=index,previous=wins,games=games)
                 if "--check-companion" in sys.argv:
                     who,=[p["displayName"] for _,_,p in paired if p["uid"]==native_uid]
                     check_history(companion_test_users,"unranked" if "--unranked" in sys.argv else "direct",who)

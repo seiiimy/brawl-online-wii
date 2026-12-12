@@ -5469,6 +5469,9 @@ namespace OnlineMenu {
             // Z would leave). Its match starts once SESSION has it, as a connected game's does.
             maskButtons(BTN_START | BTN_B | BTN_Z);
             const PPOM::Session& se = PPOM::g_block.session;
+#ifdef WII_STAGING
+            if (se.game == 2 && se.state == PPOM::SS_LOBBY) s.playbackPending = true;
+#endif
             if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                 s.playbackPending = false;
                 g_onlineMatchGame = se.game;

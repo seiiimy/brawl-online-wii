@@ -63,7 +63,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             env["PPR_GPRB_RNG_LOG"]="1"
             env["PPR_GPRB_PASS_LOG"]=str(evidence/"pc-passes.bin")
         child=subprocess.Popen(["powershell.exe","-NoProfile","-File",runner,"-Exe",args[0],
-                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","180","-ShotDir",shots,"-ShotEvery","8",
+                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","360" if "--rematch" in sys.argv else "180","-ShotDir",shots,"-ShotEvery","8",
                     "-StopFile",evidence/"finished"],env=env)
         c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,is_alive=lambda:child.poll() is None,timeout=10)
         c.wait_state("running",timeout=40)
@@ -99,6 +99,9 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 g.type_code(opponent)
         elif unranked: c.call("mm_search",mode="unranked",**common)
         else: c.call("mm_search_direct",code=opponent,**common)
+        retry="--rematch" in sys.argv
+        round_dir=evidence/"game1" if retry else evidence
+        round_dir.mkdir(exist_ok=True)
         locked=False
         previous=None
         until=time.monotonic()+50
@@ -118,8 +121,11 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             if menu and locked and state[1] in ("barrier","running","playing"):
                 full="--full-set" in sys.argv
                 deadline=time.monotonic()+(105 if full else 22 if "--stream" in sys.argv else 9)
+                advance=False
                 last_game=0
-                phases={state[1]}
+                # A fast rematch can reach running before the outer poll.
+                # Start scripted inputs exactly once on its first inner sample.
+                phases=set()
                 next_snapshot=180
                 while time.monotonic()<deadline:
                     status=c.call("gprb_status")
@@ -139,7 +145,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                     if phase=="running" and status.get("current_frame",0)>=next_snapshot:
                         trace=c.call("frame_trace",since=120)["rows"]
                         if trace:
-                            (evidence/"frames.json").write_text(json.dumps(trace))
+                            (round_dir/"frames.json").write_text(json.dumps(trace))
                             print("Desktop trace",len(trace),trace[0][0],trace[-1][0],"rollbacks",status.get("rollbacks"),flush=True)
                         last_game=status["current_frame"]
                         view=B.read_match_state(c.read_mem)
@@ -149,12 +155,24 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                         next_snapshot+=120
                     if full and "running" in phases and phase!="running":
                         trace=c.call("frame_trace",since=120)["rows"]
-                        if trace: (evidence/"frames.json").write_text(json.dumps(trace))
-                        (evidence/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
+                        if trace: (round_dir/"frames.json").write_text(json.dumps(trace))
+                        (round_dir/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
                         print("Desktop end",phase,last_game,status.get("end_reason"),status.get("game_set_frame"),status.get("end_game_frame"),flush=True)
                         time.sleep(3)
-                        return (phase in ("ended","connected") and last_game>=360 and
+                        completed=(phase in ("ended","connected") and last_game>=360 and
                                 status.get("end_reason")=="game set" and status.get("game_set_frame",-1)>=0)
+                        if not completed or not retry:
+                            return completed
+                        import online_set
+                        online_set.back_on_css([g],1)
+                        online_set.lock_in_next([g],2,"unranked")
+                        retry=False
+                        advance=True
+                        round_dir=evidence/"game2"
+                        round_dir.mkdir(exist_ok=True)
+                        print("Desktop rematch locked",flush=True)
+                        until=time.monotonic()+50
+                        break
                     if not full and phase=="running" and status.get("current_frame",0)>=720:
                         print("Desktop stream",status.get("current_frame"),"rollback",status.get("rollbacks"),
                               "desync",status.get("desynced"),flush=True)
@@ -174,6 +192,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                         phases.add(phase)
                     if phase in ("idle","error","ended"): return False
                     time.sleep(.1)
+                if advance:
+                    continue
                 if "--stream" in sys.argv: return False
                 return "--countdown" not in sys.argv or "start_barrier" in phases or "running" in phases
             if not menu and state[:2]==("connection_success","connected"):
@@ -197,13 +217,17 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             lines=log.read_text(errors="replace").splitlines()
             rng=[x.split("gprb rng: ")[1] for x in lines if "gprb rng: frame " in x]
             if rng: (evidence/"desktop-rng").write_text("\n".join(rng))
+            barrier_count=0
             for x in lines:
                 if any(key in x for key in ("init block differs","waiting for the host","at the barrier","setup from the host")):
                     print("Desktop setup",x[:128])
                 prefix=re.search(r"at the barrier .*setup [0-9a-f]{16}: ([0-9a-f]{266,4096})\)",x)
                 if prefix:
-                    (evidence/"desktop-key").write_text(prefix[1])
-                    (evidence/"desktop-hash").write_text(re.search(r"setup ([0-9a-f]{16}):",x)[1])
+                    barrier_count+=1
+                    folder=evidence/f"game{barrier_count}" if "--rematch" in sys.argv else evidence
+                    folder.mkdir(exist_ok=True)
+                    (folder/"desktop-key").write_text(prefix[1])
+                    (folder/"desktop-hash").write_text(re.search(r"setup ([0-9a-f]{16}):",x)[1])
             warnings=[x for x in lines
                       if "Invalid write" in x or "Invalid read" in x or "Unhandled Exception" in x]
             pcs=sorted(set(re.findall(r"PC = (0x[0-9a-fA-F]+)",chr(10).join(warnings))))

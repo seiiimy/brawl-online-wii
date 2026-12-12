@@ -28,6 +28,7 @@ struct Fixture {
     unsigned char stage,variant; // zero selects the original fixture default
 };
 Fixture cfg;
+bool rematch;
 Transport* udp;
 bool initialized,attached,requested;
 unsigned startTime;
@@ -59,6 +60,9 @@ void publish(PPOM::Session& shadow) {
         shadow.rules.timeMinutes=1;
         shadow.rules.damageRatio=10;
         if(cfg.version>=19) {
+            // Sarahkittyy's server/config/rulesets.json for Project+.
+            // Stage 31 inverts the default hazards-off rule in both queues.
+            shadow.rules.hazardStages[0]=31;
             shadow.rules.teamAttack=1;
             shadow.rules.pause=shadow.mode==PPOM::MODE_DIRECT;
         }
@@ -80,12 +84,14 @@ void desktopSetup() {
         return;
     }
     static PPOM::Session shadow;
-    if(!shadow.seq) {
+    if(!shadow.seq || shadow.game!=room.index+1) {
+        memset(&shadow,0,sizeof(shadow));
+        shadow.seq=PPOM::g_block.session.seq;
         shadow.state=PPOM::SS_LOBBY;
         shadow.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
-        shadow.numPlayers=2; shadow.game=1;
+        shadow.numPlayers=2; shadow.game=room.index+1;
         shadow.players[0].present=shadow.players[1].present=1;
-        if(!stageSession(room,shadow)) return;
+        if(!stageSession(room,shadow)) { shadow.seq=0; return; }
         publish(shadow);
         OSReport("[BO-Wii] desktop setup stage=%u small=%u hints=%u\n",shadow.stageKind,room.peerSmallPieces,room.inputs.peerAccepts);
     }
@@ -163,6 +169,10 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
+    if(ok && cfg.version>=275 && cfg.version<=282) {
+        rematch=true;
+        cfg.version-=256;
+    }
     if(cfg.stage) {
         const unsigned char legal[]={1,2,3,4,5,6,9,12,13,28,31,33,35,45,46};
         bool found=false;
@@ -547,7 +557,7 @@ static bool desktopStart() {
     unsigned start,now;
     asm volatile("mftb %0":"=r"(start));
     Barrier& b=room.barrier;
-    if(!room.inputsActive && !room.connectInputs(55,clockMs)) return false;
+    if(!room.inputsActive && !room.connectInputs(55+room.index,clockMs)) return false;
     b.local.atStart=true;
     room.sent-=50;
     do {
@@ -570,6 +580,14 @@ static bool desktopStart() {
 void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
     static unsigned tick,last=~0u,hash=2166136261u,waits;
     static bool failed;
+    static Sample latest;
+    static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames,round;
+    if(round!=room.index) {
+        round=room.index;
+        tick=waits=0; last=~0u; hash=2166136261u; failed=false;
+        latest=Sample{};
+        repeatMiss=helped=hurt=waitMs=peakMs=waitFrames=0;
+    }
     bool desktop=cfg.version>=19;
     if(desktop && mm && room.barrier.countdown) return;
     if(desktop && (!room.barrier.countdown || game<120)) {
@@ -614,7 +632,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         failed=true; OSReport("[BO-Wii] play session lost\n"); return;
     }
     const bool live=cfg.version>=11;
-    static Sample latest;
+
     Link::Pad earlyPad;
     unsigned due;
     asm volatile("mftb %0":"=r"(due));
@@ -683,7 +701,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     if(live) {
         // Control group on exactly the same received frames. Compare raw
         // pad bytes before confirm() advances the last-known remote pad.
-        static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames;
+
         bool repeatWrong=false;
         for(unsigned i=0;i<64;++i)
             if(gameplayPrediction.real.data[i]!=slots[1-port].data[i]) repeatWrong=true;
@@ -773,7 +791,7 @@ void stagingTick(unsigned ms) {
     if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
         room.inputs.hint=hint;
         Pick p={};
-        p.ready=true; p.game=1; p.stage=cfg.stage; p.kind=p.css=3; p.costume=2;
+        p.ready=true; p.game=room.index+1; p.stage=cfg.stage; p.kind=p.css=3; p.costume=2;
         if(usingClassic()) p.controls[59]=PPOM::PV_WII;
         room.select(p);
         OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
@@ -782,8 +800,21 @@ void stagingTick(unsigned ms) {
     static unsigned lastScreen=~0u;
     auto& block=PPOM::g_block;
     static unsigned cssFrames;
+    if(rematch && desktopFinished && !room.index && menu.inRoom &&
+       block.local.screen==PPOM::SCREEN_ONLINE_CSS && room.nextGame(ms)) {
+        pendingEnd=cssFrames=0;
+        desktopFinished=false;
+        gameplayHints=changed=misses=passSent=earlyQueued=earlyTaken=0;
+        early=EarlyPass{};
+        passHints=InputLink{};
+        block.session.state=PPOM::SS_LOBBY;
+        block.session.game=2;
+        ++block.session.seq;
+        OSReport("[BO-Wii] rematch game=2\n");
+    }
     if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
        block.local.screen==PPOM::SCREEN_ONLINE_CSS &&
+       (!room.index || room.agreed.configured) &&
        (cfg.version<19 || room.match.host || room.agreed.haveInit) && ++cssFrames==45) {
         block.session.state=PPOM::SS_MATCH_READY;
         ++block.session.seq;

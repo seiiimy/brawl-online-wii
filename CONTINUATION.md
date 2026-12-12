@@ -35,6 +35,46 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 07:16 Phoenix
+
+The 15-stage sweep at 13cde09 is in mixed-stage-results.json. All runs
+failed the strict gate. Fourteen had agreeing game samples, totaling 18,062
+fighter checks and 9,916 controller comparisons. Stage 6 stopped on a native
+submit failure at 505 controller checks. Stage 31 failed before play. Every
+desktop recorded 800ccebc alongside the two known CSS warnings. Stage 3 is a
+forced test case outside the current server stage rotation.
+
+Stage 31 required the hazardStages exception from Sarahkittyy's
+server/config/rulesets.json. It was the only differing setup byte, offset
+116. Run 58 after correction matched through Game Set. The hidden launcher
+then stopped at the first character select. Fixed its rematch stop condition.
+Run 59 completed two Unranked games in one session with 6,152 matching fighter
+checks and 3,080 matching pad frames, no missing frames or RNG differences.
+The first history assertion failed because it expected only one game after
+the PC had already reported both. Check the cumulative total after both
+fixture reports, with a separate desktop result comparison per game.
+Run with --stock --desktop --desktop-menu --new-accounts --wii-host
+--unranked --stream --both-pads --full-set --rematch --stage-31.
+Run 60 verified both games against independent desktop winner and stage
+reports, aggregate history and badges on four sessions, deduplication and
+independent sign-out. It still failed the desktop memory warning gate.
+The PC pad stayed neutral in its second game when the first poll was already
+running. The harness now starts its script on the first running sample and
+requires both pads to vary with --both-pads. Both changed in both games of
+run 59. Rematch here is a staging-only two-game driver. Real menu flow remains open.
+
+snapshot_pressure.py uses an isolated offline desktop P+ match and publishes
+counts only. The first 24 single-frame transitions at 256 bytes per block
+covered a nominal 48,915,968 bytes of heap and static ranges. Peak seven-frame
+changed-block volume was 1,092,352 bytes before metadata. This excludes
+dynamic modules and audio, ignores writes that leave contents unchanged, and
+does not bound the cost of capturing every store. Journal<Bytes> provides
+preallocated, reverse-order undo storage for instrumented writes. The
+synthetic rollback test passed 700,000 frames including 349,039 corrections
+and 1,397,038 replay steps. No game write tracking or fighter resimulation
+is active. The non-staging REL links at 432,548 bytes including allocation
+overhead. It is not an installable crossplay release.
+
 ### December 12 at 06:58 Phoenix
 
 Mirror Sarahkittyy's second seed at stMelee construction (REL 27,

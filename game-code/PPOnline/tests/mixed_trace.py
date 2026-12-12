@@ -73,7 +73,7 @@ def audit(evidence):
                 differences=len(mismatches),firstDifference=mismatches[:1],
                 rngDifferences=len(random),firstRngDifference=random[:1])
 
-def pad_checks(evidence,export=None):
+def pad_checks(evidence,export=None,*,both=False):
     import struct
     path,=evidence.glob("pc-passes.bin*")
     data=path.read_bytes()
@@ -102,6 +102,10 @@ def pad_checks(evidence,export=None):
             hash_=((hash_^x)*16777619)&0xffffffff
         if hash_!=native[i]:
             return dict(compared=i+1,firstMismatch=i,resimulated=corrections)
+    if both:
+        for port in (0,64):
+            if len({confirmed[i][port:port+64] for i in range(count)})<2:
+                raise ValueError(f"no controller changes on port {port//64+1}")
     if export is not None:
         export.write_bytes(b"".join(confirmed[i] for i in range(count)))
     return dict(compared=count,firstMismatch=None,resimulated=corrections)

@@ -34,13 +34,13 @@ API int inspectStart(char* buf,unsigned n) {
     static StartData data;
     return readStart(buf,n,data)?int(data.count):0;
 }
-API int inspectRoom(char* buf,unsigned n) {
+API int inspectRoom(char* buf,unsigned n,unsigned index) {
     Match m={};
     m.remotePort=2;
     m.host=true;
     Pick parsed={};
     Offer extra={};
-    Control status=parseRoom(buf,n,m,parsed,&extra);
+    Control status=parseRoom(buf,n,m,parsed,&extra,index);
     return status==StateMessage && extra.smallPieces?3:status;
 }
 // Synthetic hook confirmations, never compiled into the REL.
@@ -404,10 +404,18 @@ fragments()
 def check_room():
     pick=dict(css=3,kind=3,ready=True,costume=2,stage=65,asl=4,aslh=1,game=1,team=255,pv="00"*60)
     message=dict(t="st",v=1,host=False,slot=1,game="RSBE01",match=0,lock=pick)
-    def check(obj):
+    def check(obj,index=0):
         raw=data(obj)
-        return client.inspectRoom(raw,len(raw))
+        return client.inspectRoom(raw,len(raw),index)
     assert check(message)==1
+    for index in range(1,255):
+        current=dict(message,match=index,lock=dict(pick,game=index+1))
+        assert check(current,index)==1
+        assert not check(current,index-1)
+        assert not check(dict(current,match=index-1),index)
+        assert not check(dict(current,lock=dict(pick,game=index)),index)
+        assert not check(dict(current,init_match=index-1),index)
+    print("PASS rematch indices 1..254 reject stale matches, locks and init blocks")
     assert check(dict(message,sp=0))==1
     assert check(dict(message,sp=1))==3
     for value in ("1",True,-1,4294967296):

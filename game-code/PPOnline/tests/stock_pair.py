@@ -98,6 +98,10 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         red,blue=sorted((red,blue),key=lambda p:hashlib.sha256(uuid.UUID(p["uid"]).bytes).digest(),
                         reverse="--pc-host" in forced)
     if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
+    rematch="--rematch" in sys.argv
+    if rematch and not (desktop and unranked and "--wii-host" in forced and
+                        {"--desktop-menu","--full-set","--stream"} <= set(sys.argv)):
+        raise ValueError("rematch requires a full Wii-hosted Unranked desktop pair")
     stages=[arg[8:] for arg in sys.argv if arg.startswith("--stage-")]
     fixed=0
     if stages:
@@ -169,18 +173,18 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
                         encoding="utf8")
             if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
             subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
                             "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-                            "-StopFile",stop,"-Seconds","360" if game else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out],check=True)
+                            "-StopFile",stop,"-Seconds","360" if game or rematch else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out,*(["-Rematch"] if rematch else [])],check=True)
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
             if game or (desktop and "--full-set" in sys.argv):
                 found=re.findall(r"\[BO-Result\] id=([^\s]{1,127}) port=([12])",log)
-                if len(found)==1:
+                if len(found)==(2 if rematch else 1) and len(set(found))==1:
                     identities[i]=found[0]
             relevant=[l for l in log.splitlines() if any(w in l for w in
                      ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
@@ -237,32 +241,17 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     if desktop:
         if "--desktop-menu" in sys.argv:
             log=(evidence/"0/network.log").read_text()
-            if fixed and f"desktop setup stage={fixed} " not in log:
-                raise ValueError("fixture stage was not selected")
-            if sixth and "construct stage=33 variant=6 " not in log:
-                raise ValueError("requested variant did not load")
-            from desktop_peer import compare_setup
-            size=compare_setup(log,(evidence/"desktop-key").read_text())
-            hashes=set(re.findall(r"setup hash=([0-9a-f]{16})",log))
-            if hashes!={(evidence/"desktop-hash").read_text()}:
-                raise ValueError("Wii hash disagrees with the desktop")
-            print("PASS desktop barrier and native setup",size,"bytes")
-            if "--stream" in sys.argv:
-                from mixed_trace import audit,pad_checks
-                trace=audit(evidence)
-                print("Desktop fighter comparison",trace,flush=True)
-                pads=pad_checks(evidence)
-                print("Desktop controller comparison",pads,flush=True)
-                if "--full-set" in sys.argv:
-                    deciding=int((evidence/"desktop-set").read_text())
-                    if deciding<360 or pads["compared"]<=deciding:
-                        raise ValueError("missing deciding frame inputs")
-                if pads["compared"]<360 or pads["firstMismatch"] is not None:
-                    raise ValueError("controller parity failed")
-                if trace["missingFrames"] or trace["differences"] or trace["rngDifferences"]:
-                    raise ValueError("game state parity failed")
-            if "--full-set" in sys.argv and "[BO-Wii] final frame=" not in log:
-                raise ValueError("no native Game Set")
+            if rematch:
+                first,second=log.split("[BO-Wii] rematch game=2")
+                for index,part in enumerate((first,second)):
+                    folder=evidence/f"game{index+1}"
+                    (folder/"0").mkdir(exist_ok=True)
+                    (folder/"0/network.log").write_text(part)
+                    recording,=evidence.glob(f"pc-passes.bin*.m{index}")
+                    (folder/recording.name).write_bytes(recording.read_bytes())
+                    check_desktop_game(folder,part,fixed,sixth)
+            else:
+                check_desktop_game(evidence,log,fixed,sixth)
         if "--full-set" in sys.argv and "--stream" in sys.argv:
             return evidence,identities,red["uid"]
         if (evidence/"desktop-unexpected-warning").exists():
@@ -277,3 +266,32 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     if game:
         print("PASS two stock clients, scripted lockstep through Game Set and character select")
         return evidence,identities
+
+
+def check_desktop_game(evidence,log,fixed,sixth):
+    if fixed and f"desktop setup stage={fixed} " not in log:
+        raise ValueError("fixture stage was not selected")
+    if sixth and "construct stage=33 variant=6 " not in log:
+        raise ValueError("requested variant did not load")
+    from desktop_peer import compare_setup
+    size=compare_setup(log,(evidence/"desktop-key").read_text())
+    hashes=set(re.findall(r"setup hash=([0-9a-f]{16})",log))
+    if hashes!={(evidence/"desktop-hash").read_text()}:
+        raise ValueError("Wii hash disagrees with the desktop")
+    print("PASS desktop barrier and native setup",size,"bytes")
+    if "--stream" in sys.argv:
+        from mixed_trace import audit,pad_checks
+        trace=audit(evidence)
+        print("Desktop fighter comparison",trace,flush=True)
+        pads=pad_checks(evidence,both="--both-pads" in sys.argv)
+        print("Desktop controller comparison",pads,flush=True)
+        if "--full-set" in sys.argv:
+            deciding=int((evidence/"desktop-set").read_text())
+            if deciding<360 or pads["compared"]<=deciding:
+                raise ValueError("missing deciding frame inputs")
+        if pads["compared"]<360 or pads["firstMismatch"] is not None:
+            raise ValueError("controller parity failed")
+        if trace["missingFrames"] or trace["differences"] or trace["rngDifferences"]:
+            raise ValueError("game state parity failed")
+    if "--full-set" in sys.argv and "[BO-Wii] final frame=" not in log:
+        raise ValueError("no native Game Set")

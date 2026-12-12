@@ -20,7 +20,7 @@ def outcome(log):
     winner=None if draw else int(stocks[1]>stocks[0] or (stocks[0]==stocks[1] and damage[1]<damage[0]))
     return int(frame),int(stage),stocks,damage,winner
 
-def report(evidence,identities,paired,mode,*,native_uid=None,desktop_reports=None):
+def report(evidence,identities,paired,mode,*,native_uid=None,desktop_reports=None,index=1,previous=None,games=1):
     if mode not in ("direct","unranked") or len(identities)!=2 or (native_uid is None and None in identities):
         raise ValueError("missing match assignment")
     mixed=native_uid is not None
@@ -39,7 +39,11 @@ def report(evidence,identities,paired,mode,*,native_uid=None,desktop_reports=Non
         raise ValueError("conflicting end states")
     frames,stage,stocks,damage,port=results[0]
     winner=None if port is None else paired[[a,b].index(str(port+1))][2]["uid"]
-    wins={profile["uid"]:int(profile["uid"]==winner) for _,_,profile in paired}
+    previous=previous or {}
+    if index not in (1,2) or (index==1 and previous) or (index==2 and
+            (not mixed or set(previous)!={p["uid"] for _,_,p in paired} or sum(previous.values())>1)):
+        raise ValueError("invalid prior result")
+    wins={profile["uid"]:previous.get(profile["uid"],0)+int(profile["uid"]==winner) for _,_,profile in paired}
     if len(wins)!=2:
         raise ValueError("expected two different accounts")
     players=[dict(uid=paired[i][2]["uid"],stocksRemaining=stocks[int(slot)-1],
@@ -54,7 +58,11 @@ def report(evidence,identities,paired,mode,*,native_uid=None,desktop_reports=Non
     for i in ((0,0) if mixed else (0,1,0)):
         player=paired[i][2]
         request("ranked/report-game",dict(uid=player["uid"],playKey=player["playKey"],
-            matchId=mid,winner=winner,gameIndex=1,stageId=stage,durationFrames=frames,players=players,engine="wii-native"))
+            matchId=mid,winner=winner,gameIndex=index,stageId=stage,durationFrames=frames,players=players,engine="wii-native"))
+    # The desktop reports each game live. The native fixture posts after
+    # both emulators exit, so history already includes the whole set.
+    if index<games:
+        return wins
     for pc,console,_ in paired:
         for token in (pc,console):
             page=request("me/matches",token=token)
@@ -65,3 +73,4 @@ def report(evidence,identities,paired,mode,*,native_uid=None,desktop_reports=Non
                 {native_uid} if mixed else set(wins))
     print("PASS verified",mode,"stock result, winner port",port+1 if port is not None else "draw","stocks",stocks,
           "damage",damage,"four histories, Wii badges, retry deduplication")
+    return wins

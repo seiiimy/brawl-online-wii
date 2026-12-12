@@ -6,12 +6,16 @@ with tempfile.TemporaryDirectory() as tmp:
     src=Path(tmp)/"exercise.cpp"
     src.write_text("""
 #include "wii/rollback.h"
+#include "wii/journal.h"
 #include <cassert>
 #include <cstdio>
 #include <random>
 using namespace wii;
 struct State { unsigned value; int frame; };
-State game{},truth{},save[7];
+State game{},truth{};
+Journal<4> journal;
+Journal<4>::Entry pool[14];
+unsigned char bits[1];
 unsigned shown;
 bool bad;
 void apply(State& s,int f,unsigned a,unsigned b) {
@@ -19,18 +23,24 @@ void apply(State& s,int f,unsigned a,unsigned b) {
     s.value=1664525*s.value+1013904223+(a*31+b);
     ++s.frame;
 }
-bool capture(void*,int i,int f) { assert(game.frame==f); save[i]=game; return true; }
+bool capture(void*,int i,int f) { assert(game.frame==f); return journal.begin(i,f); }
 bool restore(void*,int i,int f) {
-    assert(save[i].frame==f);
-    game=save[i];
-    return !bad;
+    return !bad && journal.restore(i,f) && game.frame==f;
 }
 bool simulate(void*,int f,const unsigned char* a,const unsigned char* b,bool replay) {
+    assert(journal.before(1,4) && journal.before(0,sizeof(game)));
     apply(game,f,a[2],b[2]);
     shown+=!replay;
     return true;
 }
 int main() {
+    auto bytes=reinterpret_cast<unsigned char*>(&game);
+    assert(!journal.init(bytes,sizeof(game),pool,14,bits,0));
+    assert(journal.init(bytes,sizeof(game),pool,7,bits,1));
+    assert(!journal.before(0,1) && !journal.begin(1,0));
+    assert(journal.begin(0,0) && !journal.before(1,~0u));
+    assert(!journal.before(0,sizeof(game)) && journal.failed && !journal.restore(0,0));
+    assert(journal.init(bytes,sizeof(game),pool,14,bits,1));
     Rollback r{};
     Simulation sim{nullptr,capture,restore,simulate};
     assert(!r.begin({}) && r.begin(sim));
@@ -52,6 +62,8 @@ int main() {
     }
     assert(r.maxDepth==7 && r.stalls==100000);
     printf("PASS 700000 fixture frames, %u corrections, %u replayed, depth %u",r.corrections,r.replayed,r.maxDepth);
+    assert(!journal.restore(0,0));
+    assert(journal.init(bytes,sizeof(game),pool,14,bits,1));
     bad=true;
     game={};
     assert(r.begin(sim) && r.advance(a));
