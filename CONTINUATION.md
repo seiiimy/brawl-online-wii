@@ -35,6 +35,46 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 07:53 Phoenix
+
+Release blocker. The latest desktop-hosted results include two gameplay
+disagreements. See desktop-host-results.json. Use --pc-host with the
+rematch flags and --classic --jitter --check-companion. Run 69 Unranked
+switched from stage 45 to 1. All 7,074 fighter observations and 3,541
+controller frames matched through 596 drops, including history and
+independent sign-out. Desktop warnings still failed the overall gate.
+
+Run 70 used --friends --stage-33 in Direct. Both games loaded variant 6.
+In game one all 1,902 compared controller frames agreed. The first fighter
+difference was port 0 at F1273. Desktop went from action 51 to 24 one tick
+before Wii. First RNG discrepancy F1274. Both reported 4-0 at F2020, but
+P2 damage differed (desktop 25.12, Wii 28). The audit refused to submit
+the native result. The second game matched on separate audit. The harness
+now saves both games before checking either. test_outcome_conflict.py keeps
+a conflicting damage value fatal even if winner and stock counts agree.
+
+Run 71 used the same stage, roles and relay settings with --save-countdown
+instead of --friends. In game one desktop port 0 resumed falling in action
+51 one frame before Wii at F830, then landed one frame earlier. Four fighter
+observations and one RNG observation differed. All 1,717 controller records
+agreed. Game two matched. Neither run is a clean crossplay pass.
+
+For trusted, locally generated staging captures only, run from PPOnline
+with the same private environment as the mixed tests. Never upload savestates,
+controller logs or game data.
+
+    py -3.12 tests/replay_desktop.py EVIDENCE/game1
+    py -3.12 tests/replay_desktop.py EVIDENCE/game1 --flat
+
+Repeat for game2. Raw offline playback of the first log missed a rollback
+to frame zero because the network handshake owned its initial save. With
+--raw it diverged twice at F223 and executed six of seven corrections.
+The default restores that save flag in a temporary copy for offline use.
+It matched both desktop traces over 1,715 and 1,903 frames with seven and
+nine corrections. Flattened playback also matched both. This does not
+resolve the live Wii discrepancy. Do not swap countdown states across games
+even with the same setup key. A substitute state for run 70 ended early.
+
 ### December 12 at 07:38 Phoenix
 
 Windows companion preview 4, SHA-256

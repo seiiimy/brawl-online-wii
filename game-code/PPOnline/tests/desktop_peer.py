@@ -121,6 +121,9 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             if menu and locked and state[1] in ("barrier","running","playing"):
                 full="--full-set" in sys.argv
                 deadline=time.monotonic()+(105 if full else 22 if "--stream" in sys.argv else 9)
+                save_countdown="--save-countdown" in sys.argv
+                if save_countdown and "--new-accounts" not in sys.argv:
+                    raise ValueError("diagnostic capture requires isolated disposable accounts")
                 advance=False
                 last_game=0
                 # A fast rematch can reach running before the outer poll.
@@ -130,6 +133,14 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 while time.monotonic()<deadline:
                     status=c.call("gprb_status")
                     phase=status.get("phase")
+                    if save_countdown and phase=="countdown" and B.read_frame_counters(c.read_mem).get("game_frame",0)>=60:
+                        c.pause()
+                        try:
+                            c.save_state(str((round_dir/"countdown.sav").resolve()))
+                            save_countdown=False
+                            print("Desktop captured private countdown",flush=True)
+                        finally:
+                            c.resume()
                     if phase=="running" and phase not in phases and "--both-pads" in sys.argv:
                         # Use the isolated harness controller. Keep the desktop
                         # fighter on stage while the Wii pad crosses the arena.

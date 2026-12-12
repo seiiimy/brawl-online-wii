@@ -11,7 +11,7 @@ from pathlib import Path
 import re
 import subprocess
 import sys
-from mixed_trace import audit, pad_checks
+from mixed_trace import audit, pad_checks, check_journal, OutcomeMismatch
 
 STAGES = (1, 2, 3, 4, 5, 6, 9, 12, 13, 28, 31, 33, 35, 45, 46)
 
@@ -36,15 +36,33 @@ def summarize(code, raw):
         r"Relay packets to each side and dropped \[(\d+), (\d+), (\d+)\]", raw)]
     rec["waits"] = [list(map(int,x)) for x in re.findall(
         r"control tick=(\d+) .*?waited=(\d+) totalMs=(\d+) peakMs=(\d+)", log)]
+    count=2 if "[BO-Wii] rematch game=2" in log else 1
+    rec["games"]=[]
+    rec["sampleAgreement"]=False
     try:
-        trace = rec["trace"] = audit(ev)
-        pads = rec["pads"] = pad_checks(ev)
-        rec["sampleAgreement"] = (not any(trace[k] for k in ("differences", "missingFrames", "rngDifferences"))
-                                  and pads["firstMismatch"] is None and pads["compared"] >= 360)
+        for index in range(count):
+            path=ev if count==1 else ev/f"game{index+1}"
+            try:
+                trace=audit(path)
+            except OutcomeMismatch as exc:
+                rec["outcomeConflict"]=True
+                trace=exc.trace
+            pads=pad_checks(path,both=True)
+            part=(path/"0/network.log").read_text()
+            segment=dict(trace=trace,pads=pads)
+            rec["games"].append(segment)
+            if count==1:
+                rec.update(segment)
+            segment["journal"]=check_journal(part,pads["compared"])
+        rec["sampleAgreement"]=not rec.get("outcomeConflict") and all(
+            not any(row["trace"][k] for k in ("differences","missingFrames","rngDifferences"))
+            and row["pads"]["firstMismatch"] is None and row["pads"]["compared"]>=360
+            for row in rec["games"])
     except (ValueError, KeyError, IndexError, OSError):
-        rec["sampleAgreement"] = False
-    rec["passed"] = bool(code == 0 and rec["sampleAgreement"] and rec["sessions"]
-                          and not rec["nativeFault"] and "PASS desktop barrier" in raw)
+        pass
+    rec["passed"]=bool(code==0 and rec["sampleAgreement"] and rec["sessions"]
+                        and not rec["nativeFault"] and raw.count("PASS desktop barrier")==count
+                        and (count==1 or (rec["history"] and raw.count("Desktop end ")==2)))
     return rec
 
 
@@ -54,6 +72,8 @@ def main():
     parser.add_argument("--stages", nargs="+", type=int, choices=STAGES, default=STAGES)
     parser.add_argument("--full-set", action="store_true")
     parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
+    parser.add_argument("--rematch", action="store_true",
+                        help="Play two full games on each stage with one connection")
     args = parser.parse_args()
     args.out.mkdir(parents=True, exist_ok=False)
     rel = Path(os.environ["PPHARNESS_PLUGIN"])
@@ -69,7 +89,9 @@ def main():
             flags.append("--classic")
         if i & 2:
             flags.append("--jitter")
-        if args.full_set:
+        if args.rematch:
+            flags.append("--rematch")
+        if args.full_set or args.rematch:
             flags.append("--full-set")
         print(f"Starting stage {stage}", flush=True)
         proc = subprocess.run([sys.executable, "-u", "tests/test_wii_staging.py", *flags],
@@ -78,7 +100,8 @@ def main():
         (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
         row = summarize(proc.returncode, proc.stdout)
         row.update(stage=stage, flags=flags)
-        if not row["construction"] or row["construction"][0][0] != stage:
+        if (not row["construction"] or any(game[0]!=stage for game in row["construction"])
+                or len(row["games"])!=(2 if args.rematch else 1)):
             row["passed"] = False
         results.append(row)
         path = args.out / "matrix.json"

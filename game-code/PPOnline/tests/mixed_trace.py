@@ -12,6 +12,13 @@ def unique(records):
     return data
 
 
+class OutcomeMismatch(ValueError):
+    def __init__(self, trace):
+        self.trace=trace
+        super().__init__(f"different Game Set outcomes, first fighter mismatch {trace['firstDifference']}, "
+                         f"first RNG mismatch {trace['firstRngDifference']}")
+
+
 def audit(evidence):
     rows=json.loads((evidence/"frames.json").read_text())
     desktop=unique((r[0],r) for r in rows)
@@ -20,6 +27,7 @@ def audit(evidence):
     # continue to change. Bound observations at the reported game result.
     results=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([a-f0-9]+),([a-f0-9]+)",log)
     final=None
+    conflict=False
     if results:
         (f,stage,a,b,da,db),=results
         final=int(f)
@@ -28,7 +36,7 @@ def audit(evidence):
             raise ValueError("different deciding frames")
         pc=desktop[final][11]
         if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
-            raise ValueError("different Game Set outcomes")
+            conflict=True
     fighters=unique(((int(f),int(p)),(int(s),int(d,16))) for p,s,f,d in re.findall(
         r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log) if final is None or int(f)<=final)
     poses=unique(((int(f),int(p)),(int(x,16),int(y,16),int(a))) for f,p,x,y,a in re.findall(
@@ -69,9 +77,12 @@ def audit(evidence):
             checks+=1
             if (pc[2],pc[1],*pc[3:6])!=fighters[key]+poses[key]:
                 mismatches.append(key)
-    return dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
+    trace=dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
                 differences=len(mismatches),firstDifference=mismatches[:1],
                 rngDifferences=len(random),firstRngDifference=random[:1])
+    if conflict:
+        raise OutcomeMismatch(trace)
+    return trace
 
 def pad_checks(evidence,export=None,*,both=False):
     import struct

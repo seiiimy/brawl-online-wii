@@ -99,9 +99,9 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         reverse="--pc-host" in forced)
     if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
     rematch="--rematch" in sys.argv
-    if rematch and not (desktop and "--wii-host" in forced and
+    if rematch and not (desktop and forced and
                         {"--desktop-menu","--full-set","--stream"} <= set(sys.argv)):
-        raise ValueError("rematch requires a full Wii-hosted desktop pair")
+        raise ValueError("rematch requires a full desktop pair with an assigned host")
     stages=[arg[8:] for arg in sys.argv if arg.startswith("--stage-")]
     fixed=0
     if stages:
@@ -255,7 +255,9 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                     (folder/"0/network.log").write_text(part)
                     recording,=evidence.glob(f"pc-passes.bin*.m{index}")
                     (folder/recording.name).write_bytes(recording.read_bytes())
-                    check_desktop_game(folder,part,fixed,sixth)
+                # Retain both games for diagnosis even if the first disagrees.
+                for index,part in enumerate((first,second)):
+                    check_desktop_game(evidence/f"game{index+1}",part,fixed,sixth)
             else:
                 check_desktop_game(evidence,log,fixed,sixth)
         if "--full-set" in sys.argv and "--stream" in sys.argv:

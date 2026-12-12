@@ -4164,10 +4164,10 @@ index 0000000..5fa6083
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..d24dad4
+index 0000000..359a66c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,275 @@
+@@ -0,0 +1,286 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -4291,6 +4291,9 @@ index 0000000..d24dad4
 +            if menu and locked and state[1] in ("barrier","running","playing"):
 +                full="--full-set" in sys.argv
 +                deadline=time.monotonic()+(105 if full else 22 if "--stream" in sys.argv else 9)
++                save_countdown="--save-countdown" in sys.argv
++                if save_countdown and "--new-accounts" not in sys.argv:
++                    raise ValueError("diagnostic capture requires isolated disposable accounts")
 +                advance=False
 +                last_game=0
 +                # A fast rematch can reach running before the outer poll.
@@ -4300,6 +4303,14 @@ index 0000000..d24dad4
 +                while time.monotonic()<deadline:
 +                    status=c.call("gprb_status")
 +                    phase=status.get("phase")
++                    if save_countdown and phase=="countdown" and B.read_frame_counters(c.read_mem).get("game_frame",0)>=60:
++                        c.pause()
++                        try:
++                            c.save_state(str((round_dir/"countdown.sav").resolve()))
++                            save_countdown=False
++                            print("Desktop captured private countdown",flush=True)
++                        finally:
++                            c.resume()
 +                    if phase=="running" and phase not in phases and "--both-pads" in sys.argv:
 +                        # Use the isolated harness controller. Keep the desktop
 +                        # fighter on stage while the Wii pad crosses the arena.
@@ -4660,10 +4671,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..2420b93
+index 0000000..c8a66da
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,93 @@
+@@ -0,0 +1,116 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -4677,7 +4688,7 @@ index 0000000..2420b93
 +import re
 +import subprocess
 +import sys
-+from mixed_trace import audit, pad_checks
++from mixed_trace import audit, pad_checks, check_journal, OutcomeMismatch
 +
 +STAGES = (1, 2, 3, 4, 5, 6, 9, 12, 13, 28, 31, 33, 35, 45, 46)
 +
@@ -4702,15 +4713,33 @@ index 0000000..2420b93
 +        r"Relay packets to each side and dropped \[(\d+), (\d+), (\d+)\]", raw)]
 +    rec["waits"] = [list(map(int,x)) for x in re.findall(
 +        r"control tick=(\d+) .*?waited=(\d+) totalMs=(\d+) peakMs=(\d+)", log)]
++    count=2 if "[BO-Wii] rematch game=2" in log else 1
++    rec["games"]=[]
++    rec["sampleAgreement"]=False
 +    try:
-+        trace = rec["trace"] = audit(ev)
-+        pads = rec["pads"] = pad_checks(ev)
-+        rec["sampleAgreement"] = (not any(trace[k] for k in ("differences", "missingFrames", "rngDifferences"))
-+                                  and pads["firstMismatch"] is None and pads["compared"] >= 360)
++        for index in range(count):
++            path=ev if count==1 else ev/f"game{index+1}"
++            try:
++                trace=audit(path)
++            except OutcomeMismatch as exc:
++                rec["outcomeConflict"]=True
++                trace=exc.trace
++            pads=pad_checks(path,both=True)
++            part=(path/"0/network.log").read_text()
++            segment=dict(trace=trace,pads=pads)
++            rec["games"].append(segment)
++            if count==1:
++                rec.update(segment)
++            segment["journal"]=check_journal(part,pads["compared"])
++        rec["sampleAgreement"]=not rec.get("outcomeConflict") and all(
++            not any(row["trace"][k] for k in ("differences","missingFrames","rngDifferences"))
++            and row["pads"]["firstMismatch"] is None and row["pads"]["compared"]>=360
++            for row in rec["games"])
 +    except (ValueError, KeyError, IndexError, OSError):
-+        rec["sampleAgreement"] = False
-+    rec["passed"] = bool(code == 0 and rec["sampleAgreement"] and rec["sessions"]
-+                          and not rec["nativeFault"] and "PASS desktop barrier" in raw)
++        pass
++    rec["passed"]=bool(code==0 and rec["sampleAgreement"] and rec["sessions"]
++                        and not rec["nativeFault"] and raw.count("PASS desktop barrier")==count
++                        and (count==1 or (rec["history"] and raw.count("Desktop end ")==2)))
 +    return rec
 +
 +
@@ -4720,6 +4749,8 @@ index 0000000..2420b93
 +    parser.add_argument("--stages", nargs="+", type=int, choices=STAGES, default=STAGES)
 +    parser.add_argument("--full-set", action="store_true")
 +    parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
++    parser.add_argument("--rematch", action="store_true",
++                        help="Play two full games on each stage with one connection")
 +    args = parser.parse_args()
 +    args.out.mkdir(parents=True, exist_ok=False)
 +    rel = Path(os.environ["PPHARNESS_PLUGIN"])
@@ -4735,7 +4766,9 @@ index 0000000..2420b93
 +            flags.append("--classic")
 +        if i & 2:
 +            flags.append("--jitter")
-+        if args.full_set:
++        if args.rematch:
++            flags.append("--rematch")
++        if args.full_set or args.rematch:
 +            flags.append("--full-set")
 +        print(f"Starting stage {stage}", flush=True)
 +        proc = subprocess.run([sys.executable, "-u", "tests/test_wii_staging.py", *flags],
@@ -4744,7 +4777,8 @@ index 0000000..2420b93
 +        (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
 +        row = summarize(proc.returncode, proc.stdout)
 +        row.update(stage=stage, flags=flags)
-+        if not row["construction"] or row["construction"][0][0] != stage:
++        if (not row["construction"] or any(game[0]!=stage for game in row["construction"])
++                or len(row["games"])!=(2 if args.rematch else 1)):
 +            row["passed"] = False
 +        results.append(row)
 +        path = args.out / "matrix.json"
@@ -4759,10 +4793,10 @@ index 0000000..2420b93
 +    sys.exit(main())
 diff --git a/game-code/PPOnline/tests/mixed_trace.py b/game-code/PPOnline/tests/mixed_trace.py
 new file mode 100644
-index 0000000..987d858
+index 0000000..f7324fb
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_trace.py
-@@ -0,0 +1,123 @@
+@@ -0,0 +1,134 @@
 +"""Compare the installed desktop's corrected trace with Wii game observations."""
 +import json
 +import re
@@ -4777,6 +4811,13 @@ index 0000000..987d858
 +    return data
 +
 +
++class OutcomeMismatch(ValueError):
++    def __init__(self, trace):
++        self.trace=trace
++        super().__init__(f"different Game Set outcomes, first fighter mismatch {trace['firstDifference']}, "
++                         f"first RNG mismatch {trace['firstRngDifference']}")
++
++
 +def audit(evidence):
 +    rows=json.loads((evidence/"frames.json").read_text())
 +    desktop=unique((r[0],r) for r in rows)
@@ -4785,6 +4826,7 @@ index 0000000..987d858
 +    # continue to change. Bound observations at the reported game result.
 +    results=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([a-f0-9]+),([a-f0-9]+)",log)
 +    final=None
++    conflict=False
 +    if results:
 +        (f,stage,a,b,da,db),=results
 +        final=int(f)
@@ -4793,7 +4835,7 @@ index 0000000..987d858
 +            raise ValueError("different deciding frames")
 +        pc=desktop[final][11]
 +        if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
-+            raise ValueError("different Game Set outcomes")
++            conflict=True
 +    fighters=unique(((int(f),int(p)),(int(s),int(d,16))) for p,s,f,d in re.findall(
 +        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log) if final is None or int(f)<=final)
 +    poses=unique(((int(f),int(p)),(int(x,16),int(y,16),int(a))) for f,p,x,y,a in re.findall(
@@ -4834,9 +4876,12 @@ index 0000000..987d858
 +            checks+=1
 +            if (pc[2],pc[1],*pc[3:6])!=fighters[key]+poses[key]:
 +                mismatches.append(key)
-+    return dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
++    trace=dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
 +                differences=len(mismatches),firstDifference=mismatches[:1],
 +                rngDifferences=len(random),firstRngDifference=random[:1])
++    if conflict:
++        raise OutcomeMismatch(trace)
++    return trace
 +
 +def pad_checks(evidence,export=None,*,both=False):
 +    import struct
@@ -4995,6 +5040,141 @@ index 0000000..53353ac
 +            if result["firstMismatch"] is not None or result["compared"]<360:
 +                raise ValueError("unverified controller capture")
 +            subprocess.run([exe,data],check=True)
+diff --git a/game-code/PPOnline/tests/replay_desktop.py b/game-code/PPOnline/tests/replay_desktop.py
+new file mode 100644
+index 0000000..48da10c
+--- /dev/null
++++ b/game-code/PPOnline/tests/replay_desktop.py
+@@ -0,0 +1,129 @@
++"""Offline comparison of Sarahkittyy's original and confirmed-input pass logs.
++
++Only use locally captured states from isolated staging. Never publish a
++Dolphin state or a raw recording. Output is counts and frame numbers only.
++"""
++from pathlib import Path
++import argparse
++import json
++import os
++import subprocess
++import sys
++import tempfile
++import time
++
++
++def run(folder, flat, raw):
++    root=Path(__file__).resolve().parents[3]
++    sys.path[:0]=[str(root/"harness"),str(root/"harness/tools")]
++    exe=Path(os.environ["APPDATA"])/"Brawl Online/netplay/Dolphin.exe"
++    os.environ["PPHARNESS_DOLPHIN"]=str(exe)
++    import gameplay_rollback as G
++    import gprb_passlog as PL
++    from ppharness.instance import find_free_port
++    from ppharness.client import HarnessClient
++    from prepare_dolphin_wii import fat32,patch_sd
++    state=(folder/"countdown.sav").resolve(strict=True)
++    log,=folder.glob("pc-passes.bin*.m*")
++    rows=json.loads((folder/"frames.json").read_text())
++    final=int((folder/"desktop-set").read_text())+120
++    baseline={r[0]:r for r in rows}
++    inst=G.make_instance("wii-audit",video="D3D",cpu_thread=False,
++        config=["Dolphin.Core.EmulationSpeed=0"],dolphin_ini={
++        "Online":{"UseDevServer":True,"DevAccountsUrl":"http://127.0.0.1:18184",
++                  "MatchmakingPort":43314,"SaveReplays":False,"StreamGames":False},
++        "Interface":{"UsePanicHandlers":False}})
++    c=child=None
++    with tempfile.TemporaryDirectory() as tmp:
++        stop=Path(tmp)/"finished"
++        try:
++            header,updates=PL.read(str(log))
++            # The live network handshake may already own frame zero. Offline
++            # playback needs its own save before a load targeting that frame.
++            first=updates[0]
++            needs_zero=not first[1] and any(
++                depth and passes and passes[0][0]==0 for depth,_,passes in updates)
++            if flat or (needs_zero and not raw):
++                if flat:
++                    confirmed=PL.final_inputs(updates)
++                    for update in updates:
++                        update[0]=0
++                        update[2]=[[f,keep,confirmed[f]] for f,keep,_ in update[2][-1:]]
++                else:
++                    if first[0] or not first[2] or first[2][0][0]!=0:
++                        raise ValueError("Invalid initial pass")
++                    first[1]=1
++                    print("Restoring frame-zero save flag in private replay copy",flush=True)
++                log=Path(tmp)/"local.bin"
++                PL.write(str(log),header,updates)
++            expected=sum(int(u[0]>0) for u in updates)
++            inst.boot="netplay"
++            inst.port=find_free_port()
++            if (inst.user_dir/"Online/user.json").exists():
++                raise RuntimeError("Expected an isolated offline instance")
++            card=inst.user_dir/"Wii/sd.raw"
++            if card.is_symlink() or card.stat().st_nlink!=1:
++                raise RuntimeError("Expected a disposable card")
++            plugin="/Project+/pf/plugins/PPOnline.rel"
++            with (exe.parent/"pponline-sd/sd.raw").open("rb") as f:
++                data=fat32.Fat32(f).read_file(plugin)
++            if not data or b"bo-test.bin" in data:
++                raise RuntimeError("Desktop plugin unavailable")
++            patch_sd.patch_image(card,[(data,plugin)])
++            args=inst.build_args()
++            pos=args.index("-p")
++            args[pos:pos+2]=["-b"]
++            if Path(args[0]).resolve()!=exe.resolve():
++                raise RuntimeError("Unexpected executable")
++            child=subprocess.Popen(["powershell.exe","-NoProfile","-File",
++                Path(__file__).with_name("scene_hidden.ps1"),"-Exe",exe,
++                "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","175",
++                "-ShotDir",tmp,"-ShotEvery","0","-StopFile",stop])
++            c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,
++                is_alive=lambda:child.poll() is None,timeout=15)
++            G.load_fixture(c,state,timeout=45)
++            c.call("frame_trace_config",enabled=True)
++            c.call("gprb_synctest",distance=7,region_set="gp-v29",hash_regions=False,
++                   start_frame=120,replay_path=str(log.resolve()),ports=3)
++            c.resume()
++            until=time.monotonic()+95
++            while time.monotonic()<until:
++                time.sleep(.25)
++                s=c.call("gprb_status")
++                if s["phase"] in ("ended","error","idle"):
++                    break
++            trace=c.call("frame_trace",since=120)["rows"]
++            actual={r[0]:r for r in trace}
++            print("Replay", "confirmed" if flat else "raw" if raw else "replay",s["phase"],
++                  len(trace),s.get("current_frame"),s.get("rollbacks"),flush=True)
++            if not trace or s["phase"]!="ended":
++                raise RuntimeError("Replay incomplete")
++            frames=range(121,final+1)
++            if any(f not in actual or f not in baseline for f in frames):
++                raise RuntimeError("Missing replay frames")
++            poses=[f for f in frames if actual[f][11][:12]!=baseline[f][11][:12]]
++            rng=[f for f in frames if actual[f][4:7]!=baseline[f][4:7]]
++            print("Compared",len(frames),"fighter differences",len(poses),poses[:1],
++                  "RNG differences",len(rng),rng[:1],flush=True)
++            return not poses and not rng and s.get("rollbacks")==expected
++        finally:
++            if c:
++                try:
++                    c.quit()
++                except Exception:
++                    pass
++                c.close()
++            stop.touch()
++            if child:
++                child.wait(timeout=20)
++            inst.cleanup(True)
++
++
++if __name__=="__main__":
++    parser=argparse.ArgumentParser()
++    parser.add_argument("folder",type=Path)
++    modes=parser.add_mutually_exclusive_group()
++    modes.add_argument("--flat",action="store_true")
++    modes.add_argument("--raw",action="store_true",help="Replay unmodified, even without the initial save")
++    args=parser.parse_args()
++    sys.exit(int(not run(args.folder,args.flat,args.raw)))
 diff --git a/game-code/PPOnline/tests/rollback_capture.cpp b/game-code/PPOnline/tests/rollback_capture.cpp
 new file mode 100644
 index 0000000..eab8850
@@ -5402,10 +5582,10 @@ index 0000000..36efad7
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..08f7539
+index 0000000..e199600
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,304 @@
+@@ -0,0 +1,306 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -5507,9 +5687,9 @@ index 0000000..08f7539
 +                        reverse="--pc-host" in forced)
 +    if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
 +    rematch="--rematch" in sys.argv
-+    if rematch and not (desktop and "--wii-host" in forced and
++    if rematch and not (desktop and forced and
 +                        {"--desktop-menu","--full-set","--stream"} <= set(sys.argv)):
-+        raise ValueError("rematch requires a full Wii-hosted desktop pair")
++        raise ValueError("rematch requires a full desktop pair with an assigned host")
 +    stages=[arg[8:] for arg in sys.argv if arg.startswith("--stage-")]
 +    fixed=0
 +    if stages:
@@ -5663,7 +5843,9 @@ index 0000000..08f7539
 +                    (folder/"0/network.log").write_text(part)
 +                    recording,=evidence.glob(f"pc-passes.bin*.m{index}")
 +                    (folder/recording.name).write_bytes(recording.read_bytes())
-+                    check_desktop_game(folder,part,fixed,sixth)
++                # Retain both games for diagnosis even if the first disagrees.
++                for index,part in enumerate((first,second)):
++                    check_desktop_game(evidence/f"game{index+1}",part,fixed,sixth)
 +            else:
 +                check_desktop_game(evidence,log,fixed,sixth)
 +        if "--full-set" in sys.argv and "--stream" in sys.argv:
@@ -5929,6 +6111,48 @@ index 0000000..0a67301
 +    def test_missing_return(self):
 +        with self.assertRaisesRegex(ValueError,"return to character select"):
 +            self.replay([[x for x in rows if not x.startswith("screen=2 ")] for rows in self.good])
++
++if __name__=="__main__":
++    unittest.main()
+diff --git a/game-code/PPOnline/tests/test_outcome_conflict.py b/game-code/PPOnline/tests/test_outcome_conflict.py
+new file mode 100644
+index 0000000..b6b4c80
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_outcome_conflict.py
+@@ -0,0 +1,36 @@
++"""Keep the earliest divergence when a later score is disputed."""
++import json
++from pathlib import Path
++import tempfile
++import unittest
++from mixed_trace import audit, OutcomeMismatch
++
++
++class Outcomes(unittest.TestCase):
++    def test_same_winner_different_damage_is_a_failure(self):
++        with tempfile.TemporaryDirectory() as tmp:
++            folder=Path(tmp)
++            (folder/"0").mkdir()
++            rows=[]
++            log=[]
++            for f in range(120,361):
++                log.append(f"state frame={f} rng=00000000,00000000,00000000")
++                players=[]
++                for port,stocks in enumerate((4,0)):
++                    damage=0x41e00000 if port and f==360 else 0
++                    action=int(port==0 and f==220)
++                    players.extend([0,damage,stocks,0,0,action])
++                    log.append(f"fighter port={port} stocks={stocks} gameframe={f} damage={damage:08x}")
++                    log.append(f"pose frame={f} port={port} x=00000000 y=00000000 lr=00000000 action=0")
++                rows.append([f,0,0,0,int(f==220),0,0,0,0,0,0,players])
++            log.append("final frame=360 stage=33 stocks=4,0 damage=00000000,41c8f5c3")
++            (folder/"0/network.log").write_text("\n".join(log))
++            (folder/"frames.json").write_text(json.dumps(rows))
++            with self.assertRaises(OutcomeMismatch) as dispute:
++                audit(folder)
++            self.assertEqual(dispute.exception.trace["firstDifference"],[(220,0)])
++            self.assertEqual(dispute.exception.trace["firstRngDifference"],[221])
++
 +
 +if __name__=="__main__":
 +    unittest.main()
