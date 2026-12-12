@@ -13,7 +13,26 @@ import tempfile
 import time
 
 
-def run(folder, flat, raw, disable_staling=False):
+def moves(c):
+    # P+ 3.2.1 ftOwner data + 0xcc8 passed into 808e006c by
+    # 808e0ff4. Only observe while paused in the private replay.
+    def valid(a,n):
+        return not a%4 and (0x80004000<=a<=0x81800000-n or 0x90000000<=a<=0x93400000-n)
+    entries=c.read_u32(0x80624780)
+    if not valid(entries,0x5c) or c.read_u32(entries+0x58)!=0:
+        return
+    owner=c.read_u32(entries+0x28)
+    if not valid(owner,4):
+        return
+    data=c.read_u32(owner)
+    if not valid(data,0xd41) or c.read_u32(data+0xcc8)!=0x80b23930:
+        return
+    index=c.read_u16(data+0xcd0)
+    head=(index>>11)%9
+    return f"{index:04x}",c.read_mem(data+0xcd4+head*12,8).hex(" ",4),c.read_u8(data+0xd40)
+
+
+def run(folder, flat, raw, disable_staling=False, trace_moves=False):
     root=Path(__file__).resolve().parents[3]
     sys.path[:0]=[str(root/"harness"),str(root/"harness/tools")]
     exe=Path(os.environ["APPDATA"])/"Brawl Online/netplay/Dolphin.exe"
@@ -97,9 +116,19 @@ def run(folder, flat, raw, disable_staling=False):
             c.call("gprb_synctest",distance=7,region_set="gp-v29",hash_regions=False,
                    start_frame=120,replay_path=str(log.resolve()),ports=3)
             c.resume()
+            prior=None
             until=time.monotonic()+95
             while time.monotonic()<until:
-                time.sleep(.25)
+                time.sleep(.12 if trace_moves else .25)
+                if trace_moves:
+                    c.pause()
+                    try:
+                        observed=moves(c)
+                        if observed and observed!=prior:
+                            print("Desktop queue",c.read_u32(0x901812a4),*observed,flush=True)
+                            prior=observed
+                    finally:
+                        c.resume()
                 s=c.call("gprb_status")
                 if s["phase"] in ("ended","error","idle"):
                     break
@@ -142,5 +171,7 @@ if __name__=="__main__":
     modes.add_argument("--raw",action="store_true",help="Replay unmodified, even without the initial save")
     modes.add_argument("--disable-staling",action="store_true",
                        help="Diagnostic only. Exit nonzero even if the modified replay agrees.")
+    parser.add_argument("--trace-moves",action="store_true",
+                        help="Sample repeated move history in a local 3.2.1 replay")
     args=parser.parse_args()
-    sys.exit(int(not run(args.folder,args.flat,args.raw,args.disable_staling)))
+    sys.exit(int(not run(args.folder,args.flat,args.raw,args.disable_staling,args.trace_moves)))

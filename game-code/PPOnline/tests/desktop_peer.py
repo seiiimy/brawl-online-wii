@@ -151,7 +151,14 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                         elif "--desktop-control" in sys.argv and evidence.name=="desktop-0":
                             c.pad_script(0,[{"main":[240,128],"hold":90},{"hold":10}]*42)
                         else:
-                            c.pad_script(0,([{"buttons":["A"],"hold":3},{"hold":17},
+                            approach=[]
+                            if "--approach" in sys.argv and "--pc-host" in sys.argv:
+                                p1=next(p for p in B.read_match_state(c.read_mem).players if p.port==0)
+                                if p1.x<0:
+                                    approach=[{"hold":128},{"main":[240,128],"hold":38},
+                                              {"hold":6},{"main":[48,128],"hold":2},{"hold":4}]
+                                print("Desktop approach",bool(approach),flush=True)
+                            c.pad_script(0,approach+([{"buttons":["A"],"hold":3},{"hold":17},
                                          {"buttons":["X"],"hold":2},{"hold":15},
                                          {"buttons":["A"],"hold":2},{"hold":35}]*50))
                     if status.get("desynced") or status.get("session_desyncs"):

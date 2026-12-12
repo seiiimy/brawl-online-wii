@@ -70,9 +70,10 @@ def relay(enabled,mixed=False):
         finally:
             stop.set()
             worker.join()
-        print("Relay packets to each side and dropped",stats)
+            print("Relay packets to each side and dropped",stats,flush=True)
+            if block or burst:
+                print("Wii sync replies seen and withheld",sync_seen,sync_lost,flush=True)
         if block or burst:
-            print("Wii sync replies seen and withheld",sync_seen,sync_lost)
             if sync_lost<3:
                 raise ValueError("targeted handshake loss not exercised")
         assert min(stats)>0, "test traffic did not cross the impairment relay"
@@ -100,6 +101,20 @@ def profile():
                     if attempt==29:
                         raise
                     time.sleep(1)
+
+def split_evidence(evidence):
+    source=evidence/"0/network.log"
+    if not source.is_file():
+        return
+    for index,part in enumerate(source.read_text().split("[BO-Wii] rematch game=2")[:2]):
+        folder=evidence/f"game{index+1}"
+        (folder/"0").mkdir(parents=True,exist_ok=True)
+        (folder/"0/network.log").write_text(part)
+        recordings=list(evidence.glob(f"pc-passes.bin*.m{index}"))
+        if len(recordings)==1:
+            recording=recordings[0]
+            (folder/recording.name).write_bytes(recording.read_bytes())
+
 
 def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False,desktop=False):
     forced={"--pc-host","--wii-host"}.intersection(sys.argv)
@@ -259,8 +274,14 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 return False
             # An on-time peer can consume every pad without a correction.
             return any("verified=600" in l and " hints=0" not in l for l in relevant)
-    with relay(jitter,desktop), ThreadPoolExecutor(2) as pool:
-        ok=list(pool.map(seat,(0,1)))
+    try:
+        with relay(jitter,desktop), ThreadPoolExecutor(2) as pool:
+            ok=list(pool.map(seat,(0,1)))
+    finally:
+        # Both processes have closed. Preserve partial evidence even
+        # when one side ended before the other or the barrier timed out.
+        if desktop and not control and rematch:
+            split_evidence(evidence)
     if control:
         if not all(ok):
             raise RuntimeError(f"Desktop control incomplete {ok}")
@@ -280,12 +301,6 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             log=(evidence/"0/network.log").read_text()
             if rematch:
                 first,second=log.split("[BO-Wii] rematch game=2")
-                for index,part in enumerate((first,second)):
-                    folder=evidence/f"game{index+1}"
-                    (folder/"0").mkdir(exist_ok=True)
-                    (folder/"0/network.log").write_text(part)
-                    recording,=evidence.glob(f"pc-passes.bin*.m{index}")
-                    (folder/recording.name).write_bytes(recording.read_bytes())
                 # Retain both games for diagnosis even if the first disagrees.
                 for index,part in enumerate((first,second)):
                     check_desktop_game(evidence/f"game{index+1}",part,fixed,sixth)

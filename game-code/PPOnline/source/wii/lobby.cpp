@@ -225,6 +225,9 @@ bool Lobby::nextGame(unsigned now) {
     local.stage=65535;
     remote=local;
     state=Present;
+    // The previous game's last input may precede the end banner by
+    // several seconds. Give the next CSS its own bounded interval.
+    heard=now;
     sent=now-50;
     return true;
 }

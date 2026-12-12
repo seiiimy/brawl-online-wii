@@ -945,6 +945,18 @@ namespace OnlineMatch {
 #ifdef WII_STAGING
             if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
                 OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
+                // P+ 3.2.1 repeated move history. Only log changed
+                // queue indices and populated records, never pointers.
+                if(p<2 && wii::traceDesktop() && isPtr(data+0xd40) && !(data&3)) {
+                    static u32 old[2];
+                    volatile u32* q=(volatile u32*)(data+0xcc8);
+                    if(q[0]==0x80b23930 && (frame==120 || old[p]!=q[2])) {
+                        old[p]=q[2];
+                        unsigned head=(old[p]>>27)%9;
+                        OSReport("[BO-Wii] queue f=%u p=%u index=%04x first=%08x,%08x mode=%02x record=%u\n",
+                            frame,p,unsigned(old[p]>>16),q[3+3*head],q[4+3*head],unsigned(*(u8*)(data+0xd40)),unsigned(*(u8*)(owner+0xa)));
+                    }
+                }
                 // Same read-only chain as the desktop harness read_entry.
                 u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
                 u32 acc=isPtr(fighter)?*(u32*)(fighter+0x60):0;

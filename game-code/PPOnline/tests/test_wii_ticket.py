@@ -114,6 +114,19 @@ API int exchange() {
     if(!lobby.inputs.sent) lobby.suggest(0x1020304,pad);
     return observed;
 }
+API int rematchTimer(unsigned now) {
+    static Transport channel{};
+    static Lobby test{};
+    channel.set(Playing);
+    test.net=&channel;
+    test.state=BothLocked;
+    test.inputsActive=test.agreed.configured=test.agreed.seeded=test.barrier.started=true;
+    test.heard=now-6900;
+    test.seen=true;
+    test.pongs=1;
+    return test.nextGame(now) && test.heard==now && !test.nextGame(now+1)
+        && test.step(now+7199)==Present && test.step(now+7200)==Silent;
+}
 API int room(unsigned now) { return lobby.step(now); }
 API int pick(unsigned kind) {
     static PPOM::Local local;
@@ -402,6 +415,9 @@ def fragments():
 fragments()
 
 def check_room():
+    for now in (12000,0xfffffff0,0,5):
+        assert client.rematchTimer(now)
+    print("PASS separate rematch timeout across clock wrap")
     pick=dict(css=3,kind=3,ready=True,costume=2,stage=65,asl=4,aslh=1,game=1,team=255,pv="00"*60)
     message=dict(t="st",v=1,host=False,slot=1,game="RSBE01",match=0,lock=pick)
     def check(obj,index=0):

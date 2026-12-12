@@ -35,6 +35,62 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 08:26 Phoenix
+
+Run 79 logged record=1 at F120 on both players. The first game matched
+2,782 fighter checks. Game two became Silent 5.115 seconds after entering
+the new lobby, before a second handshake. Lobby::nextGame kept the last
+heard timestamp from the previous game and spent some of its 7.2 second
+limit on the Game Set banner. The next game now starts its own timer.
+test_wii_ticket.py checked the final millisecond and expiry, including
+wrap and a rejected second reset. This timer change does not establish
+why a peer stopped being heard. Keep the rematch failure visible.
+
+### December 12 at 08:24 Phoenix
+
+Run 78 used --approach --lose-sync with the same private Direct flags
+and --save-countdown. Approach adds a dash and turn when desktop P1
+starts on the left. P2 took 4 damage at F664. A second grounded attack
+at F1034 disagreed for 175 checks, while all 1,365 controller frames
+and RNG matched. Game two matched 2,568 fighter observations. Desktop
+replay of game one matched all 1,363 frames including five rollbacks.
+The --trace-moves sampling saw P1 history change from 0000 to 4002
+(move id 1, serial 9) then 3804 (move id 1, serial 19). Wii recorded no
+such index changes. Both builds need to record attacks identically.
+
+Read-only diagnosis for the isolated 3.2.1 build. ftOwner data +0xcc8
+is passed to 808e006c at 808e0ff4. At 8081d9c8 the owner+0xa recording
+flag gates the call to 808dff80. The vtable slot at +0x54 is used by
+808e18f4 and 808e19d8. Compare the pending move data at data+0xc44 and
+the damage event path at 8081a274 before making any gameplay change.
+Do not replace stale damage with a hardcoded multiplier.
+
+### December 12 at 08:17 Phoenix
+
+Run 76 requested --friends --lose-sync --save-countdown with PC-hosted
+Direct stage 33 Classic jitter. Both handshakes started but a native
+gameplay abort prevented final relay totals. Run 77 independently verified
+the loss case. The relay withheld replies 4-6 of 13. Both Game Sets,
+5,508 fighter checks, 2,758 controller records and histories matched.
+Desktop memory warnings failed the overall check. P1 started on the left
+both times, so the repeated aerial was not exercised.
+
+Run 76 game one matched 2,884 checks. Game two reproduced the problem with
+the default toggle, flag 0x38 and first penalty 0.09 sampled throughout.
+P2 received 12 at F833 and 4 at F869. At F908 another aerial added 12 on
+Wii, 11.04 on desktop (8 percent reduction). All 1,794 compared pad records
+matched, but 1,597 fighter checks differed. PC reached Game Set. Native
+aborted at F1916 when the desktop stopped sending inputs. Replaying the
+private desktop countdown with --disable-staling matched all 3,592 Wii
+checks and RNG through the abort. Normal replay matched the original PC
+over 1,774 frames with four rollbacks. Keep both failures visible.
+
+The latest tests preserve partial evidence even on timeout and check
+failed starts, warning addresses, task mismatches and absence of valid
+starts separately from the test process exit code. Use test_mixed_gate.py.
+Add --trace-moves to replay_desktop.py to sample the attack history during
+offline playback. Do not infer parity from sparse sampling.
+
 ### December 12 at 08:09 Phoenix
 
 Run 73 (two games, --repeat-attack) stalled on the second start. Wii
