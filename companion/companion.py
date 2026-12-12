@@ -5,7 +5,7 @@ import queue
 import threading
 import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
-from card import inspect, prepare, download
+from card import inspect, prepare, download, PACKS
 
 def main():
     root=tk.Tk()
@@ -19,7 +19,7 @@ def main():
                    justify="left",anchor="w",wraplength=555)
         w.pack(fill="x",pady=4)
         return w
-    label("BRAWL ONLINE    /    WII  ?  PREVIEW",10,"#99acf9")
+    label("BRAWL ONLINE    /    WII    /    PREVIEW",10,"#99acf9")
     label("Prepare Project+ 3.2.1",21)
     label("Installs the official Wii base only. Online play is still in development.",10,"#ffd695")
     path=tk.StringVar()
@@ -47,6 +47,28 @@ def main():
         box.pack(side="left",padx=(0,16))
         combos.append(box)
     label("Disc and USB use the same Project+ Launcher. Bring your own US Brawl game. Existing files are preserved.",10)
+    source=tk.StringVar(value="Download or use verified cache")
+    available={}
+    def locate():
+        name=filedialog.askopenfilename(title="Choose the official Wii ZIP",filetypes=[("Project+ Wii ZIP","*.zip")])
+        if not name:
+            return
+        archive=Path(name)
+        for kind,(_,size,_) in PACKS.items():
+            if archive.stat().st_size==size:
+                available[kind]=archive
+                edition.set(kind)
+                return
+        messagebox.showerror("Wrong archive","Choose an official 3.2.1 Wii Lite or Full ZIP. Desktop releases cannot be used.")
+    def update_source(*args):
+        selected=available.get(edition.get())
+        source.set(selected.name if selected else "Download or use verified cache")
+    edition.trace_add("write",update_source)
+    assets=tk.Frame(panel,bg="#161825")
+    assets.pack(fill="x",pady=4)
+    local=ttk.Button(assets,text="Use existing ZIP...",command=locate)
+    local.pack(side="right")
+    tk.Label(assets,textvariable=source,bg="#161825",fg="#ebedf9",wraplength=390).pack(side="left")
     bar=ttk.Progressbar(panel,maximum=100)
     bar.pack(fill="x",pady=10)
     actions=tk.Frame(panel,bg="#161825")
@@ -66,7 +88,7 @@ def main():
             try:
                 cache=Path(os.getenv("LOCALAPPDATA",Path.home()))/"BrawlWii"/"downloads"
                 progress("Opening official release",0,1)
-                archive=download(cache,kind,lambda n,t:progress("Downloading Project+ "+kind,n,t))
+                archive=available.get(kind) or download(cache,kind,lambda n,t:progress("Downloading Project+ "+kind,n,t))
                 count=prepare(target,archive,kind,mode.startswith("Hackless"),write,progress)
                 if not write and count:
                     msg=f"{count} files missing. Choose Install to add them."
@@ -95,7 +117,7 @@ def main():
                     messagebox.showerror("Setup stopped",msg)
                 return
         root.after(100,poll)
-    buttons=[browse]
+    buttons=[browse,local]
     for name,write in [("Verify files",False),("Install missing files",True)]:
         b=ttk.Button(actions,text=name,command=lambda w=write:start(w),state="disabled")
         b.pack(side="right",padx=4)
@@ -105,7 +127,7 @@ def main():
         def smoke():
             root.update_idletasks()
             if (root.winfo_ismapped() and edition.get()=="Lite" and method.get()=="Disc"
-                    and all("disabled" in b.state() for b in buttons[1:])):
+                    and all("disabled" in b.state() for b in buttons[2:])):
                 root.destroy()
             else:
                 os._exit(1)

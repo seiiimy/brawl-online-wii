@@ -1,0 +1,340 @@
+diff --git a/launcher/src/dolphin/api.ts b/launcher/src/dolphin/api.ts
+index 1de7a05..c5112bb 100644
+--- a/launcher/src/dolphin/api.ts
++++ b/launcher/src/dolphin/api.ts
+@@ -17,6 +17,7 @@ import {
+   ipc_getChatKey,
+   ipc_getDolphinPaths,
+   ipc_getPPlusVersions,
++  ipc_wiiSetup,
+   ipc_getProjectPlus,
+   ipc_getRenderJobs,
+   ipc_hardResetDolphin,
+@@ -130,6 +131,10 @@ const dolphinApi: DolphinService = {
+     const { result } = await ipc_findMissingDlls.renderer!.trigger({ dolphinType });
+     return result.dlls;
+   },
++  async wiiSetup() {
++    const { result } = await ipc_wiiSetup.renderer!.trigger({});
++    return result.installed;
++  },
+   async getPPlusVersions() {
+     const { result } = await ipc_getPPlusVersions.renderer!.trigger({});
+     return result;
+diff --git a/launcher/src/dolphin/install/pplus_release.ts b/launcher/src/dolphin/install/pplus_release.ts
+index 81bfe00..05e1f2e 100644
+--- a/launcher/src/dolphin/install/pplus_release.ts
++++ b/launcher/src/dolphin/install/pplus_release.ts
+@@ -301,7 +301,7 @@ export type PPlusDownloadOptions = {
+  * received nothing fails (HTTP errors, no network). The sha256 check after it catches a bad part,
+  * which is then deleted.
+  */
+-async function downloadRelease(
++export async function downloadRelease(
+   release: PPlusRelease,
+   partPath: string,
+   downloadFile: Downloader,
+diff --git a/launcher/src/dolphin/install/wii_card.test.ts b/launcher/src/dolphin/install/wii_card.test.ts
+new file mode 100644
+index 0000000..d0ff6c8
+--- /dev/null
++++ b/launcher/src/dolphin/install/wii_card.test.ts
+@@ -0,0 +1,56 @@
++import fs from "fs";
++import os from "os";
++import path from "path";
++import { expect, it } from "vitest";
++
++import { prepareWiiCard } from "./wii_card";
++
++it("preserves an existing Project+ app before downloading", async () => {
++  const folder = await fs.promises.mkdtemp(path.join(os.tmpdir(), "bo-card-"));
++  try {
++    await fs.promises.mkdir(path.join(folder, "Apps", "Project+"), {
++      recursive: true,
++    });
++    await expect(prepareWiiCard(folder, folder, "Lite", false)).rejects.toThrow(
++      "clean folder"
++    );
++    expect(await fs.promises.readdir(folder)).toEqual(["Apps"]);
++  } finally {
++    await fs.promises.rm(folder, { recursive: true });
++  }
++});
++
++for (const edition of ["Lite", "Full"] as const) {
++  it.skipIf(!process.env.WII_ARCHIVE_CACHE)(
++    "verifies and stages " + edition,
++    async () => {
++      const folder = await fs.promises.mkdtemp(
++        path.join(os.tmpdir(), "bo-card-")
++      );
++      try {
++        await fs.promises.mkdir(path.join(folder, "apps", "other"), {
++          recursive: true,
++        });
++        await prepareWiiCard(
++          folder,
++          process.env.WII_ARCHIVE_CACHE!,
++          edition,
++          edition === "Lite"
++        );
++        expect(fs.existsSync(path.join(folder, "apps/other"))).toBe(true);
++        expect(fs.existsSync(path.join(folder, "private"))).toBe(
++          edition === "Lite"
++        );
++        expect(fs.existsSync(path.join(folder, "Project+/RSBE01.GCT"))).toBe(
++          true
++        );
++        expect(fs.existsSync(path.join(folder, "apps/project+/boot.dol"))).toBe(
++          true
++        );
++      } finally {
++        await fs.promises.rm(folder, { recursive: true });
++      }
++    },
++    600000
++  );
++}
+diff --git a/launcher/src/dolphin/install/wii_card.ts b/launcher/src/dolphin/install/wii_card.ts
+new file mode 100644
+index 0000000..db98ecf
+--- /dev/null
++++ b/launcher/src/dolphin/install/wii_card.ts
+@@ -0,0 +1,118 @@
++import fs from "fs";
++import { async as AsyncStreamZip } from "node-stream-zip";
++import path from "path";
++import { pipeline } from "stream/promises";
++import { download } from "utils/download";
++
++import { ensureFreeSpace } from "./disk_space";
++import { downloadRelease, verifyReleaseZip } from "./pplus_release";
++
++const base =
++  "https://github.com/Project-Plus-Development-Team/PPlusReleases/releases/download/v3.2.1/";
++const releases = {
++  Lite: {
++    version: "v3.2.1",
++    url: base + "Project%2B.v3.2.1.Wii.Lite.zip",
++    size: 1561917280,
++    sha256: "1691cc998b1244604e9ff3b0d82ac07111d6e388ffcc618e58d788b7be5012df",
++  },
++  Full: {
++    version: "v3.2.1",
++    url: base + "Project%2B.v3.2.1.Wii.zip",
++    size: 1783415433,
++    sha256: "3a2e032d02d5ee729af5286592126a8ef0d21113639f0c9f71e43e5a713992a4",
++  },
++};
++
++// Only the main process supplies the destination. Never open or modify the desktop SD image.
++export async function prepareWiiCard(
++  root: string,
++  cache: string,
++  edition: "Lite" | "Full",
++  hackless: boolean
++) {
++  const release = releases[edition];
++  const folder = await fs.promises.realpath(root);
++  const check = async () => {
++    const existing = await fs.promises.readdir(folder, { withFileTypes: true });
++    const apps = existing.find((entry) => entry.name.toLowerCase() === "apps");
++    const appFolder = path.join(folder, apps?.name ?? "apps");
++    if (
++      existing.some((entry) =>
++        ["project+", ...(hackless ? ["private"] : [])].includes(
++          entry.name.toLowerCase()
++        )
++      ) ||
++      (apps &&
++        (!apps.isDirectory() ||
++          apps.isSymbolicLink() ||
++          (await fs.promises.readdir(appFolder)).some(
++            (name) => name.toLowerCase() === "project+"
++          )))
++    ) {
++      throw new Error(
++        "Choose a clean folder. Existing Wii files will be preserved."
++      );
++    }
++    return appFolder;
++  };
++  await check();
++  await fs.promises.mkdir(cache, { recursive: true });
++  const file = path.join(cache, decodeURIComponent(path.basename(release.url)));
++  const partial = file + ".part";
++  if (!fs.existsSync(file)) {
++    await ensureFreeSpace(cache, release.size, "Project+ Wii download");
++    await downloadRelease(release, partial, download, undefined, () => {});
++    try {
++      await verifyReleaseZip(partial, release);
++    } catch (error) {
++      await fs.promises.unlink(partial);
++      throw error;
++    }
++    await fs.promises.rename(partial, file);
++  } else {
++    await verifyReleaseZip(file, release);
++  }
++  await check();
++  await ensureFreeSpace(folder, 2300000000, "Project+ Wii files");
++  const zip = new AsyncStreamZip({ file, storeEntries: true });
++  const stage = await fs.promises.mkdtemp(path.join(folder, ".pplus-"));
++  try {
++    const entries = Object.values(await zip.entries());
++    for (const entry of entries) {
++      if (entry.isDirectory) continue;
++      const parts = entry.name.split("/").slice(1);
++      if (parts[0] === "private" && !hackless) continue;
++      if (
++        !["Project+", "apps", "private"].includes(parts[0]) ||
++        parts.some((p) => !p || p === "." || p === ".." || /[\\:]/.test(p))
++      ) {
++        throw new Error("Unexpected Project+ Wii release path.");
++      }
++      const dest = path.join(stage, ...parts);
++      await fs.promises.mkdir(path.dirname(dest), { recursive: true });
++      await pipeline(
++        await zip.stream(entry.name),
++        fs.createWriteStream(dest, { flags: "wx" })
++      );
++    }
++    await fs.promises.access(path.join(stage, "apps/project+/boot.dol"));
++    await fs.promises.access(path.join(stage, "Project+/RSBE01.GCT"));
++    const appFolder = await check();
++    await fs.promises.mkdir(appFolder, { recursive: true });
++    const jobs = ["Project+", ...(hackless ? ["private"] : [])].map((name) => [
++      path.join(stage, name),
++      path.join(folder, name),
++    ]);
++    jobs.push([
++      path.join(stage, "apps/project+"),
++      path.join(appFolder, "project+"),
++    ]);
++    for (const [source, dest] of jobs) {
++      await fs.promises.rename(source, dest);
++    }
++  } finally {
++    await zip.close();
++    await fs.promises.rm(stage, { recursive: true, force: true });
++  }
++}
+diff --git a/launcher/src/dolphin/ipc.ts b/launcher/src/dolphin/ipc.ts
+index 4332d57..c2e0037 100644
+--- a/launcher/src/dolphin/ipc.ts
++++ b/launcher/src/dolphin/ipc.ts
+@@ -127,6 +127,8 @@ export const ipc_playHighlights = makeEndpoint.main(
+   <ReplayPlayResult>_,
+ );
+ 
++export const ipc_wiiSetup = makeEndpoint.main("wiiSetup", <EmptyPayload>_, <{ installed: boolean }>_);
++
+ export const ipc_getPPlusVersions = makeEndpoint.main("getPPlusVersions", <EmptyPayload>_, <PPlusVersionsInfo>_);
+ 
+ export const ipc_preparePPlusRelease = makeEndpoint.main(
+diff --git a/launcher/src/dolphin/setup.ts b/launcher/src/dolphin/setup.ts
+index 1421c06..4605b81 100644
+--- a/launcher/src/dolphin/setup.ts
++++ b/launcher/src/dolphin/setup.ts
+@@ -1,7 +1,8 @@
+ import { chatKeyExpression } from "@common/chat_key";
+ import { DOLPHIN_ONLINE_DIR } from "@common/product";
+ import { matchFrames } from "@replays/highlights/match_frames";
+-import { shell } from "electron";
++import { app, dialog, shell } from "electron";
++import { prepareWiiCard } from "./install/wii_card";
+ import log from "electron-log";
+ import isEqual from "lodash/isEqual";
+ import { mkdir, readFile } from "node:fs/promises";
+@@ -23,6 +24,7 @@ import {
+   ipc_getChatKey,
+   ipc_getDolphinPaths,
+   ipc_getPPlusVersions,
++  ipc_wiiSetup,
+   ipc_getProjectPlus,
+   ipc_getRenderJobs,
+   ipc_hardResetDolphin,
+@@ -272,6 +274,28 @@ export default function setupDolphinIpc({ dolphinManager }: { dolphinManager: Do
+     return { dlls };
+   });
+ 
++  let installingWii = false;
++  ipc_wiiSetup.main!.handle(async () => {
++    if (installingWii) return { installed: false };
++    installingWii = true;
++    try {
++      const { response } = await dialog.showMessageBox({
++        message: "Prepare Project+ 3.2.1 for Wii",
++        detail: "Offline base only. Disc and USB share the Homebrew Channel launcher. Use a clean FAT32 card or staging folder. Allow 2.3 GB on the card and 1.8 GB for the download.",
++        buttons: ["Lite", "Full", "Lite (hackless)", "Full (hackless)", "Cancel"],
++        cancelId: 4,
++      });
++      if (response === 4) return { installed: false };
++      const choice = await dialog.showOpenDialog({ title: "Choose a clean Wii card or staging folder", properties: ["openDirectory", "createDirectory"] });
++      if (choice.canceled || !choice.filePaths[0]) return { installed: false };
++      await prepareWiiCard(choice.filePaths[0], app.getPath("userData"), response % 2 ? "Full" : "Lite", response >= 2);
++      await dialog.showMessageBox({ message: "Project+ Wii files are ready", detail: choice.filePaths[0] });
++      return { installed: true };
++    } finally {
++      installingWii = false;
++    }
++  });
++
+   ipc_getPPlusVersions.main!.handle(async () => {
+     return await dolphinManager.pplusVersionStates();
+   });
+diff --git a/launcher/src/dolphin/types.ts b/launcher/src/dolphin/types.ts
+index a9f4a15..7484fcc 100644
+--- a/launcher/src/dolphin/types.ts
++++ b/launcher/src/dolphin/types.ts
+@@ -547,6 +547,7 @@ export interface DolphinService {
+   /** Windows: the DLLs that kept this Dolphin from starting (exit 0xC0000135 / 0xC000007B). */
+   findMissingDlls(dolphinType: DolphinLaunchType): Promise<MissingDll[]>;
+   /** The launcher's Project+ release and the older ones for replays. */
++  wiiSetup(): Promise<boolean>;
+   getPPlusVersions(): Promise<PPlusVersionsInfo>;
+   /**
+    * Gets an older release ready for replays: downloaded, or taken from `importFrom` (a Project+
+diff --git a/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx b/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx
+index 01ec831..ef60727 100644
+--- a/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx
++++ b/launcher/src/renderer/pages/settings/mod_versions/mod_versions_page.tsx
+@@ -20,6 +20,7 @@ import { useToasts } from "@/lib/hooks/use_toasts";
+ import { refreshPPlusVersions, usePPlusVersions } from "@/lib/pplus/use_pplus_versions";
+ import { ensureReplayRelease } from "@/lib/pplus/with_replay_version";
+ 
++import { SettingButton } from "../settings_kit";
+ import type { VersionGame, VersionRow } from "./mod_versions_model";
+ import { buildVersionGames } from "./mod_versions_model";
+ import { ModVersionsView } from "./mod_versions_view";
+@@ -124,6 +125,10 @@ export const ModVersionsPage = React.memo(function ModVersionsPage() {
+     game.id && void openGameFolder(game.id).catch((err: unknown) => showError(err));
+ 
+   return (
++    <>
++    <SettingButton disabled={busy} onClick={() => void run(() => window.electron.dolphin.wiiSetup())}>
++      Prepare Wii SD card (offline Project+)
++    </SettingButton>
+     <ModVersionsView
+       games={list}
+       coversUrl={games?.coversUrl ?? null}
+@@ -135,5 +140,6 @@ export const ModVersionsPage = React.memo(function ModVersionsPage() {
+       onDeleteGame={deleteGame}
+       onOpenFolder={openFolder}
+     />
++    </>
+   );
+ });
+diff --git a/launcher/src/renderer/services/dolphin/dolphin.service.mock.ts b/launcher/src/renderer/services/dolphin/dolphin.service.mock.ts
+index 7751fc7..eab4e02 100644
+--- a/launcher/src/renderer/services/dolphin/dolphin.service.mock.ts
++++ b/launcher/src/renderer/services/dolphin/dolphin.service.mock.ts
+@@ -151,6 +151,7 @@ class MockDolphinClient implements DolphinService {
+   }
+ 
+   @delayAndMaybeError(SHOULD_ERROR)
++  async wiiSetup() { return false; }
+   async getPPlusVersions(): Promise<{ current: string; states: PPlusVersionInfo[] }> {
+     const state = (release: string, current: boolean): PPlusVersionInfo => ({
+       release,

@@ -50,6 +50,25 @@ for PostgreSQL, ENet and Rust requirements. Recorded results include
   after matchmaking. Synthetic 2-1 Direct and Unranked reports remained
   2-1 after retries. Signup and phone pairing were not exercised.
 
+## Optional launcher SD setup
+
+Apply `wii-setup.patch` to the same pinned upstream tree with git apply.
+Open Settings > Mod Versions > Prepare Wii SD card (offline Project+).
+The native file picker stays in the main process. Choose a clean destination
+with 2.3 GB available. Existing unrelated Homebrew apps are preserved.
+Use the standalone Windows companion for individual missing-file repair.
+The launcher reuses the upstream resumable download and SHA-256 verifier
+and installs from the two official Wii archives. It never uses desktop sd.raw.
+
+TypeScript passed. From the launcher directory, set WII_ARCHIVE_CACHE to
+the directory containing the two pinned archives and run Vitest with
+src/dolphin/install/wii_card.test.ts and
+src/renderer/pages/match_history/match_history_page.test.tsx.
+All 20 tests passed, including real extraction of Lite with hackless files
+and Full without them. The installer tests used cached archives. The
+launcher dialogs and the direct launcher download need a manual UI pass.
+The English text needs translation before an upstream release.
+
 ## Optional upstream badge
 
 Apply wii-history.patch separately on Sarah's pin and rebuild accounts
@@ -106,11 +125,20 @@ The first Unranked run confirmed 600 frames per side and reached correction
 depth seven with 2 and 11 stalls. The test process reported a cleanup
 failure after both checks passed. Windows retained a D3D cache lock. The
 harness now removes the test card first and retries locked cache cleanup.
+The repeat passed including cleanup. The relay saw 3831 and 5400 packets
+and dropped 182. Both sides confirmed 600 frames, received 567 and 573
+accepted hints, made 307 and 319 corrections and stalled 3 and 0 times.
+The non-staging REL also linked successfully at 399288 bytes, requesting
+427004 of 600000. This is a development build without a live account path.
 
 Desktop auto delay on simulated LAN reached Game Set twice, with 2606
 and 3698 matching checksums. The first auto bad_wifi attempt timed out
 before Game Set with 3522 matching checksums. Both peers timed out on
-the rematch. Inspect desktop-results.json even if the script exits zero.
+the rematch. A separate bad_wifi run with a 240-second timeout and no
+other emulator pairs reached Game Set twice with 533 rollbacks and zero
+mismatches. The original timeout remains unexplained. Across the complete
+desktop log, 31710 checksums and 31630 pad samples matched. Six games
+reached Game Set. Inspect desktop-results.json even if the script exits zero.
 
 ## Required before a Wii test
 

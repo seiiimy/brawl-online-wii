@@ -2,15 +2,20 @@
 
 Consulta [HANDOFF.md](HANDOFF.md) antes de instalar o probar.
 
-[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-1)
-con la aplicaci?n para Windows. Elige Lite o Full y una carpeta vac?a.
-El mismo lanzador sirve para disco y USB. La opci?n hackless a?ade la carpeta
-`private`. Solo se instala la base sin conexi?n. No copies la tarjeta virtual
+[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-2)
+con la aplicación para Windows. Elige Lite o Full y una carpeta vacía.
+El mismo lanzador sirve para disco y USB. La opción hackless añade la carpeta
+`private`. Solo se instala la base sin conexión. No copies la tarjeta virtual
 de Dolphin a la consola.
 
 Prototipo experimental de Project+ para Wii. Todavía no permite jugar en línea.
 
 El parche `wii-native.patch` contiene los cambios de compilación, el codificador de mensajes JSON para hello, Direct y Unranked y el transporte UDP y el cliente ENet de búsqueda 1v1 con sus pruebas en Windows. La carpeta `game-code` incluye los archivos modificados para revisarlos por separado.
+
+Para probar la integración opcional en el lanzador de Sarah, aplica
+`wii-setup.patch` y abre Settings > Mod Versions > Prepare Wii SD card.
+`wii-history.patch` agrega el indicador de Wii al historial de partidas.
+Los tres parches se pueden aplicar juntos en la revisión indicada.
 
 ## Aplicar sobre el código original
 

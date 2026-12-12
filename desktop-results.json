@@ -764,5 +764,223 @@
     "pads": null,
     "peers": [],
     "error": "RuntimeError: session did not start: ['ended peer timed out', 'ended peer timed out']"
+  },
+  {
+    "session": "wifiretry",
+    "preset": "bad_wifi",
+    "delay": "auto",
+    "index": 0,
+    "setup": {
+      "chars": [
+        "fox",
+        "falco"
+      ],
+      "stage": "battlefield"
+    },
+    "gameSetFrame": 2025,
+    "traceDiverged": null,
+    "checksums": {
+      "compared": 1909,
+      "from": 0,
+      "to": 1908,
+      "mismatches": 0,
+      "first_mismatch": null,
+      "first_rows": null
+    },
+    "pads": {
+      "compared": 1899,
+      "mismatches": 0,
+      "first": [],
+      "first_rows": null
+    },
+    "peers": [
+      {
+        "current_frame": 1924,
+        "region_bytes": 59962084,
+        "frames_resimulated": 222,
+        "rollbacks": 97,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 51,
+          "checked": 991,
+          "crossings": 143,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 29,
+          "hurt": 0,
+          "ignored": 0,
+          "local_changes": 218,
+          "received": 145,
+          "reports": 22441,
+          "sample_gap_us": 62049896,
+          "sample_gap_us_max": 4240243,
+          "sample_gap_us_sq": 73935032329632,
+          "sample_gaps": 22440,
+          "sample_us": 5734314,
+          "sample_us_max": 1045957,
+          "samples": 22441,
+          "sent": 143,
+          "shown_wrong": 168,
+          "stale": 0,
+          "too_late": 3867,
+          "undecoded": 0,
+          "worse": 2,
+          "wrong": 103
+        },
+        "input_delay": 2,
+        "stall_polls": 21606
+      },
+      {
+        "current_frame": 1924,
+        "region_bytes": 59962084,
+        "frames_resimulated": 438,
+        "rollbacks": 152,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 90,
+          "checked": 1470,
+          "crossings": 148,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 22,
+          "hurt": 0,
+          "ignored": 0,
+          "local_changes": 220,
+          "received": 140,
+          "reports": 23602,
+          "sample_gap_us": 62096942,
+          "sample_gap_us_max": 12321242,
+          "sample_gap_us_sq": 186008592138332,
+          "sample_gaps": 23601,
+          "sample_us": 6613084,
+          "sample_us_max": 3061316,
+          "samples": 23602,
+          "sent": 148,
+          "shown_wrong": 341,
+          "stale": 0,
+          "too_late": 5558,
+          "undecoded": 0,
+          "worse": 0,
+          "wrong": 160
+        },
+        "input_delay": 1,
+        "stall_polls": 70207
+      }
+    ]
+  },
+  {
+    "session": "wifiretry",
+    "preset": "bad_wifi",
+    "delay": "auto",
+    "index": 1,
+    "setup": {
+      "chars": [
+        "mario",
+        "marth"
+      ],
+      "stage": "final_destination"
+    },
+    "gameSetFrame": 3814,
+    "traceDiverged": null,
+    "checksums": {
+      "compared": 3698,
+      "from": 0,
+      "to": 3697,
+      "mismatches": 0,
+      "first_mismatch": null,
+      "first_rows": null
+    },
+    "pads": {
+      "compared": 3689,
+      "mismatches": 0,
+      "first": [],
+      "first_rows": null
+    },
+    "peers": [
+      {
+        "current_frame": 3713,
+        "region_bytes": 59955232,
+        "frames_resimulated": 254,
+        "rollbacks": 148,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 191,
+          "checked": 2093,
+          "crossings": 407,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 109,
+          "hurt": 0,
+          "ignored": 0,
+          "local_changes": 419,
+          "received": 380,
+          "reports": 57449,
+          "sample_gap_us": 64476173,
+          "sample_gap_us_max": 153774,
+          "sample_gap_us_sq": 213853768755,
+          "sample_gaps": 59453,
+          "sample_us": 1862765,
+          "sample_us_max": 35530,
+          "samples": 59454,
+          "sent": 407,
+          "shown_wrong": 201,
+          "stale": 0,
+          "too_late": 1511,
+          "undecoded": 0,
+          "worse": 0,
+          "wrong": 152
+        },
+        "input_delay": 2,
+        "stall_polls": 3398
+      },
+      {
+        "current_frame": 3713,
+        "region_bytes": 59955232,
+        "frames_resimulated": 249,
+        "rollbacks": 136,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 176,
+          "checked": 1969,
+          "crossings": 383,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 105,
+          "hurt": 0,
+          "ignored": 0,
+          "local_changes": 399,
+          "received": 396,
+          "reports": 57172,
+          "sample_gap_us": 64487467,
+          "sample_gap_us_max": 55304,
+          "sample_gap_us_sq": 119592949479,
+          "sample_gaps": 59204,
+          "sample_us": 1732083,
+          "sample_us_max": 13405,
+          "samples": 59205,
+          "sent": 383,
+          "shown_wrong": 193,
+          "stale": 0,
+          "too_late": 1283,
+          "undecoded": 0,
+          "worse": 1,
+          "wrong": 138
+        },
+        "input_delay": 2,
+        "stall_polls": 2415
+      }
+    ]
   }
 ]

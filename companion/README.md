@@ -1,13 +1,15 @@
 # Project+ Wii card setup preview
 
-Use **BrawlWiiSetup.exe** on Windows or run `py -3.12 companion.py`.
+Use [BrawlWiiSetup.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/pplus-setup-preview-2) on Windows or run `py -3.12 companion.py`.
 The app installs the official Project+ 3.2.1 Wii base. The network plugin
 is still under test and is excluded. This download contains no game data.
 
 1. Choose the root of a FAT32 SD card or a clean folder for staging.
    Copy the contents of a staging folder to the card root when ready.
    Keep the desktop Netplay image separate.
-2. Pick Lite or Full. For the Homebrew Channel use Disc or USB.
+2. Pick Lite or Full. If you already downloaded the official 3.2.1 Wii
+   archive, choose Use existing ZIP. The app selects the edition by size,
+   then verifies its SHA-256 before installing. For the Homebrew Channel use Disc or USB.
    Both use the same official Project+ Launcher. Select Hackless only
    to include the separate private directory for disc loading.
 3. Choose Install missing files. The first download is about 1.6 or 1.8 GB.
