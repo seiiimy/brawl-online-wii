@@ -109,3 +109,15 @@ def pad_checks(evidence,export=None,*,both=False):
     if export is not None:
         export.write_bytes(b"".join(confirmed[i] for i in range(count)))
     return dict(compared=count,firstMismatch=None,resimulated=corrections)
+
+
+def check_journal(log, inputs):
+    """Verify every complete 240-tick audit interval in one game."""
+    rows=[tuple(map(int,row)) for row in re.findall(
+        r"\[BO-Wii\] journal windows=(\d+) blocks=(\d+) peakTicks=(\d+)",log)]
+    expected=(inputs-120)//240
+    if ("journal mismatch" in log or expected<1 or len(rows)<expected or
+        any(w!=(i+1)*30 or peak<=0 for i,(w,blocks,peak) in enumerate(rows)) or
+        any(a[1]>b[1] or a[2]>b[2] for a,b in zip(rows,rows[1:])) or rows[-1][1]==0):
+        raise ValueError("missing or inconsistent fighter journal observations")
+    return dict(windows=rows[-1][0],blocks=rows[-1][1],peakTicks=rows[-1][2])

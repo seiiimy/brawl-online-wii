@@ -190,6 +190,12 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                      ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
             (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
+            if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
+                addresses=re.findall(r"(?:SRR0|DAR|DSISR|PC)\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})",log)
+                print("Wii fault addresses",addresses[-12:])
+                raise ValueError("Wii memory fault")
+            if "[BO-Wii] journal mismatch" in log:
+                raise ValueError("PowerPC undo journal mismatch")
             if controllers or mixed_classic:
                 from check_match import validate_control
                 rounds=log.split("[BO-Wii] rematch game=2")
@@ -208,10 +214,6 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             if desktop:
                 print("Wii states",[line.split("[BO-Wii] ")[-1] for line in relevant
                      if "[BO-Wii] ticket=" in line or "desktop lobby" in line])
-                if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
-                    addresses=re.findall(r"(?:SRR0|DAR|DSISR|PC)\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})",log)
-                    print("Wii fault addresses",addresses[-12:])
-                    raise ValueError("Wii memory fault")
                 if "--desktop-menu" in sys.argv and "desktop match frame=" not in log:
                     raise ValueError("Wii gameplay entry missing")
                 if forced and f"desktop lobby host={int('--wii-host' in forced)} " not in log:
@@ -284,11 +286,12 @@ def check_desktop_game(evidence,log,fixed,sixth):
         raise ValueError("Wii hash disagrees with the desktop")
     print("PASS desktop barrier and native setup",size,"bytes")
     if "--stream" in sys.argv:
-        from mixed_trace import audit,pad_checks
+        from mixed_trace import audit,pad_checks,check_journal
         trace=audit(evidence)
         print("Desktop fighter comparison",trace,flush=True)
         pads=pad_checks(evidence,both="--both-pads" in sys.argv)
         print("Desktop controller comparison",pads,flush=True)
+        print("Wii journal",check_journal(log,pads["compared"]),flush=True)
         if "--full-set" in sys.argv:
             deciding=int((evidence/"desktop-set").read_text())
             if deciding<360 or pads["compared"]<=deciding:

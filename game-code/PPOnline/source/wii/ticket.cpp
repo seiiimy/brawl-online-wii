@@ -117,6 +117,13 @@ int enet_socket_receive(ENetSocket,ENetAddress* a,ENetBuffer* v,size_t count) {
 }
 
 namespace wii {
+#ifdef WII_STAGING
+// finish(RawReady) has destroyed ENet and zeroed the allocator. It stays
+// idle for the lifetime of the raw peer. Never lend it to an active host.
+unsigned char* journalStorage(unsigned bytes) {
+    return !host && state==RawReady && bytes<=sizeof(pool) ? pool : nullptr;
+}
+#endif
 TicketState beginTicket(Transport& net,unsigned now,const Identity& user,Request mode,
                         const char* lan,const unsigned char* code,unsigned count) {
     if(host || state==Draining) return state;

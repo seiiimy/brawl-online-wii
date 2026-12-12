@@ -35,6 +35,38 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 07:30 Phoenix
+
+New staging-only PowerPC undo audit. Every eight ticks after tick 120,
+mirror a rotating 2 KiB section from alternating fighter heaps. Compare
+each transition, preserve the previous 64-byte blocks, undo all seven steps
+and compare XXH3 against each saved digest. The test never restores into
+live game memory or suppresses the wait for confirmed controllers.
+
+Runs 64 and 65 requested 581,068 and 529,220 bytes for the native plugin.
+Both faulted before match entry, even though the desktop build limit was
+600,000. A native build warning now starts at 512 KiB. This is a diagnostic
+threshold, not a known safe limit. Run 66 instead reused part of the cleared
+ENet allocator after the ticket host was destroyed. It requested 512,028
+bytes and entered both games. Heap pressure is a hypothesis for the two
+earlier failures.
+
+Run 66 added --classic --jitter to run 63. The Direct pair verified 300
+seven-frame windows, including 41 changed blocks. Peak audit time in
+emulated timebase ticks was 28,170. Across 458 drops all 5,602 fighter
+checks, RNG observations and 2,805 controller frames agreed. Histories,
+companion displays and independent sign-out passed. Desktop warnings remain.
+This sparse mirror does not cover the whole game state or establish timing
+on hardware. The Wii still waits for confirmed inputs.
+
+Run 67 repeated run 62 with the new audit. Through 488 drops all 6,140
+fighter checks, RNG observations and 3,074 controller frames matched. The
+audit checked 300 windows with 45 changed blocks. Desktop memory warnings
+still fail the overall test. Peak waits through tick 1,200 were 263 ms and
+242 ms. Suggestions helped on 123 inputs and hurt on one. Early Classic
+samples consumed by tick 1,200 were 1,081 and 1,069. The same history and
+independent logout checks passed. See rematch-results.json, last two sets.
+
 ### December 12 at 07:23 Phoenix
 
 Run 63 completed a Direct rematch on Smashville using the same flags as

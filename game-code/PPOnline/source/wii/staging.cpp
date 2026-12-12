@@ -1,5 +1,6 @@
 #ifdef WII_STAGING
 #include "wii/menu.h"
+#include "wii/journal.h"
 #include "wii/menu_key.h"
 #include "wii/task_order.h"
 #include "wii/early.h"
@@ -203,6 +204,62 @@ static unsigned clockMs;
 static bool validRange(unsigned addr,unsigned n) {
     return !(addr&3) && ((addr>=0x80004000 && addr<=0x81800000-n) ||
                          (addr>=0x90000000 && addr<=0x93400000-n));
+}
+// Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
+// restore operations target the private mirror, never live game memory.
+unsigned char* journalStorage(unsigned);
+static bool auditJournal(unsigned tick) {
+    using Undo=Journal<64>;
+    enum { Size=2048, Blocks=Size/64 };
+    static Undo undo;
+    auto storage=journalStorage(sizeof(Undo::Entry)*7*Blocks+Size+Blocks/8);
+    if(!storage) return false;
+    auto pool=(Undo::Entry*)storage;
+    auto mirror=storage+sizeof(Undo::Entry)*7*Blocks;
+    auto bitmap=mirror+Size;
+    static unsigned long long previous[7];
+    static unsigned start,bytes,changes,peak,windows;
+    if(tick<120) return true;
+    unsigned stamp;
+    asm volatile("mftb %0":"=r"(stamp));
+    unsigned pass=(tick-120)%8, group=(tick-120)/8;
+    // g_HeapInfos, RSBE01. Fighter1Instance / Fighter2Instance in sr_common.h.
+    const auto info=(volatile unsigned*)(0x80494958+(0x1b+(group&1))*16);
+    unsigned addr=info[1], length=info[2];
+    if(!length || length>0x400000 || !validRange(addr,length) || length%64) return false;
+    unsigned offset=((group/2)%((length+Size-1)/Size))*Size;
+    unsigned n=length-offset<Size?length-offset:Size;
+    const auto live=(const unsigned char*)(addr+offset);
+    if(!pass) {
+        if(!group) changes=peak=windows=0;
+        if(!undo.init(mirror,n,pool,7*Blocks,bitmap,Blocks/8)) return false;
+        start=addr+offset; bytes=n;
+        memcpy(mirror,live,n);
+    } else {
+        int f=pass-1;
+        if(start!=addr+offset || bytes!=n || !undo.begin(f,f)) return false;
+        previous[f]=XXH3_64bits(mirror,n);
+        for(unsigned pos=0;pos<n;pos+=64) {
+            unsigned j=0;
+            while(j<64 && mirror[pos+j]==live[pos+j]) ++j;
+            if(j==64) continue;
+            if(!undo.before(pos,64)) return false;
+            memcpy(mirror+pos,live+pos,64);
+            ++changes;
+        }
+        if(XXH3_64bits(mirror,n)!=XXH3_64bits(live,n)) return false;
+        if(pass==7) {
+            for(int k=6;k>=0;--k)
+                if(!undo.restore(k,k) || XXH3_64bits(mirror,n)!=previous[k]) return false;
+            ++windows;
+        }
+    }
+    unsigned end;
+    asm volatile("mftb %0":"=r"(end));
+    if(end-stamp>peak) peak=end-stamp;
+    if(pass==7 && windows%30==0)
+        OSReport("[BO-Wii] journal windows=%u blocks=%u peakTicks=%u\n",windows,changes,peak);
+    return true;
 }
 static bool syncGame(unsigned frameNo) {
     unsigned app=*(volatile unsigned*)0x8059ffac;
@@ -722,6 +779,11 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             OSReport("[BO-Wii] samples tick=%u reads=%u changes=%u hints=%u misses=%u sent=%u\n",
                      tick,published,changed,gameplayHints,misses,__atomic_load_n(&passSent,__ATOMIC_ACQUIRE));
         }
+    }
+    if(desktop && !auditJournal(tick)) {
+        OSReport("[BO-Wii] journal mismatch tick=%u\n",tick);
+        failed=true;
+        return;
     }
     Link::sanitize(slots[0]);
     Link::sanitize(slots[1]);
