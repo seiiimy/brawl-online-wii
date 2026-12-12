@@ -11,7 +11,7 @@ static Transport net;
 static Link& wi=link1v1;
 static char remote[]="p1";
 static int compressed,plain;
-static unsigned scenario,duplicates,drops,lastDrop;
+static unsigned scenario,duplicates,drops,lastDrop,syncDrops,withheld;
 static unsigned mix(unsigned v) {
     v^=v>>16; v*=0x7feb352d; v^=v>>15; v*=0x846ca68b; return v^(v>>16);
 }
@@ -34,6 +34,14 @@ static GekkoNetResult** pcReceive(int* count) {
     static unsigned char buffers[4][1200];
     *count=0;
     while(auto q=net.tx.front()) {
+        // Lose the Wii's last handshake responses. Local readiness
+        // cannot suppress retries until the desktop has also started.
+        if(q->bytes[1]==5 && wi.ready() && withheld) {
+            --withheld;
+            ++syncDrops;
+            net.tx.pop();
+            continue;
+        }
         if((scenario&2) && q->bytes[1]==1 && lastDrop!=wi.submitted &&
            mix(scenario+wi.submitted)%9==0) {
             lastDrop=wi.submitted;
@@ -66,6 +74,15 @@ static void checkPackets() {
     unsigned char response[]={'G',5,12,0,2,9,0};
     for(int i=0;i<4;++i) assert(trial.accept(response,sizeof response,net));
     assert(trial.ready());
+    net.set(Playing);
+    trial.pump(net,0xfffffff0);
+    assert(net.tx.front() && net.tx.front()->bytes[1]==5);
+    net.tx.pop();
+    trial.pump(net,183);
+    assert(!net.tx.front());
+    trial.pump(net,184);
+    assert(net.tx.front() && net.tx.front()->bytes[1]==5 && net.tx.front()->bytes[2]==9);
+    net.tx.pop();
     unsigned char packet[]={'G',1,12,0,0,1,0,0,0,1,0,2,0,1,2,0,0,0,64,7};
     for(unsigned n=0;n<sizeof packet;++n) assert(!trial.accept(packet,n,net));
     packet[18]=65;
@@ -75,12 +92,18 @@ static void checkPackets() {
     assert(trial.accept(packet,sizeof packet,net) && !trial.conflict);
     packet[5]=0;
     assert(trial.accept(packet,sizeof packet,net) && trial.received==2 && trial.ackPending);
+    trial.pump(net,400);
+    assert(net.tx.front() && net.tx.front()->bytes[1]==3);
+    net.tx.pop();
+    trial.pump(net,600);
+    assert(!net.tx.front());
     packet[19]=8;
     assert(!trial.accept(packet,sizeof packet,net) && trial.conflict && !trial.ready());
 }
 static void run() {
     net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
     lastDrop=~0u;
+    withheld=scenario%4;
     compressed=plain=0;
     net.set(Playing);
     assert(wi.begin(12345+scenario,0));
@@ -148,6 +171,8 @@ int main(int argc,char** argv) {
         if((scenario+1)%32==0) {
             printf("PASS %u GekkoLib sessions, %u frames, %u drops, %u duplicates\n",
                    scenario+1,(scenario+1)*240,drops,duplicates);
+            printf("Dropped %u sync responses\n",syncDrops);
+            assert(syncDrops>0);
             fflush(stdout);
         }
     }

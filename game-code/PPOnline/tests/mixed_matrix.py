@@ -27,6 +27,11 @@ def summarize(code, raw):
         r"PC = (0x[0-9a-fA-F]{8})", "\n".join(x for x in raw.splitlines() if x.startswith("Desktop memory ")))))
     rec["nativeFault"] = any(x in log for x in ("Unhandled Exception", "Invalid read", "Invalid write")) or "Wii memory fault" in raw
     rec["taskMismatch"] = "task mismatch" in log
+    rec["failedStarts"] = log.count("desktop start failed")
+    rec["aborted"] = "simulation aborted" in log
+    rec["starts"] = log.count("desktop started ms=")
+    rec["staling"] = sorted(set(re.findall(
+        r"staling tick=\d+ mode=(\d+ flags=[0-9a-f]+ penalty=[0-9a-f]+)",log)))
     rec["gameSet"] = "Desktop end " in raw and "final frame=" in log
     rec["history"] = "four histories" in raw
     rec["sessions"] = "PC survives game logout" in raw
@@ -61,7 +66,10 @@ def summarize(code, raw):
     except (ValueError, KeyError, IndexError, OSError):
         pass
     rec["passed"]=bool(code==0 and rec["sampleAgreement"] and rec["sessions"]
-                        and not rec["nativeFault"] and raw.count("PASS desktop barrier")==count
+                        and not rec["nativeFault"] and not rec["desktopWarningPCs"]
+                        and not rec["failedStarts"] and not rec["aborted"]
+                        and rec["starts"]==count and not rec["taskMismatch"]
+                        and raw.count("PASS desktop barrier")==count
                         and (count==1 or (rec["history"] and raw.count("Desktop end ")==2)))
     return rec
 

@@ -35,6 +35,63 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 08:09 Phoenix
+
+Run 73 (two games, --repeat-attack) stalled on the second start. Wii
+received four sync replies and saw the desktop at start without its go
+signal. GekkoLib only answers a SyncRequest before its first response.
+The Wii now retries SyncResponse every 200 ms once syncing, including
+after local readiness until peer gameplay or an acknowledgment arrives.
+It stops simulation and rejects results on a failed start. The staging
+runner closes the isolated pair. This is not a production reconnect UI.
+
+Run 75 isolated the failure path. Use --block-sync with --pc-host
+--desktop --desktop-menu --new-accounts --stream --both-pads --full-set
+--stage-33 --check-companion --classic --jitter --stock. The relay blocked
+all 53 Wii sync replies. Wii aborted without entering gameplay, PostgreSQL
+had zero game reports and PC remained signed in after game logout. Two
+desktop menu warnings still occurred. Use --lose-sync instead to suppress
+replies 4 through 6 only.
+
+Run 74 using the same flags completed two Game Sets, rematch, stats and
+independent logout. 6,388 fighter checks and 3,198 input records matched.
+The staling samples showed the default flag and 0.09 first penalty.
+Desktop memory warnings remain fatal. This run cannot clear runs 70-71.
+See desktop-host-results.json for individual failures and observations.
+
+From PPOnline, py -3.12 tests/test_wii_gekko.py --matrix passed 256
+sessions with the vendored PC library. 61,440 input frames, 384 suppressed
+handshake replies, 2,758 dropped input packets and 4,173 duplicates.
+These are protocol sessions, not 256 matches. Both RELs linked. The
+staging build requested 512,668 bytes, non-staging 432,580. Neither
+build is ready to install for real online play.
+
+### December 12 at 08:03 Phoenix
+
+Run 71 game 1 now has a reproducible diagnostic. From PPOnline use
+`py -3.12 tests/replay_desktop.py EVIDENCE/game1 --disable-staling`.
+This experiment intentionally returns a failure status. It changes only
+the in-memory Code Menu in the offline desktop replay. It cannot certify a
+match. With repeated-move damage reduction disabled, seven desktop rollbacks
+reproduced all four fighter differences beginning at F830 and the RNG change
+at desktop F832. Comparing this replay against the original Wii observations
+instead gave 3,430 matching fighter checks with no missing frames or RNG
+differences. Run 70 independently showed 12, 4, 12 damage increments on
+Wii versus 10.92, 4, 10.20 on desktop after the earlier 12 damage attack.
+This isolates a rule or move history discrepancy but does not explain its origin.
+
+Run 72 wrote disconnected pads to the two unused ports as desktop does.
+A temporary check tried setting ftManager+0x6e bit 3 in default mode
+at F120. It was already set in both games (0x38). The write was removed.
+Both rounds started P1 on the left and did not cover the attack sequence.
+6,736 fighter checks matched. Desktop memory warnings still failed the gate.
+The current build only reads the toggle, flags and first penalty every
+120 ticks. Project+ 3.2.1 NETPLAY Staling Toggle uses 0x804e2194 with
+default 0, on 1, off 2. Check the move history and multiplier table across
+stocks, including a right-side P1 spawn. Use --repeat-attack to exercise
+repeated grounded attacks separately from the normal airborne script.
+
+
 ### December 12 at 07:53 Phoenix
 
 Release blocker. The latest desktop-hosted results include two gameplay

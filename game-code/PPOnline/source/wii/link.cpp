@@ -105,9 +105,13 @@ bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
 void Link::pump(Transport& net,unsigned now) {
     if(!magic || stopped || conflict) return;
     Byte small[10];
-    if(sendSync || (!ready() && now-lastSync>=200)) {
-        // Retry an unanswered handshake as a request even if we know the peer.
-        header(small,sendSync?5:4,sendSync?peer:0,2);
+    // Four replies prove local readiness only. The peer may still be
+    // waiting for a lost reply. GekkoLib ignores requests after its
+    // first response, so retry responses once the exchange has begun.
+    // Stop periodic retries on proof the peer has entered gameplay.
+    if(sendSync || ((!ready() || (!received && !acked)) && now-lastSync>=200)) {
+        bool reply=sendSync || syncs;
+        header(small,reply?5:4,reply?peer:0,2);
         put16(small+5,magic);
         if(net.send(small,7)) { sendSync=false; lastSync=now; }
     }

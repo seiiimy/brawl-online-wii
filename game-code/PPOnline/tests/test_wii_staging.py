@@ -111,6 +111,10 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         if "--stock" in sys.argv:
             from stock_pair import run_pair
             result=run_pair(red,blue,"--unranked" in sys.argv,"--jitter" in sys.argv,"--scene" in sys.argv,"--game" in sys.argv,"--controllers" in sys.argv,"--classic" in sys.argv,"--desktop" in sys.argv)
+            if "--block-sync" in sys.argv:
+                if result or not paired or s.psql(cfg,"SELECT match_id FROM game_reports"):
+                    raise ValueError("report stored after failed start")
+                print("PASS no game reports after handshake failure")
             if result and len(result)==3:
                 if not paired: raise RuntimeError("mixed history requires --new-accounts")
                 evidence,ids,native_uid=result

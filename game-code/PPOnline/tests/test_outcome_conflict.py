@@ -20,7 +20,7 @@ class Outcomes(unittest.TestCase):
                     damage=0x41e00000 if port and f==360 else 0
                     action=int(port==0 and f==220)
                     players.extend([0,damage,stocks,0,0,action])
-                    log.append(f"fighter port={port} stocks={stocks} gameframe={f} damage={damage:08x}")
+                    log.append(f"fighter port={port} stocks={stocks} gameframe={f} damage={0x41c8f5c3 if damage else 0:08x}")
                     log.append(f"pose frame={f} port={port} x=00000000 y=00000000 lr=00000000 action=0")
                 rows.append([f,0,0,0,int(f==220),0,0,0,0,0,0,players])
             log.append("final frame=360 stage=33 stocks=4,0 damage=00000000,41c8f5c3")
@@ -30,6 +30,16 @@ class Outcomes(unittest.TestCase):
                 audit(folder)
             self.assertEqual(dispute.exception.trace["firstDifference"],[(220,0)])
             self.assertEqual(dispute.exception.trace["firstRngDifference"],[221])
+            # A controlled replay can explain an observation without
+            # overwriting the original match's failure.
+            rows[-1][11][7]=0x41c8f5c3
+            rows[220-120][11][5]=0
+            rows[220-120][4]=0
+            replay=audit(folder,replay_rows=rows)
+            self.assertEqual(replay["differences"],0)
+            self.assertEqual(replay["rngDifferences"],0)
+            with self.assertRaises(OutcomeMismatch):
+                audit(folder)
 
 
 if __name__=="__main__":

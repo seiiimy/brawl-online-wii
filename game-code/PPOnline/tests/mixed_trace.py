@@ -19,8 +19,8 @@ class OutcomeMismatch(ValueError):
                          f"first RNG mismatch {trace['firstRngDifference']}")
 
 
-def audit(evidence):
-    rows=json.loads((evidence/"frames.json").read_text())
+def audit(evidence, *, replay_rows=None):
+    rows=json.loads((evidence/"frames.json").read_text()) if replay_rows is None else replay_rows
     desktop=unique((r[0],r) for r in rows)
     log=(evidence/"0/network.log").read_text()
     # During the Game Set animation the counter freezes while poses

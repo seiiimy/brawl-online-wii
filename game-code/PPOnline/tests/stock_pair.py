@@ -24,6 +24,9 @@ def relay(enabled,mixed=False):
         return
     stop=threading.Event()
     stats=[0,0,0]
+    sync_seen=sync_lost=0
+    block="--block-sync" in sys.argv
+    burst="--lose-sync" in sys.argv
     rng=random.Random(3107)
     ip="127.0.0.1"
     clients=[(ip,43321),None if mixed else (ip,43322)]
@@ -32,6 +35,7 @@ def relay(enabled,mixed=False):
         for i,sock in enumerate(pair):
             sock.bind((ip,43331+i))
         def serve():
+            nonlocal sync_seen,sync_lost
             pending=[]
             while not stop.is_set():
                 now=time.monotonic()
@@ -49,6 +53,12 @@ def relay(enabled,mixed=False):
                     if clients[i] is None or source!=clients[1-i]:
                         continue
                     stats[i]+=1
+                    if mixed and i==1 and len(data)==7 and data[:2]==b"G\x05" and data[4]==2:
+                        sync_seen+=1
+                        if block or (burst and 4<=sync_seen<=6):
+                            sync_lost+=1
+                            stats[2]+=1
+                            continue
                     if stats[i]%101 in (75,76):
                         stats[2]+=1
                         continue
@@ -61,6 +71,10 @@ def relay(enabled,mixed=False):
             stop.set()
             worker.join()
         print("Relay packets to each side and dropped",stats)
+        if block or burst:
+            print("Wii sync replies seen and withheld",sync_seen,sync_lost)
+            if sync_lost<3:
+                raise ValueError("targeted handshake loss not exercised")
         assert min(stats)>0, "test traffic did not cross the impairment relay"
 
 
@@ -113,6 +127,11 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     if sixth and (fixed!=33 or "--wii-host" not in forced): raise ValueError("variant 6 requires stage 33")
     if fixed and (not desktop or not forced):
         raise ValueError("stage fixture requires an assigned host")
+    if "--block-sync" in sys.argv or "--lose-sync" in sys.argv:
+        if not (desktop and jitter and "--desktop-menu" in sys.argv and "--new-accounts" in sys.argv):
+            raise ValueError("handshake loss requires disposable mixed relay accounts")
+        if "--block-sync" in sys.argv and ("--lose-sync" in sys.argv or rematch):
+            raise ValueError("use block only with one game")
     mixed_classic=desktop and classic
     if mixed_classic:
         if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
@@ -194,6 +213,13 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 addresses=re.findall(r"(?:SRR0|DAR|DSISR|PC)\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})",log)
                 print("Wii fault addresses",addresses[-12:])
                 raise ValueError("Wii memory fault")
+            if "desktop start failed" in log or "simulation aborted" in log:
+                (evidence/"native-aborted").touch()
+                if "--block-sync" in sys.argv and "desktop start failed" in log and "simulation aborted" in log:
+                    if any(k in log for k in ("[BO-Result]", "final frame=", "desktop started ", "confirmed frame=")):
+                        raise ValueError("gameplay or results after failed handshake")
+                    return True
+                raise ValueError("native simulation aborted, inspect the barrier and gameplay log")
             if "[BO-Wii] journal mismatch" in log:
                 raise ValueError("PowerPC undo journal mismatch")
             if controllers or mixed_classic:
@@ -241,6 +267,11 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         warnings=[i for i in (0,1) if (evidence/f"desktop-{i}/desktop-unexpected-warning").exists()]
         if warnings: raise ValueError(f"desktop-only baseline memory warning at seats {warnings}")
         print("PASS desktop-only control")
+        return None
+    if "--block-sync" in sys.argv:
+        if ok!=[True,False] or not (evidence/"native-aborted").is_file():
+            raise ValueError("did not observe a controlled handshake abort")
+        print("PASS isolated start failure without gameplay or native results")
         return None
     if not all(ok):
         raise RuntimeError(f"Native P2P not confirmed {ok}")

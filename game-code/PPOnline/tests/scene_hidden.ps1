@@ -68,7 +68,7 @@ try {
                 $finish = $record -replace '(?s)^.*?BO-Wii\] game set frame=', ''
             }
             if ($finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 ' -or
-                $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost)') { break }
+                $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost|simulation aborted|desktop start failed)') { break }
         }
     }
 } finally {

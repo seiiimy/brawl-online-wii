@@ -187,8 +187,9 @@ bool loadFixture() {
 }
 }
 static unsigned pendingEnd;
-static bool desktopFinished;
+static bool desktopFinished,simulationFailed;
 void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
+    if(simulationFailed || (cfg.version>=19 && (!room.barrier.started || desktopFinished))) return;
     if(cfg.version<7 || !room.match.id[0] || room.state!=BothLocked) return;
     // Desktop confirms the deciding frame before ending its rollback
     // window. Keep sending neutral pads while the Game Set banner runs.
@@ -314,9 +315,13 @@ static void restoreSlots() {
     auto slots=activePads;
     if(!slots) return;
 
-    for(unsigned i=0;i<2;++i) {
+    // The other two ports must stay disconnected even when a local
+    // controller is plugged in. Match desktop mask 0xF.
+    Link::Pad absent={};
+    absent.data[0x38]=255;
+    for(unsigned i=0;i<4;++i) {
         Link::Pad empty={};
-        const auto* pad=slots[i].data;
+        const auto* pad=i<2?slots[i].data:absent.data;
         bool wii=!pad[60] && !pad[61] && !pad[62] && pad[63]>=1 && pad[63]<=3;
         empty.data[0x38]=255; empty.data[0x3f]=wii?0:2;
         memcpy((void*)(0x805bad00+i*64),wii?empty.data:pad,64);
@@ -636,7 +641,7 @@ static bool desktopStart() {
 }
 void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
     static unsigned tick,last=~0u,hash=2166136261u,waits;
-    static bool failed;
+    bool& failed=simulationFailed;
     static Sample latest;
     static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames,round;
     if(round!=room.index) {
@@ -780,6 +785,18 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
                      tick,published,changed,gameplayHints,misses,__atomic_load_n(&passSent,__ATOMIC_ACQUIRE));
         }
     }
+    // Read only. In P+ 3.2.1 default staling depends on ftManager.
+    // Record the effective flag and first stale penalty across respawns.
+    if(desktop && tick%120==0) {
+        unsigned manager=*(volatile unsigned*)0x80b87c28;
+        unsigned params=*(volatile unsigned*)0x80b88268;
+        unsigned table=validRange(params,0x48)?*(volatile unsigned*)(params+0x44):0;
+        if(validRange(manager,0x6f) && validRange(table,8))
+            OSReport("[BO-Wii] staling tick=%u mode=%u flags=%02x penalty=%08x\n",tick,
+                     *(volatile unsigned*)0x804e2194,
+                     unsigned(*(volatile unsigned char*)(manager+0x6e)),
+                     *(volatile unsigned*)(table+4));
+    }
     if(desktop && !auditJournal(tick)) {
         OSReport("[BO-Wii] journal mismatch tick=%u\n",tick);
         failed=true;
@@ -816,7 +833,17 @@ extern "C" void boLoopTick() {
     if(!traceDesktop() || !room.barrier.countdown || !menu.inRoom ||
        PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH || desktopFinished) return;
     unsigned game=*(volatile unsigned*)0x901812a4;
-    if(game>=119 && game<4000) stagingMatch(game+1,nullptr,nullptr);
+    if(game>=119 && !simulationFailed) {
+        stagingMatch(game+1,nullptr,nullptr);
+        if(simulationFailed) {
+            // Test runner closes this isolated instance. Never progress
+            // a local game following a failed network barrier.
+            boDriveGame=2;
+            activePads=nullptr;
+            __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
+            OSReport("[BO-Wii] simulation aborted at frame=%u\n",game);
+        }
+    }
 }
 void stagingTick(unsigned ms) {
     clockMs=ms;

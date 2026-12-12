@@ -13,7 +13,7 @@ import tempfile
 import time
 
 
-def run(folder, flat, raw):
+def run(folder, flat, raw, disable_staling=False):
     root=Path(__file__).resolve().parents[3]
     sys.path[:0]=[str(root/"harness"),str(root/"harness/tools")]
     exe=Path(os.environ["APPDATA"])/"Brawl Online/netplay/Dolphin.exe"
@@ -82,6 +82,17 @@ def run(folder, flat, raw):
             c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,
                 is_alive=lambda:child.poll() is None,timeout=15)
             G.load_fixture(c,state,timeout=45)
+            # Controlled P+ 3.2.1 counterfactual only. Never change the
+            # source state, live match, or acceptance criteria.
+            if disable_staling:
+                manager=c.read_u32(0x80b87c28)
+                if not (0x80000000<=manager<0x817fff90 or 0x90000000<=manager<0x93ffff90):
+                    raise RuntimeError("Unknown fighter manager")
+                flags=c.read_u8(manager+0x6e)
+                if c.read_u32(0x804e2194)!=0 or not flags&8:
+                    raise RuntimeError("Expected standard Versus staling")
+                print("Diagnostic only. Versus staling disabled for this replay",flush=True)
+                c.write_mem(0x804e2194,(2).to_bytes(4,"big"))
             c.call("frame_trace_config",enabled=True)
             c.call("gprb_synctest",distance=7,region_set="gp-v29",hash_regions=False,
                    start_frame=120,replay_path=str(log.resolve()),ports=3)
@@ -105,6 +116,10 @@ def run(folder, flat, raw):
             rng=[f for f in frames if actual[f][4:7]!=baseline[f][4:7]]
             print("Compared",len(frames),"fighter differences",len(poses),poses[:1],
                   "RNG differences",len(rng),rng[:1],flush=True)
+            if disable_staling:
+                from mixed_trace import audit
+                print("Diagnostic against original Wii trace",audit(folder, replay_rows=trace))
+                return False  # altered simulation cannot certify the match
             return not poses and not rng and s.get("rollbacks")==expected
         finally:
             if c:
@@ -125,5 +140,7 @@ if __name__=="__main__":
     modes=parser.add_mutually_exclusive_group()
     modes.add_argument("--flat",action="store_true")
     modes.add_argument("--raw",action="store_true",help="Replay unmodified, even without the initial save")
+    modes.add_argument("--disable-staling",action="store_true",
+                       help="Diagnostic only. Exit nonzero even if the modified replay agrees.")
     args=parser.parse_args()
-    sys.exit(int(not run(args.folder,args.flat,args.raw)))
+    sys.exit(int(not run(args.folder,args.flat,args.raw,args.disable_staling)))

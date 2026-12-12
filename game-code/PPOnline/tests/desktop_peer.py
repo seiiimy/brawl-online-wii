@@ -131,6 +131,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 phases=set()
                 next_snapshot=180
                 while time.monotonic()<deadline:
+                    if (evidence/"native-aborted").exists():
+                        return False
                     status=c.call("gprb_status")
                     phase=status.get("phase")
                     if save_countdown and phase=="countdown" and B.read_frame_counters(c.read_mem).get("game_frame",0)>=60:
@@ -144,7 +146,9 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                     if phase=="running" and phase not in phases and "--both-pads" in sys.argv:
                         # Use the isolated harness controller. Keep the desktop
                         # fighter on stage while the Wii pad crosses the arena.
-                        if "--desktop-control" in sys.argv and evidence.name=="desktop-0":
+                        if "--repeat-attack" in sys.argv:
+                            c.pad_script(0,[{"buttons":["A"],"hold":3},{"hold":14}]*250)
+                        elif "--desktop-control" in sys.argv and evidence.name=="desktop-0":
                             c.pad_script(0,[{"main":[240,128],"hold":90},{"hold":10}]*42)
                         else:
                             c.pad_script(0,([{"buttons":["A"],"hold":3},{"hold":17},
