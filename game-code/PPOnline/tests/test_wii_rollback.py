@@ -10,6 +10,7 @@ with tempfile.TemporaryDirectory() as tmp:
 #include <cassert>
 #include <cstdio>
 #include <random>
+#include <cstring>
 using namespace wii;
 struct State { unsigned value; int frame; };
 State game{},truth{};
@@ -33,7 +34,42 @@ bool simulate(void*,int f,const unsigned char* a,const unsigned char* b,bool rep
     shown+=!replay;
     return true;
 }
+void shared() {
+    using Ring=Journal<4,true>;
+    Ring ring{};
+    Ring::Entry entries[31];
+    unsigned char seen[2],mem[64]={},prior[7][64]={};
+    assert(ring.init(mem,sizeof mem,entries,31,seen,2));
+    std::mt19937 random(42);
+    int n=0;
+    for(int trial=0;trial<100000;++trial) {
+        int batch=7+random()%14;
+        while(batch--) {
+            int slot=n%7;
+            memcpy(prior[slot],mem,64);
+            assert(ring.begin(slot,n));
+            int count=slot==0?13:random()%4;
+            for(int j=0;j<count;j++) {
+                unsigned start=(j*5%16)*4;
+                assert(ring.before(start,4));
+                memset(mem+start,random()&255,4);
+                assert(ring.before(start,4));
+            }
+            assert(ring.frames[slot].count==unsigned(count));
+            ++n;
+        }
+        int back=1+random()%7;
+        n-=back;
+        assert(ring.restore(n%7,n) && !memcmp(mem,prior[n%7],64));
+    }
+    assert(ring.init(mem,sizeof mem,entries,31,seen,2));
+    assert(ring.begin(0,0) && ring.before(0,64));
+    assert(ring.begin(1,1) && ring.before(0,60) && ring.used==31);
+    assert(!ring.before(60,4) && ring.failed && !ring.restore(0,0));
+    puts("PASS 100000 shared ring burst, wrap and rewind scenarios, bounded overflow");
+}
 int main() {
+    shared();
     auto bytes=reinterpret_cast<unsigned char*>(&game);
     assert(!journal.init(bytes,sizeof(game),pool,14,bits,0));
     assert(journal.init(bytes,sizeof(game),pool,7,bits,1));

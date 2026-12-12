@@ -325,17 +325,20 @@ index 0000000..ec7ebb6
 +}
 diff --git a/game-code/PPOnline/include/wii/journal.h b/game-code/PPOnline/include/wii/journal.h
 new file mode 100644
-index 0000000..3199017
+index 0000000..5db9121
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/journal.h
-@@ -0,0 +1,71 @@
+@@ -0,0 +1,87 @@
 +#pragma once
 +#include "wii/prediction.h"
 +namespace wii {
 +// Caller supplies a disjoint, simulation-only arena and preallocated storage.
 +// A write barrier MUST call before() before every mutation. Untracked writes
 +// cannot be recovered. This backend does not instrument Brawl's stores.
-+template<unsigned Bytes>
++// Shared mode lends unused frame entries to larger bursts. The ring holds
++// each frame contiguously in logical order, including across wrap. Starting
++// frame N expires N-Slots. A restore pops from the write end only.
++template<unsigned Bytes,bool Shared=false>
 +struct Journal {
 +    static_assert(Bytes && !(Bytes & (Bytes-1)), "power of two granule");
 +    enum { Slots=Prediction::Window };
@@ -345,7 +348,7 @@ index 0000000..3199017
 +    Frame frames[Slots];
 +    Entry* entries;
 +    Byte *base,*seen;
-+    unsigned size,capacity;
++    unsigned size,capacity,used,write;
 +    int next;
 +    bool failed,open;
 +
@@ -353,7 +356,8 @@ index 0000000..3199017
 +        failed=true;
 +        if(!arena || !length || length%Bytes || !pool || count<Slots ||
 +           !bits || bitBytes<((length/Bytes-1)/8+1)) return false;
-+        base=arena; size=length; entries=pool; capacity=count/Slots; seen=bits;
++        base=arena; size=length; entries=pool; capacity=Shared?count:count/Slots; seen=bits;
++        used=write=0;
 +        for(auto& f:frames) f={-1,0};
 +        next=0; failed=false; open=false;
 +        return true;
@@ -361,6 +365,7 @@ index 0000000..3199017
 +    bool begin(int slot,int frame) {
 +        if(failed || frame!=next || slot!=frame%Slots || frame>=0x40000000) return false;
 +        for(unsigned i=0;i<=(size/Bytes-1)/8;++i) seen[i]=0;
++        if(Shared) used-=frames[slot].count;
 +        frames[slot]={frame,0};
 +        ++next; open=true;
 +        return true;
@@ -373,8 +378,13 @@ index 0000000..3199017
 +        for(unsigned b=offset/Bytes;b<=(offset+length-1)/Bytes;++b) {
 +            unsigned mask=1u<<(b&7);
 +            if(seen[b/8]&mask) continue;
-+            if(f.count==capacity) { failed=true; return false; }
-+            Entry& e=entries[slot*capacity+f.count++];
++            if((Shared?used:f.count)>=capacity) { failed=true; return false; }
++            Entry& e=entries[Shared?write:slot*capacity+f.count];
++            ++f.count;
++            if(Shared) {
++                ++used;
++                if(++write==capacity) write=0;
++            }
 +            e.block=b;
 +            for(unsigned j=0;j<Bytes;++j) e.data[j]=base[b*Bytes+j];
 +            seen[b/8]|=mask;
@@ -389,7 +399,13 @@ index 0000000..3199017
 +            unsigned index=--next%Slots;
 +            Frame& f=frames[index];
 +            while(f.count) {
-+                const Entry& e=entries[index*capacity+--f.count];
++                --f.count;
++                if(Shared) {
++                    if(!write) write=capacity;
++                    --write;
++                    --used;
++                }
++                const Entry& e=entries[Shared?write:index*capacity+f.count];
 +                for(unsigned j=0;j<Bytes;++j) base[e.block*Bytes+j]=e.data[j];
 +            }
 +            f.tag=-1;
@@ -3018,10 +3034,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..4df408f
+index 0000000..54f3d43
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1059 @@
+@@ -0,0 +1,1084 @@
 +#include "wii/substage.h"
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
@@ -3258,8 +3274,8 @@ index 0000000..4df408f
 +    if(!fullAudit || tick<240) return true;
 +    unsigned step=(tick-240)%300;
 +    if(step>7) return !heapCopy;
-+    using Undo=Journal<64>;
-+    enum { Max=192, Entries=7*Max };
++    using Undo=Journal<64,true>;
++    enum { Entries=7*192 };
 +    static Undo undo;
 +    static unsigned address[2], size[2], high, peak, capturePeak;
 +    static unsigned long long digest[7];
@@ -3293,7 +3309,7 @@ index 0000000..4df408f
 +            while(k<64 && *(const unsigned*)(src+j+k)==*(const unsigned*)(dst+k)) k+=4;
 +            if(k==64) continue;
 +            if(!undo.before(offset+j,64)) {
-+                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Max));
++                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Entries));
 +                return false;
 +            }
 +            memcpy(dst,src+j,64);
@@ -3301,7 +3317,7 @@ index 0000000..4df408f
 +        offset+=size[i];
 +    }
 +    if(step && undo.frames[step-1].count>high) high=undo.frames[step-1].count;
-+    unsigned captured,restoreTicks=0;
++    unsigned captured,restoreTicks=0,blocks=undo.used;
 +    asm volatile("mftb %0":"=r"(captured)::"memory");
 +    if(captured-stamp>capturePeak) capturePeak=captured-stamp;
 +    if(step<7) digest[step]=XXH3_64bits(heapCopy,total);
@@ -3320,7 +3336,7 @@ index 0000000..4df408f
 +    asm volatile("mftb %0":"=r"(end));
 +    if(end-stamp>peak) peak=end-stamp;
 +    if(step==7) {
-+        OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u\n",tick,capturePeak,restoreTicks);
++        OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u totalBlocks=%u\n",tick,capturePeak,restoreTicks,blocks);
 +        OSReport("[BO-Wii] full heap tick=%u bytes=%u blocks=%u peakTicks=%u restores=7\n",
 +                 tick,total,high,peak);
 +    }
@@ -3599,7 +3615,11 @@ index 0000000..4df408f
 +            used|=1u<<j;
 +        }
 +    }
-+    static TaskOrder tasks;
++    // Task ordering runs after the ticket host has released its arena
++    // and before the first journal sample. No pointers escape this call.
++    auto space=journalStorage(sizeof(TaskOrder));
++    if(!space) return false;
++    auto& tasks=*reinterpret_cast<TaskOrder*>(space);
 +    if(!tasks.plan(local,s)) {
 +        OSReport("[BO-Wii] task mismatch list=%u nodes=%u\n",tasks.at,tasks.seen);
 +        return false;
@@ -3864,6 +3884,7 @@ index 0000000..4df408f
 +            latest=fresh;
 +        }
 +    }
++    unsigned ackMs=0;
 +    while(stream.submitted<=submission) {
 +        Link::Pad p={};
 +        unsigned f=stream.submitted-first;
@@ -3881,8 +3902,27 @@ index 0000000..4df408f
 +            if(cycle==4 || cycle==33) p.data[18]=cycle==4?1:4;
 +            p.data[0x30]=cycle<12?(port?65:191):0;
 +        }
-+        if(!stream.submit(stream.submitted,p)) {
-+            failed=true; OSReport("[BO-Wii] submit failed\n"); return;
++        // A full resend window means we have not seen the ACK yet.
++        // Keep the oldest inputs intact and process arriving packets before
++        // retrying the same submission. Never discard an unconfirmed pad.
++        if(stream.submitted-stream.acked>=Link::Window) {
++            unsigned& ms=ackMs;
++            OSReport("[BO-Wii] pending ack tick=%u sent=%u ack=%u\n",
++                     tick,stream.submitted,stream.acked);
++            while(ms<4000 && room.step(clockMs+ms)==BothLocked &&
++                  stream.ready() && stream.submitted-stream.acked>=Link::Window) {
++                OSSleepTicks(60750);
++                unsigned now;
++                asm volatile("mftb %0":"=r"(now));
++                ms=(now-due)/60750;
++            }
++            OSReport("[BO-Wii] ack wait tick=%u elapsed=%u ack=%u\n",tick,ms,stream.acked);
++        }
++        if(room.state!=BothLocked || !stream.submit(stream.submitted,p)) {
++            failed=true;
++            OSReport("[BO-Wii] submit failed tick=%u sent=%u ack=%u next=%u received=%u stopped=%u conflict=%u\n",
++                     tick,stream.submitted,stream.acked,stream.next,stream.received,stream.stopped,stream.conflict);
++            return;
 +        }
 +    }
 +    if(live) {
@@ -3894,8 +3934,9 @@ index 0000000..4df408f
 +    if(classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
 +    unsigned start;
 +    asm volatile("mftb %0":"=r"(start));
++    if(ackMs) start=due;
 +    Link::Pad slots[2];
-+    unsigned elapsed=0;
++    unsigned elapsed=ackMs;
 +    do {
 +        if(room.step(clockMs+elapsed)!=BothLocked || elapsed>4000) {
 +            failed=true; OSReport("[BO-Wii] play timeout %u room=%u elapsed=%u received=%u stopped=%u conflict=%u\n",tick,unsigned(room.state),elapsed,stream.received,stream.stopped,stream.conflict); return;
@@ -4394,10 +4435,10 @@ index 0000000..0801b49
 +}
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..f2bf120
+index 0000000..5219e74
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
-@@ -0,0 +1,110 @@
+@@ -0,0 +1,118 @@
 +"""Compare in-game evidence without distributing profiles or game data."""
 +from pathlib import Path
 +import re
@@ -4406,9 +4447,17 @@ index 0000000..f2bf120
 +    rows=re.findall(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)",log)
 +    if not rows or "full overflow" in log:
 +        raise ValueError("missing or overflowing full fighter heap audit")
++    pooled=re.findall(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)",log)
++    if pooled and len(rows)!=len(pooled):
++        raise ValueError("missing pooled heap cost")
 +    for i,row in enumerate(rows):
 +        tick,size,high,ticks,restores=map(int,row)
-+        if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=192
++        limit=192
++        if pooled:
++            sample,limit=map(int,pooled[i])
++            if sample!=tick or limit>1344 or limit>7*high:
++                raise ValueError("invalid pooled heap occupancy")
++        if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=limit
 +                or not ticks or restores!=7):
 +            raise ValueError("invalid fighter heap audit")
 +    print("Verified fighter heap windows",len(rows),"restores",7*len(rows),flush=True)
@@ -4510,10 +4559,10 @@ index 0000000..f2bf120
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..66b829c
+index 0000000..ca23c37
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,298 @@
+@@ -0,0 +1,334 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -4522,6 +4571,24 @@ index 0000000..66b829c
 +import subprocess
 +import sys
 +import time
++
++def refresh_sample(folder,latest):
++    """Compare the same frame IDs, including the last sampled input."""
++    sample_path=folder/"frames.json"
++    prior=json.loads(sample_path.read_text())
++    if not prior:
++        raise ValueError("empty desktop sample")
++    first,last=prior[0][0],prior[-1][0]
++    corrected=[row for row in latest if row[0]<=last]
++    expected=list(range(first,last+1))
++    if ([r[0] for r in corrected]!=expected or [r[0] for r in prior]!=expected
++            or not latest or latest[-1][0]<last+7):
++        raise ValueError("incomplete or still speculative desktop sample")
++    print("Desktop refreshed through",last,"changed rows",
++          sum(a!=b for a,b in zip(prior,corrected)),flush=True)
++    (folder/"frames-before-refresh.json").write_text(json.dumps(prior))
++    sample_path.write_text(json.dumps(corrected))
++
 +
 +def search(netplay,account,opponent,runner,evidence,unranked):
 +    root=Path(__file__).resolve().parents[3]
@@ -4540,7 +4607,7 @@ index 0000000..66b829c
 +    inst=G.make_instance("wii-desktop-peer-"+evidence.name,dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
 +    user=inst.user_dir
 +    inst.boot="netplay"
-+    path=user/"Online/user.json"
++    profile_path=user/"Online/user.json"
 +    created=False
 +    child=c=None
 +    try:
@@ -4560,10 +4627,10 @@ index 0000000..66b829c
 +                raise ValueError("expected private desktop card")
 +            patch_sd.patch_image(card,[(data,plugin)])
 +            print("Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
-+        if path.exists() or path.parent.is_symlink() or path.parent.is_junction():
++        if profile_path.exists() or profile_path.parent.is_symlink() or profile_path.parent.is_junction():
 +            raise RuntimeError("desktop profile not isolated")
-+        path.parent.mkdir(exist_ok=True)
-+        with path.open("x",encoding="utf8") as f:
++        profile_path.parent.mkdir(exist_ok=True)
++        with profile_path.open("x",encoding="utf8") as f:
 +            created=True
 +            json.dump(account,f)
 +        inst.port=find_free_port()
@@ -4636,7 +4703,7 @@ index 0000000..66b829c
 +            if locked and state[1]=="idle": return False
 +            if menu and locked and state[1] in ("barrier","running","playing"):
 +                full="--full-set" in sys.argv
-+                deadline=time.monotonic()+(105 if full else 22 if "--stream" in sys.argv else 9)
++                deadline=time.monotonic()+(105 if full else 45 if "--stream" in sys.argv else 9)
 +                save_countdown="--save-countdown" in sys.argv
 +                if save_countdown and "--new-accounts" not in sys.argv:
 +                    raise ValueError("diagnostic capture requires isolated disposable accounts")
@@ -4722,6 +4789,22 @@ index 0000000..66b829c
 +                              "desync",status.get("desynced"),flush=True)
 +                        if status.get("desynced"): return False
 +                        if "--stream" in sys.argv:
++                            # The final frame in the earlier polling sample
++                            # may still be speculative. Refresh its entire
++                            # original span once the desktop has caught up.
++                            if "--both-pads" in sys.argv and "--desktop-control" not in sys.argv:
++                                refresh_sample(round_dir,c.call("frame_trace",since=120)["rows"])
++                            # End the bounded native sample before announcing
++                            # disconnect. Otherwise the Wii may still be in
++                            # consume(), and a planned stop looks like a fault.
++                            if "--desktop-control" not in sys.argv and "--both-pads" in sys.argv:
++                                (evidence/"finished-native").touch()
++                                limit=time.monotonic()+4
++                                while not (evidence/"native-stopped").is_file():
++                                    if time.monotonic()>=limit:
++                                        raise RuntimeError("native sample did not close")
++                                    time.sleep(.02)
++                                print("Desktop observed native sample stop",flush=True)
 +                            # Stop the session before quitting Dolphin so the desktop
 +                            # flushes the last buffered GPRU controller records.
 +                            c.call("gprb_stop")
@@ -4738,7 +4821,9 @@ index 0000000..66b829c
 +                    time.sleep(.1)
 +                if advance:
 +                    continue
-+                if "--stream" in sys.argv: return False
++                if "--stream" in sys.argv:
++                    print("Desktop sample deadline",phase,status.get("current_frame"),flush=True)
++                    return False
 +                return "--countdown" not in sys.argv or "start_barrier" in phases or "running" in phases
 +            if not menu and state[:2]==("connection_success","connected"):
 +                time.sleep(4)
@@ -4782,8 +4867,8 @@ index 0000000..66b829c
 +                                 r"Invalid read from 0x00000020, PC = 0x80145bb8)\.",x,re.I)
 +                   for x in warnings):
 +                (evidence/"desktop-unexpected-warning").touch()
-+        if created and path.is_file() and not path.is_symlink() and not path.parent.is_junction() and not path.parent.is_symlink():
-+            path.unlink(missing_ok=True)
++        if created and profile_path.is_file() and not profile_path.is_symlink() and not profile_path.parent.is_junction() and not profile_path.parent.is_symlink():
++            profile_path.unlink(missing_ok=True)
 +        inst.cleanup(True)
 +
 +
@@ -4814,10 +4899,10 @@ index 0000000..66b829c
 +    return len(peer)
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
-index 0000000..8db6431
+index 0000000..e3538b9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/gekko_main.cpp
-@@ -0,0 +1,179 @@
+@@ -0,0 +1,214 @@
 +#include "gekkonet.h"
 +#include "wii/link.h"
 +#include <cassert>
@@ -4887,6 +4972,40 @@ index 0000000..8db6431
 +    if(scenario && (scenario&64)) p.data[63]=(unsigned char)((scenario>>3)%4);
 +    if(scenario && (scenario&128) && f%11==0) memset(p.data,0,64);
 +    return p;
++}
++static void checkBackpressure() {
++    Link trial={};
++    assert(trial.begin(12,0));
++    unsigned char response[]={'G',5,12,0,2,9,0};
++    for(int i=0;i<4;++i) assert(trial.accept(response,sizeof response,net));
++    unsigned char ack[]={'G',3,12,0,1,0,0,0,0,0};
++    unsigned char remotePad[]={'G',1,12,0,0,0,0,0,0,1,0,2,0,1,2,0,0,0,64,7};
++    auto frame=[](unsigned char* packet,unsigned id) {
++        for(int i=0;i<4;++i) packet[5+i]=(unsigned char)(id>>(8*i));
++    };
++    for(unsigned i=0;i<4096;++i) {
++        while(trial.submitted-trial.acked<Link::Window) {
++            unsigned f=trial.submitted;
++            Link::Pad pad={},own={},other={};
++            pad.data[0]=f;
++            assert(trial.submit(f,pad));
++            frame(remotePad,f);
++            assert(trial.accept(remotePad,sizeof remotePad,net));
++            assert(trial.consume(f,own,other));
++            assert(own.data[0]==pad.data[0] && other.data[0]==7);
++        }
++        unsigned oldest=trial.acked,next=trial.submitted;
++        assert(!trial.submit(next,{}));
++        assert(trial.submitted==next && trial.own[oldest%Link::Window].tag==oldest+1);
++        frame(ack,next);
++        assert(!trial.accept(ack,sizeof ack,net) && trial.acked==oldest);
++        unsigned release=1+i%Link::Window;
++        frame(ack,oldest+release-1);
++        assert(trial.accept(ack,sizeof ack,net) && trial.acked==oldest+release);
++        frame(ack,oldest);
++        assert(trial.accept(ack,sizeof ack,net) && trial.acked==oldest+release);
++    }
++    puts("PASS 4096 full resend windows, delayed ACK, stale and future ACK");
 +}
 +static void checkPackets() {
 +    Link trial={};
@@ -4983,6 +5102,7 @@ index 0000000..8db6431
 +    gekko_destroy(&pc);
 +}
 +int main(int argc,char** argv) {
++    checkBackpressure();
 +    checkPackets();
 +    unsigned total=argc>1?(unsigned)atoi(argv[1]):1;
 +    assert(total && total<=256);
@@ -5054,10 +5174,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..fdee57e
+index 0000000..e3332f8
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,139 @@
+@@ -0,0 +1,145 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -5107,6 +5227,7 @@ index 0000000..fdee57e
 +    rec["capacity"]=numbers(r"capacity tick=(\d+) network=(\d+) fighter1=(\d+) fighter2=(\d+)")
 +    rec["fullHeapAudit"]=numbers(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)")
 +    rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
++    rec["heapUsage"]=numbers(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)")
 +    rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
 +    rec["overflow"]=numbers(r"full overflow tick=(\d+) limit=(\d+)")
 +    rec["delay"]=[dict(zip(("setting","pingMs","frames","lead","early"),row)) for row in
@@ -5150,6 +5271,8 @@ index 0000000..fdee57e
 +    parser.add_argument("out", type=Path)
 +    parser.add_argument("--stages", nargs="+", type=int, choices=STAGES, default=STAGES)
 +    parser.add_argument("--full-set", action="store_true")
++    parser.add_argument("--stop-on-native-fault", action="store_true",
++                        help="Keep the failing row and end before launching another Dolphin pair")
 +    parser.add_argument("--heap-audit", action="store_true",
 +                        help="Check seven restores of both fighter heap copies per sampled window")
 +    parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
@@ -5192,6 +5315,9 @@ index 0000000..fdee57e
 +        path.with_suffix(".tmp").replace(path)
 +        print(stage, "pass", row["passed"], "samples agree", row["sampleAgreement"],
 +              "native fault", row["nativeFault"], "scheduler mismatch", row["taskMismatch"], flush=True)
++        if args.stop_on_native_fault and row["nativeFault"]:
++            print("Stopping after a native memory fault",flush=True)
++            break
 +    return int(not all(x["passed"] for x in results))
 +
 +
@@ -6067,10 +6193,10 @@ index 0000000..36efad7
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..b0f0aa4
+index 0000000..3953415
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,373 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -6246,7 +6372,9 @@ index 0000000..b0f0aa4
 +    evidence=Path(tempfile.mkdtemp(prefix="bo-evidence-"))
 +    print("Evidence",evidence,flush=True)
 +    identities=[None,None]
-+    stop=evidence/"finished"
++    # desktop_peer owns "finished" for its own hidden desktop.
++    # The two processes must be free to stop independently.
++    stop=evidence/("finished-native" if desktop else "finished")
 +    control="--desktop-control" in sys.argv
 +    if control and (not desktop or "--desktop-menu" not in sys.argv or forced or jitter):
 +        raise ValueError("desktop control requires two automatic desktop seats")
@@ -6296,6 +6424,8 @@ index 0000000..b0f0aa4
 +            subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
 +                            "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
 +                            "-StopFile",stop,"-Seconds","360" if game or rematch else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out,*(["-Rematch"] if rematch else [])],check=True)
++            if desktop and not i and stop.is_file():
++                (evidence/"native-stopped").touch()
 +            time.sleep(2)  # Allow the stopped process to release shader files.
 +            log=(user/"Logs/dolphin.log").read_text(errors="replace")
 +            if game or (desktop and "--full-set" in sys.argv):
@@ -6586,10 +6716,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..6c2f3ac
+index 0000000..ffa0331
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,94 @@
+@@ -0,0 +1,101 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -6615,6 +6745,13 @@ index 0000000..6c2f3ac
 +    def test_heap_windows(self):
 +        row="full heap tick=247 bytes=671744 blocks=57 peakTicks=3881 restores=7\n"
 +        validate_heap_audit(row+row.replace("247","547"))
++        costs="costs tick=247 capturePeak=100 restoreAll=60 totalBlocks=522\n"
++        burst=row.replace("57","210")
++        validate_heap_audit(costs+burst)
++        for bad in (costs+row,costs.replace("522","1345")+burst,
++                    costs.replace("522","209")+burst,costs+burst+burst):
++            with self.assertRaises(ValueError):
++                validate_heap_audit(bad)
 +        for bad in ("",row+row,row+"full overflow",row.replace("57","193"),
 +                    row.replace("restores=7","restores=6"),row.replace("671744","1")):
 +            with self.assertRaises(ValueError):
@@ -6686,10 +6823,10 @@ index 0000000..6c2f3ac
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..9efffae
+index 0000000..0d0d48d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,57 @@
+@@ -0,0 +1,74 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -6699,6 +6836,23 @@ index 0000000..9efffae
 +
 +
 +class MixedGate(unittest.TestCase):
++    def test_refresh(self):
++        import json
++        from desktop_peer import refresh_sample
++        with tempfile.TemporaryDirectory() as root:
++            ev=Path(root)
++            original=[[120,0],[121,2]]
++            latest=[[n,0] for n in range(120,129)]
++            path=ev/"frames.json"
++            path.write_text(json.dumps(original))
++            for bad in ([],latest[:-1],latest[1:],latest[:1]+latest,latest[:1]+latest[2:]):
++                with self.assertRaises(ValueError):
++                    refresh_sample(ev,bad)
++                self.assertEqual(json.loads(path.read_text()),original)
++            refresh_sample(ev,latest)
++            self.assertEqual(json.loads(path.read_text()),latest[:2])
++            self.assertEqual(json.loads((ev/"frames-before-refresh.json").read_text()),original)
++
 +    def test_lookup_collisions(self):
 +        from mixed_trace import check_lookups
 +        a="lookup p=0 entry=00010000 object=00010056 same=1 type=abcd"
@@ -7357,10 +7511,10 @@ index 0000000..246533a
 +    subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnline/tests/test_wii_rollback.py b/game-code/PPOnline/tests/test_wii_rollback.py
 new file mode 100644
-index 0000000..5e658b1
+index 0000000..e3fb802
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_rollback.py
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,113 @@
 +"""Exercise snapshot/replay ordering and prediction corrections with a deterministic test simulation."""
 +from pathlib import Path
 +import subprocess
@@ -7373,6 +7527,7 @@ index 0000000..5e658b1
 +#include <cassert>
 +#include <cstdio>
 +#include <random>
++#include <cstring>
 +using namespace wii;
 +struct State { unsigned value; int frame; };
 +State game{},truth{};
@@ -7396,7 +7551,42 @@ index 0000000..5e658b1
 +    shown+=!replay;
 +    return true;
 +}
++void shared() {
++    using Ring=Journal<4,true>;
++    Ring ring{};
++    Ring::Entry entries[31];
++    unsigned char seen[2],mem[64]={},prior[7][64]={};
++    assert(ring.init(mem,sizeof mem,entries,31,seen,2));
++    std::mt19937 random(42);
++    int n=0;
++    for(int trial=0;trial<100000;++trial) {
++        int batch=7+random()%14;
++        while(batch--) {
++            int slot=n%7;
++            memcpy(prior[slot],mem,64);
++            assert(ring.begin(slot,n));
++            int count=slot==0?13:random()%4;
++            for(int j=0;j<count;j++) {
++                unsigned start=(j*5%16)*4;
++                assert(ring.before(start,4));
++                memset(mem+start,random()&255,4);
++                assert(ring.before(start,4));
++            }
++            assert(ring.frames[slot].count==unsigned(count));
++            ++n;
++        }
++        int back=1+random()%7;
++        n-=back;
++        assert(ring.restore(n%7,n) && !memcmp(mem,prior[n%7],64));
++    }
++    assert(ring.init(mem,sizeof mem,entries,31,seen,2));
++    assert(ring.begin(0,0) && ring.before(0,64));
++    assert(ring.begin(1,1) && ring.before(0,60) && ring.used==31);
++    assert(!ring.before(60,4) && ring.failed && !ring.restore(0,0));
++    puts("PASS 100000 shared ring burst, wrap and rewind scenarios, bounded overflow");
++}
 +int main() {
++    shared();
 +    auto bytes=reinterpret_cast<unsigned char*>(&game);
 +    assert(!journal.init(bytes,sizeof(game),pool,14,bits,0));
 +    assert(journal.init(bytes,sizeof(game),pool,7,bits,1));
@@ -8456,7 +8646,7 @@ index 7cb6e89..11b825f 100644
  
      // The plugin file, as sy_core reads it ("%s/%s" with "plugins"; P+'s file patch serves it from
 diff --git a/game-code/build.sh b/game-code/build.sh
-index bf65f4e..1b22772 100644
+index bf65f4e..2160ab5 100644
 --- a/game-code/build.sh
 +++ b/game-code/build.sh
 @@ -31,10 +31,10 @@ if [ "$1" = "all" ]; then
@@ -8479,8 +8669,8 @@ index bf65f4e..1b22772 100644
 +# Native uses the game's Network heap, not the desktop plugin pool.
 +# Two staging builds at 529220 and 581068 failed entering a match.
 +# The exact boundary depends on the build, fighters and costumes.
-+if [ "${WII_NATIVE:-0}" = 1 ] && [ "$size" -gt 524288 ]; then
-+  echo "Warning: native REL above 512 KiB. Check costume decompression and match entry on the Network heap." >&2
++if [ "${WII_NATIVE:-0}" = 1 ] && [ "$size" -ge 519644 ]; then
++  echo "Warning: native REL at or above the 519644-byte match-entry failure observed in staging. Check costume decompression and match entry on the Network heap." >&2
 +fi
  if [ "$size" -gt "$BUDGET" ]; then
    echo "PPOnline.rel: asks $size bytes, $((size - BUDGET)) OVER its budget of $BUDGET (build.sh)" >&2

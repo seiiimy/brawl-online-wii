@@ -68,6 +68,40 @@ static Link::Pad sample(unsigned f,unsigned side) {
     if(scenario && (scenario&128) && f%11==0) memset(p.data,0,64);
     return p;
 }
+static void checkBackpressure() {
+    Link trial={};
+    assert(trial.begin(12,0));
+    unsigned char response[]={'G',5,12,0,2,9,0};
+    for(int i=0;i<4;++i) assert(trial.accept(response,sizeof response,net));
+    unsigned char ack[]={'G',3,12,0,1,0,0,0,0,0};
+    unsigned char remotePad[]={'G',1,12,0,0,0,0,0,0,1,0,2,0,1,2,0,0,0,64,7};
+    auto frame=[](unsigned char* packet,unsigned id) {
+        for(int i=0;i<4;++i) packet[5+i]=(unsigned char)(id>>(8*i));
+    };
+    for(unsigned i=0;i<4096;++i) {
+        while(trial.submitted-trial.acked<Link::Window) {
+            unsigned f=trial.submitted;
+            Link::Pad pad={},own={},other={};
+            pad.data[0]=f;
+            assert(trial.submit(f,pad));
+            frame(remotePad,f);
+            assert(trial.accept(remotePad,sizeof remotePad,net));
+            assert(trial.consume(f,own,other));
+            assert(own.data[0]==pad.data[0] && other.data[0]==7);
+        }
+        unsigned oldest=trial.acked,next=trial.submitted;
+        assert(!trial.submit(next,{}));
+        assert(trial.submitted==next && trial.own[oldest%Link::Window].tag==oldest+1);
+        frame(ack,next);
+        assert(!trial.accept(ack,sizeof ack,net) && trial.acked==oldest);
+        unsigned release=1+i%Link::Window;
+        frame(ack,oldest+release-1);
+        assert(trial.accept(ack,sizeof ack,net) && trial.acked==oldest+release);
+        frame(ack,oldest);
+        assert(trial.accept(ack,sizeof ack,net) && trial.acked==oldest+release);
+    }
+    puts("PASS 4096 full resend windows, delayed ACK, stale and future ACK");
+}
 static void checkPackets() {
     Link trial={};
     assert(trial.begin(12,0));
@@ -163,6 +197,7 @@ static void run() {
     gekko_destroy(&pc);
 }
 int main(int argc,char** argv) {
+    checkBackpressure();
     checkPackets();
     unsigned total=argc>1?(unsigned)atoi(argv[1]):1;
     assert(total && total<=256);

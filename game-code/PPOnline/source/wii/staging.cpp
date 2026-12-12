@@ -234,8 +234,8 @@ static bool auditFighters(unsigned tick) {
     if(!fullAudit || tick<240) return true;
     unsigned step=(tick-240)%300;
     if(step>7) return !heapCopy;
-    using Undo=Journal<64>;
-    enum { Max=192, Entries=7*Max };
+    using Undo=Journal<64,true>;
+    enum { Entries=7*192 };
     static Undo undo;
     static unsigned address[2], size[2], high, peak, capturePeak;
     static unsigned long long digest[7];
@@ -269,7 +269,7 @@ static bool auditFighters(unsigned tick) {
             while(k<64 && *(const unsigned*)(src+j+k)==*(const unsigned*)(dst+k)) k+=4;
             if(k==64) continue;
             if(!undo.before(offset+j,64)) {
-                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Max));
+                OSReport("[BO-Wii] full overflow tick=%u limit=%u\n",tick,unsigned(Entries));
                 return false;
             }
             memcpy(dst,src+j,64);
@@ -277,7 +277,7 @@ static bool auditFighters(unsigned tick) {
         offset+=size[i];
     }
     if(step && undo.frames[step-1].count>high) high=undo.frames[step-1].count;
-    unsigned captured,restoreTicks=0;
+    unsigned captured,restoreTicks=0,blocks=undo.used;
     asm volatile("mftb %0":"=r"(captured)::"memory");
     if(captured-stamp>capturePeak) capturePeak=captured-stamp;
     if(step<7) digest[step]=XXH3_64bits(heapCopy,total);
@@ -296,7 +296,7 @@ static bool auditFighters(unsigned tick) {
     asm volatile("mftb %0":"=r"(end));
     if(end-stamp>peak) peak=end-stamp;
     if(step==7) {
-        OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u\n",tick,capturePeak,restoreTicks);
+        OSReport("[BO-Wii] costs tick=%u capturePeak=%u restoreAll=%u totalBlocks=%u\n",tick,capturePeak,restoreTicks,blocks);
         OSReport("[BO-Wii] full heap tick=%u bytes=%u blocks=%u peakTicks=%u restores=7\n",
                  tick,total,high,peak);
     }
@@ -575,7 +575,11 @@ static bool applyStart() {
             used|=1u<<j;
         }
     }
-    static TaskOrder tasks;
+    // Task ordering runs after the ticket host has released its arena
+    // and before the first journal sample. No pointers escape this call.
+    auto space=journalStorage(sizeof(TaskOrder));
+    if(!space) return false;
+    auto& tasks=*reinterpret_cast<TaskOrder*>(space);
     if(!tasks.plan(local,s)) {
         OSReport("[BO-Wii] task mismatch list=%u nodes=%u\n",tasks.at,tasks.seen);
         return false;
@@ -840,6 +844,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             latest=fresh;
         }
     }
+    unsigned ackMs=0;
     while(stream.submitted<=submission) {
         Link::Pad p={};
         unsigned f=stream.submitted-first;
@@ -857,8 +862,27 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             if(cycle==4 || cycle==33) p.data[18]=cycle==4?1:4;
             p.data[0x30]=cycle<12?(port?65:191):0;
         }
-        if(!stream.submit(stream.submitted,p)) {
-            failed=true; OSReport("[BO-Wii] submit failed\n"); return;
+        // A full resend window means we have not seen the ACK yet.
+        // Keep the oldest inputs intact and process arriving packets before
+        // retrying the same submission. Never discard an unconfirmed pad.
+        if(stream.submitted-stream.acked>=Link::Window) {
+            unsigned& ms=ackMs;
+            OSReport("[BO-Wii] pending ack tick=%u sent=%u ack=%u\n",
+                     tick,stream.submitted,stream.acked);
+            while(ms<4000 && room.step(clockMs+ms)==BothLocked &&
+                  stream.ready() && stream.submitted-stream.acked>=Link::Window) {
+                OSSleepTicks(60750);
+                unsigned now;
+                asm volatile("mftb %0":"=r"(now));
+                ms=(now-due)/60750;
+            }
+            OSReport("[BO-Wii] ack wait tick=%u elapsed=%u ack=%u\n",tick,ms,stream.acked);
+        }
+        if(room.state!=BothLocked || !stream.submit(stream.submitted,p)) {
+            failed=true;
+            OSReport("[BO-Wii] submit failed tick=%u sent=%u ack=%u next=%u received=%u stopped=%u conflict=%u\n",
+                     tick,stream.submitted,stream.acked,stream.next,stream.received,stream.stopped,stream.conflict);
+            return;
         }
     }
     if(live) {
@@ -870,8 +894,9 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     if(classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
     unsigned start;
     asm volatile("mftb %0":"=r"(start));
+    if(ackMs) start=due;
     Link::Pad slots[2];
-    unsigned elapsed=0;
+    unsigned elapsed=ackMs;
     do {
         if(room.step(clockMs+elapsed)!=BothLocked || elapsed>4000) {
             failed=true; OSReport("[BO-Wii] play timeout %u room=%u elapsed=%u received=%u stopped=%u conflict=%u\n",tick,unsigned(room.state),elapsed,stream.received,stream.stopped,stream.conflict); return;

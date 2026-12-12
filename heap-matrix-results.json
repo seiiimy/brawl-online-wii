@@ -1,0 +1,3621 @@
+[
+  {
+    "rel": "2a77fe23267e02cffe6d774d0a3c115a1ad393cd7b0dd502f058b52a2e62f3d6",
+    "results": [
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": true,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            5,
+            1
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            217,
+            217
+          ],
+          [
+            600,
+            133,
+            493,
+            217
+          ]
+        ],
+        "fileLoads": [
+          [
+            5,
+            1,
+            0
+          ],
+          [
+            5,
+            1,
+            0
+          ]
+        ],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            93,
+            2980918,
+            7
+          ],
+          [
+            547,
+            671744,
+            109,
+            2978902,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            217,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            217,
+            6,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            180221,
+            29510
+          ],
+          [
+            547,
+            180224,
+            44645
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 17,
+            "frames": 1,
+            "lead": 1,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 782,
+              "fighterChecks": 1324,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 725,
+              "firstMismatch": null,
+              "resimulated": 295
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 9,
+              "peakTicks": 25004
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 782,
+          "fighterChecks": 1324,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 725,
+          "firstMismatch": null,
+          "resimulated": 295
+        },
+        "stage": 5,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-5",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [
+          725
+        ],
+        "refreshed": [],
+        "timeouts": [
+          [
+            725,
+            3,
+            0
+          ]
+        ],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": true,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            33,
+            1
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            214,
+            214
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            84,
+            2923048,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            214,
+            0,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            179145,
+            42116
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 18,
+            "frames": 1,
+            "lead": 0,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 422,
+              "fighterChecks": 604,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 382,
+              "firstMismatch": null,
+              "resimulated": 43
+            },
+            "journal": {
+              "windows": 30,
+              "blocks": 1,
+              "peakTicks": 21136
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 422,
+          "fighterChecks": 604,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 382,
+          "firstMismatch": null,
+          "resimulated": 43
+        },
+        "stage": 33,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-33",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [],
+        "refreshed": [],
+        "timeouts": [
+          [
+            385,
+            2,
+            4001
+          ]
+        ],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": true,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            3,
+            0
+          ]
+        ],
+        "relay": [
+          [
+            2396,
+            3063,
+            106
+          ]
+        ],
+        "waits": [
+          [
+            0,
+            1,
+            66,
+            66
+          ],
+          [
+            600,
+            366,
+            4587,
+            66
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            112,
+            2902477,
+            7
+          ],
+          [
+            547,
+            671744,
+            149,
+            2906219,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            66,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            66,
+            42,
+            98,
+            11
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            176408,
+            37382
+          ],
+          [
+            547,
+            175835,
+            41798
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 81,
+            "frames": 2,
+            "lead": 2,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 784,
+              "fighterChecks": 1328,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 724,
+              "firstMismatch": null,
+              "resimulated": 37
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 31,
+              "peakTicks": 27867
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 784,
+          "fighterChecks": 1328,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 724,
+          "firstMismatch": null,
+          "resimulated": 37
+        },
+        "stage": 3,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-3",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--jitter"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [
+          722
+        ],
+        "refreshed": [],
+        "timeouts": [
+          [
+            726,
+            3,
+            1
+          ]
+        ],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": true,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            6,
+            0
+          ]
+        ],
+        "relay": [
+          [
+            2454,
+            3507,
+            116
+          ]
+        ],
+        "waits": [
+          [
+            0,
+            1,
+            64,
+            64
+          ],
+          [
+            600,
+            309,
+            3662,
+            64
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            114,
+            2969110,
+            7
+          ],
+          [
+            547,
+            671744,
+            68,
+            2968576,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            64,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            64,
+            34,
+            70,
+            2
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            180356,
+            39196
+          ],
+          [
+            547,
+            183608,
+            24923
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 88,
+            "frames": 2,
+            "lead": 1,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            466,
+            467
+          ]
+        ],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 784,
+              "fighterChecks": 1328,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 726,
+              "firstMismatch": null,
+              "resimulated": 43
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 17,
+              "peakTicks": 23893
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 784,
+          "fighterChecks": 1328,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 726,
+          "firstMismatch": null,
+          "resimulated": 43
+        },
+        "stage": 6,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-6",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic",
+          "--jitter"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [
+          724
+        ],
+        "refreshed": [],
+        "timeouts": [
+          [
+            728,
+            3,
+            9
+          ]
+        ],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": true,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            1,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            26,
+            26
+          ],
+          [
+            600,
+            20,
+            82,
+            26
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            93,
+            2905296,
+            7
+          ],
+          [
+            547,
+            671744,
+            135,
+            2910707,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            26,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            26,
+            8,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            179235,
+            32392
+          ],
+          [
+            547,
+            176006,
+            42950
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 18,
+            "frames": 1,
+            "lead": 1,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 783,
+              "fighterChecks": 1326,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 723,
+              "firstMismatch": null,
+              "resimulated": 84
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 16,
+              "peakTicks": 20622
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 783,
+          "fighterChecks": 1326,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 723,
+          "firstMismatch": null,
+          "resimulated": 84
+        },
+        "stage": 1,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-1",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [
+          721
+        ],
+        "refreshed": [],
+        "timeouts": [
+          [
+            724,
+            3,
+            1
+          ]
+        ],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": true,
+        "construction": [
+          [
+            2,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            34,
+            34
+          ],
+          [
+            600,
+            69,
+            218,
+            34
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            130,
+            2995325,
+            7
+          ],
+          [
+            547,
+            671744,
+            70,
+            2974399,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            34,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            34,
+            10,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            182263,
+            41737
+          ],
+          [
+            547,
+            179986,
+            40018
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 18,
+            "frames": 1,
+            "lead": 0,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            481,
+            481
+          ]
+        ],
+        "games": [],
+        "sampleAgreement": false,
+        "stage": 2,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-2",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          722
+        ],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            4,
+            0
+          ]
+        ],
+        "relay": [
+          [
+            2454,
+            2901,
+            104
+          ]
+        ],
+        "waits": [
+          [
+            0,
+            1,
+            54,
+            54
+          ],
+          [
+            600,
+            317,
+            3542,
+            54
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            112,
+            2932559,
+            7
+          ],
+          [
+            547,
+            671744,
+            104,
+            2906133,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            54,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            54,
+            39,
+            75,
+            3
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            175272,
+            47957
+          ],
+          [
+            547,
+            176206,
+            44201
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 100,
+            "frames": 2,
+            "lead": 2,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 783,
+              "fighterChecks": 1326,
+              "missingFrames": 0,
+              "differences": 1,
+              "firstDifference": [
+                [
+                  783,
+                  0
+                ]
+              ],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 734,
+              "firstMismatch": null,
+              "resimulated": 189
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 33,
+              "peakTicks": 27283
+            }
+          }
+        ],
+        "sampleAgreement": false,
+        "trace": {
+          "first": 121,
+          "last": 783,
+          "fighterChecks": 1326,
+          "missingFrames": 0,
+          "differences": 1,
+          "firstDifference": [
+            [
+              783,
+              0
+            ]
+          ],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 734,
+          "firstMismatch": null,
+          "resimulated": 189
+        },
+        "stage": 4,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-4",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--jitter"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          724
+        ],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": true
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": true,
+        "construction": [
+          [
+            9,
+            0
+          ]
+        ],
+        "relay": [
+          [
+            2476,
+            3719,
+            122
+          ]
+        ],
+        "waits": [
+          [
+            0,
+            1,
+            266,
+            266
+          ],
+          [
+            600,
+            356,
+            4778,
+            266
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            114,
+            2968128,
+            7
+          ],
+          [
+            547,
+            671744,
+            133,
+            2961122,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            266,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            266,
+            45,
+            95,
+            10
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            178532,
+            38392
+          ],
+          [
+            547,
+            178578,
+            35224
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 89,
+            "frames": 2,
+            "lead": 1,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            456,
+            457
+          ]
+        ],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 782,
+              "fighterChecks": 1324,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 734,
+              "firstMismatch": null,
+              "resimulated": 4
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 31,
+              "peakTicks": 28365
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 782,
+          "fighterChecks": 1324,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 734,
+          "firstMismatch": null,
+          "resimulated": 4
+        },
+        "stage": 9,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-9",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic",
+          "--jitter"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          724
+        ],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": true
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            12,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            213,
+            213
+          ],
+          [
+            600,
+            81,
+            459,
+            213
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            120,
+            2931328,
+            7
+          ],
+          [
+            547,
+            671744,
+            185,
+            2929573,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            213,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            213,
+            7,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            180936,
+            40244
+          ],
+          [
+            547,
+            176721,
+            53069
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 18,
+            "frames": 1,
+            "lead": 1,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [],
+        "sampleAgreement": false,
+        "stage": 12,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-12",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          724
+        ],
+        "refreshed": [
+          [
+            785,
+            0
+          ]
+        ],
+        "timeouts": [],
+        "setupPassed": true
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": true,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            13,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            215,
+            215
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            117,
+            2912086,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            215,
+            0,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            177440,
+            45467
+          ]
+        ],
+        "overflow": [
+          [
+            542,
+            192
+          ]
+        ],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 19,
+            "frames": 1,
+            "lead": 0,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 661,
+              "fighterChecks": 1082,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 542,
+              "firstMismatch": null,
+              "resimulated": 7
+            }
+          }
+        ],
+        "sampleAgreement": false,
+        "trace": {
+          "first": 121,
+          "last": 661,
+          "fighterChecks": 1082,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 542,
+          "firstMismatch": null,
+          "resimulated": 7
+        },
+        "stage": 13,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-13",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            28,
+            0
+          ]
+        ],
+        "relay": [
+          [
+            2497,
+            2741,
+            102
+          ]
+        ],
+        "waits": [
+          [
+            0,
+            1,
+            248,
+            248
+          ],
+          [
+            600,
+            142,
+            1660,
+            248
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            115,
+            2905918,
+            7
+          ],
+          [
+            547,
+            671744,
+            95,
+            2921630,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            248,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            248,
+            27,
+            27,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            178377,
+            38690
+          ],
+          [
+            547,
+            169254,
+            36231
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 99,
+            "frames": 2,
+            "lead": 2,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 780,
+              "fighterChecks": 1320,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 749,
+              "firstMismatch": null,
+              "resimulated": 173
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 16,
+              "peakTicks": 19289
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 780,
+          "fighterChecks": 1320,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 749,
+          "firstMismatch": null,
+          "resimulated": 173
+        },
+        "stage": 28,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-28",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--jitter"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          724
+        ],
+        "refreshed": [
+          [
+            780,
+            0
+          ]
+        ],
+        "timeouts": [],
+        "setupPassed": true
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": true,
+        "construction": [
+          [
+            31,
+            0
+          ]
+        ],
+        "relay": [
+          [
+            2519,
+            3627,
+            122
+          ]
+        ],
+        "waits": [
+          [
+            0,
+            1,
+            239,
+            239
+          ],
+          [
+            600,
+            354,
+            4328,
+            239
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            122,
+            2925703,
+            7
+          ],
+          [
+            547,
+            671744,
+            151,
+            2926555,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            239,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            239,
+            42,
+            91,
+            3
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            179559,
+            47393
+          ],
+          [
+            547,
+            176688,
+            33202
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 89,
+            "frames": 2,
+            "lead": 1,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            467,
+            469
+          ]
+        ],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 781,
+              "fighterChecks": 1322,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 729,
+              "firstMismatch": null,
+              "resimulated": 28
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 31,
+              "peakTicks": 35190
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 781,
+          "fighterChecks": 1322,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 729,
+          "firstMismatch": null,
+          "resimulated": 28
+        },
+        "stage": 31,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-31",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic",
+          "--jitter"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          724
+        ],
+        "refreshed": [
+          [
+            781,
+            0
+          ]
+        ],
+        "timeouts": [],
+        "setupPassed": true
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            35,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            216,
+            216
+          ],
+          [
+            600,
+            28,
+            324,
+            216
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            134,
+            2911952,
+            7
+          ],
+          [
+            547,
+            671744,
+            75,
+            2903813,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            216,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            216,
+            12,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            174774,
+            33546
+          ],
+          [
+            547,
+            179082,
+            30064
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 17,
+            "frames": 1,
+            "lead": 1,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 785,
+              "fighterChecks": 1330,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 789,
+              "firstMismatch": null,
+              "resimulated": 42
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 9,
+              "peakTicks": 20070
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 785,
+          "fighterChecks": 1330,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 789,
+          "firstMismatch": null,
+          "resimulated": 42
+        },
+        "stage": 35,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-35",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          725
+        ],
+        "refreshed": [
+          [
+            785,
+            0
+          ]
+        ],
+        "timeouts": [],
+        "setupPassed": true
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": true,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            45,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            25,
+            25
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            95,
+            2893615,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            25,
+            0,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            175059,
+            36351
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 19,
+            "frames": 1,
+            "lead": 0,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ]
+        ],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 652,
+              "fighterChecks": 1064,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 533,
+              "firstMismatch": null,
+              "resimulated": 36
+            },
+            "journal": {
+              "windows": 30,
+              "blocks": 3,
+              "peakTicks": 19289
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 652,
+          "fighterChecks": 1064,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 533,
+          "firstMismatch": null,
+          "resimulated": 36
+        },
+        "stage": 45,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-45",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            46,
+            0
+          ]
+        ],
+        "relay": [
+          [
+            2475,
+            3062,
+            108
+          ]
+        ],
+        "waits": [
+          [
+            0,
+            1,
+            237,
+            237
+          ],
+          [
+            600,
+            316,
+            3427,
+            237
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            240,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            360,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            480,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            600,
+            802624,
+            335872,
+            335872
+          ],
+          [
+            720,
+            802624,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            86,
+            2918773,
+            7
+          ],
+          [
+            547,
+            671744,
+            92,
+            2913775,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            237,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            237,
+            38,
+            57,
+            2
+          ]
+        ],
+        "heapUsage": [],
+        "heapCosts": [
+          [
+            247,
+            175976,
+            26177
+          ],
+          [
+            547,
+            175998,
+            24435
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 84,
+            "frames": 2,
+            "lead": 2,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 783,
+              "fighterChecks": 1326,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 753,
+              "firstMismatch": null,
+              "resimulated": 53
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 16,
+              "peakTicks": 21316
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 783,
+          "fighterChecks": 1326,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 753,
+          "firstMismatch": null,
+          "resimulated": 53
+        },
+        "stage": 46,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-46",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--jitter"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          722
+        ],
+        "refreshed": [
+          [
+            783,
+            0
+          ]
+        ],
+        "timeouts": [],
+        "setupPassed": true
+      }
+    ]
+  },
+  {
+    "rel": "7b79d5400af773e98c0a79887a30df5dac36b4ecefa643faab9860b9017eff6e",
+    "results": [
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": true,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 0,
+        "staling": [],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [],
+        "relay": [],
+        "waits": [],
+        "fileLoads": [],
+        "capacity": [],
+        "fullHeapAudit": [],
+        "postStart": [],
+        "heapUsage": [],
+        "heapCosts": [],
+        "overflow": [],
+        "delay": [],
+        "bookings": [],
+        "games": [],
+        "sampleAgreement": false,
+        "stage": 12,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-12",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": true,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 0,
+        "staling": [],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [],
+        "relay": [],
+        "waits": [],
+        "fileLoads": [],
+        "capacity": [],
+        "fullHeapAudit": [],
+        "postStart": [],
+        "heapUsage": [],
+        "heapCosts": [],
+        "overflow": [],
+        "delay": [],
+        "bookings": [],
+        "games": [],
+        "sampleAgreement": false,
+        "stage": 13,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-13",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": true,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 0,
+        "staling": [],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [],
+        "relay": [
+          [
+            319,
+            60,
+            6
+          ]
+        ],
+        "waits": [],
+        "fileLoads": [],
+        "capacity": [],
+        "fullHeapAudit": [],
+        "postStart": [],
+        "heapUsage": [],
+        "heapCosts": [],
+        "overflow": [],
+        "delay": [],
+        "bookings": [],
+        "games": [],
+        "sampleAgreement": false,
+        "stage": 4,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-4",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--jitter"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": false
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": true,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 0,
+        "staling": [],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [],
+        "relay": [
+          [
+            318,
+            59,
+            6
+          ]
+        ],
+        "waits": [],
+        "fileLoads": [],
+        "capacity": [],
+        "fullHeapAudit": [],
+        "postStart": [],
+        "heapUsage": [],
+        "heapCosts": [],
+        "overflow": [],
+        "delay": [],
+        "bookings": [],
+        "games": [],
+        "sampleAgreement": false,
+        "stage": 33,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-33",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic",
+          "--jitter"
+        ],
+        "stoppedTogether": false,
+        "desktopEnd": [],
+        "refreshed": [],
+        "timeouts": [],
+        "setupPassed": false
+      }
+    ]
+  },
+  {
+    "rel": "17b1d2ea9639a31f9d4a1cd888a48f6588127d0fa8fceb6ae2d4b9245388d1e6",
+    "results": [
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": false,
+        "construction": [
+          [
+            12,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            34,
+            34
+          ],
+          [
+            600,
+            16,
+            96,
+            34
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            240,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            360,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            480,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            600,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            720,
+            807392,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            39,
+            2898332,
+            7
+          ],
+          [
+            547,
+            671744,
+            147,
+            2929853,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            34,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            34,
+            7,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [
+          [
+            247,
+            272
+          ],
+          [
+            547,
+            746
+          ]
+        ],
+        "heapCosts": [
+          [
+            247,
+            179619,
+            17262
+          ],
+          [
+            547,
+            176194,
+            52333
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 17,
+            "frames": 1,
+            "lead": 1,
+            "early": 0
+          }
+        ],
+        "bookings": [],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 783,
+              "fighterChecks": 1326,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 728,
+              "firstMismatch": null,
+              "resimulated": 27
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 18,
+              "peakTicks": 20783
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 783,
+          "fighterChecks": 1326,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 728,
+          "firstMismatch": null,
+          "resimulated": 27
+        },
+        "stage": 12,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-12",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          722
+        ],
+        "refreshed": [
+          [
+            783,
+            0
+          ]
+        ],
+        "timeouts": [],
+        "setupPassed": true
+      },
+      {
+        "exitCode": 1,
+        "passed": false,
+        "desktopWarningPCs": [
+          "0x800ccebc",
+          "0x80145bb8",
+          "0x801491e8"
+        ],
+        "nativeFault": false,
+        "taskMismatch": false,
+        "failedStarts": 0,
+        "aborted": false,
+        "starts": 1,
+        "staling": [
+          "0 flags=38 penalty=3db851ec"
+        ],
+        "gameSet": false,
+        "history": false,
+        "sessions": false,
+        "classic": true,
+        "construction": [
+          [
+            13,
+            0
+          ]
+        ],
+        "relay": [],
+        "waits": [
+          [
+            0,
+            1,
+            214,
+            214
+          ],
+          [
+            600,
+            138,
+            821,
+            214
+          ]
+        ],
+        "fileLoads": [],
+        "capacity": [
+          [
+            120,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            240,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            360,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            480,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            600,
+            807392,
+            335872,
+            335872
+          ],
+          [
+            720,
+            807392,
+            335872,
+            335872
+          ]
+        ],
+        "fullHeapAudit": [
+          [
+            247,
+            671744,
+            157,
+            2910726,
+            7
+          ],
+          [
+            547,
+            671744,
+            69,
+            2896226,
+            7
+          ]
+        ],
+        "postStart": [
+          [
+            0,
+            214,
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            214,
+            8,
+            0,
+            0
+          ]
+        ],
+        "heapUsage": [
+          [
+            247,
+            604
+          ],
+          [
+            547,
+            466
+          ]
+        ],
+        "heapCosts": [
+          [
+            247,
+            175132,
+            36901
+          ],
+          [
+            547,
+            178519,
+            28391
+          ]
+        ],
+        "overflow": [],
+        "delay": [
+          {
+            "setting": 0,
+            "pingMs": 18,
+            "frames": 1,
+            "lead": 0,
+            "early": 1
+          }
+        ],
+        "bookings": [
+          [
+            0,
+            0,
+            0
+          ],
+          [
+            600,
+            480,
+            480
+          ]
+        ],
+        "games": [
+          {
+            "trace": {
+              "first": 121,
+              "last": 780,
+              "fighterChecks": 1320,
+              "missingFrames": 0,
+              "differences": 0,
+              "firstDifference": [],
+              "rngDifferences": 0,
+              "firstRngDifference": []
+            },
+            "pads": {
+              "compared": 747,
+              "firstMismatch": null,
+              "resimulated": 9
+            },
+            "journal": {
+              "windows": 60,
+              "blocks": 18,
+              "peakTicks": 19050
+            }
+          }
+        ],
+        "sampleAgreement": true,
+        "trace": {
+          "first": 121,
+          "last": 780,
+          "fighterChecks": 1320,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 747,
+          "firstMismatch": null,
+          "resimulated": 9
+        },
+        "stage": 13,
+        "flags": [
+          "--stock",
+          "--new-accounts",
+          "--desktop",
+          "--desktop-menu",
+          "--stream",
+          "--both-pads",
+          "--stage-13",
+          "--wii-host",
+          "--unranked",
+          "--heap-audit",
+          "--classic"
+        ],
+        "stoppedTogether": true,
+        "desktopEnd": [
+          724
+        ],
+        "refreshed": [
+          [
+            780,
+            0
+          ]
+        ],
+        "timeouts": [],
+        "setupPassed": true
+      }
+    ]
+  }
+]

@@ -47,6 +47,7 @@ def summarize(code, raw):
     rec["capacity"]=numbers(r"capacity tick=(\d+) network=(\d+) fighter1=(\d+) fighter2=(\d+)")
     rec["fullHeapAudit"]=numbers(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)")
     rec["postStart"]=numbers(r"waits tick=(\d+) start=(\d+) peakAfterStart=(\d+) atLeast17=(\d+) atLeast34=(\d+)")
+    rec["heapUsage"]=numbers(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)")
     rec["heapCosts"]=numbers(r"costs tick=(\d+) capturePeak=(\d+) restoreAll=(\d+)")
     rec["overflow"]=numbers(r"full overflow tick=(\d+) limit=(\d+)")
     rec["delay"]=[dict(zip(("setting","pingMs","frames","lead","early"),row)) for row in
@@ -90,6 +91,8 @@ def main():
     parser.add_argument("out", type=Path)
     parser.add_argument("--stages", nargs="+", type=int, choices=STAGES, default=STAGES)
     parser.add_argument("--full-set", action="store_true")
+    parser.add_argument("--stop-on-native-fault", action="store_true",
+                        help="Keep the failing row and end before launching another Dolphin pair")
     parser.add_argument("--heap-audit", action="store_true",
                         help="Check seven restores of both fighter heap copies per sampled window")
     parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
@@ -132,6 +135,9 @@ def main():
         path.with_suffix(".tmp").replace(path)
         print(stage, "pass", row["passed"], "samples agree", row["sampleAgreement"],
               "native fault", row["nativeFault"], "scheduler mismatch", row["taskMismatch"], flush=True)
+        if args.stop_on_native_fault and row["nativeFault"]:
+            print("Stopping after a native memory fault",flush=True)
+            break
     return int(not all(x["passed"] for x in results))
 
 

@@ -47,8 +47,8 @@ size=$("$PY" ../tools/gamecode/plugin_asks.py --plugin-asks PPOnline/PPOnline.re
 # Native uses the game's Network heap, not the desktop plugin pool.
 # Two staging builds at 529220 and 581068 failed entering a match.
 # The exact boundary depends on the build, fighters and costumes.
-if [ "${WII_NATIVE:-0}" = 1 ] && [ "$size" -gt 524288 ]; then
-  echo "Warning: native REL above 512 KiB. Check costume decompression and match entry on the Network heap." >&2
+if [ "${WII_NATIVE:-0}" = 1 ] && [ "$size" -ge 519644 ]; then
+  echo "Warning: native REL at or above the 519644-byte match-entry failure observed in staging. Check costume decompression and match entry on the Network heap." >&2
 fi
 if [ "$size" -gt "$BUDGET" ]; then
   echo "PPOnline.rel: asks $size bytes, $((size - BUDGET)) OVER its budget of $BUDGET (build.sh)" >&2

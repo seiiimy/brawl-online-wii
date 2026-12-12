@@ -23,6 +23,13 @@ class Evidence(unittest.TestCase):
     def test_heap_windows(self):
         row="full heap tick=247 bytes=671744 blocks=57 peakTicks=3881 restores=7\n"
         validate_heap_audit(row+row.replace("247","547"))
+        costs="costs tick=247 capturePeak=100 restoreAll=60 totalBlocks=522\n"
+        burst=row.replace("57","210")
+        validate_heap_audit(costs+burst)
+        for bad in (costs+row,costs.replace("522","1345")+burst,
+                    costs.replace("522","209")+burst,costs+burst+burst):
+            with self.assertRaises(ValueError):
+                validate_heap_audit(bad)
         for bad in ("",row+row,row+"full overflow",row.replace("57","193"),
                     row.replace("restores=7","restores=6"),row.replace("671744","1")):
             with self.assertRaises(ValueError):

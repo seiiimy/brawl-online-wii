@@ -6,9 +6,17 @@ def validate_heap_audit(log):
     rows=re.findall(r"full heap tick=(\d+) bytes=(\d+) blocks=(\d+) peakTicks=(\d+) restores=(\d+)",log)
     if not rows or "full overflow" in log:
         raise ValueError("missing or overflowing full fighter heap audit")
+    pooled=re.findall(r"costs tick=(\d+) capturePeak=\d+ restoreAll=\d+ totalBlocks=(\d+)",log)
+    if pooled and len(rows)!=len(pooled):
+        raise ValueError("missing pooled heap cost")
     for i,row in enumerate(rows):
         tick,size,high,ticks,restores=map(int,row)
-        if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=192
+        limit=192
+        if pooled:
+            sample,limit=map(int,pooled[i])
+            if sample!=tick or limit>1344 or limit>7*high:
+                raise ValueError("invalid pooled heap occupancy")
+        if (tick!=247+i*300 or size<=0 or size%64 or size>1048576 or not 0<high<=limit
                 or not ticks or restores!=7):
             raise ValueError("invalid fighter heap audit")
     print("Verified fighter heap windows",len(rows),"restores",7*len(rows),flush=True)

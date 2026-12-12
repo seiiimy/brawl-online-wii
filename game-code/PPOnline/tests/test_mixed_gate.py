@@ -7,6 +7,23 @@ import mixed_matrix as matrix
 
 
 class MixedGate(unittest.TestCase):
+    def test_refresh(self):
+        import json
+        from desktop_peer import refresh_sample
+        with tempfile.TemporaryDirectory() as root:
+            ev=Path(root)
+            original=[[120,0],[121,2]]
+            latest=[[n,0] for n in range(120,129)]
+            path=ev/"frames.json"
+            path.write_text(json.dumps(original))
+            for bad in ([],latest[:-1],latest[1:],latest[:1]+latest,latest[:1]+latest[2:]):
+                with self.assertRaises(ValueError):
+                    refresh_sample(ev,bad)
+                self.assertEqual(json.loads(path.read_text()),original)
+            refresh_sample(ev,latest)
+            self.assertEqual(json.loads(path.read_text()),latest[:2])
+            self.assertEqual(json.loads((ev/"frames-before-refresh.json").read_text()),original)
+
     def test_lookup_collisions(self):
         from mixed_trace import check_lookups
         a="lookup p=0 entry=00010000 object=00010056 same=1 type=abcd"

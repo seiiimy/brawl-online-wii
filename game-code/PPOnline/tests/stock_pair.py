@@ -173,7 +173,9 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     evidence=Path(tempfile.mkdtemp(prefix="bo-evidence-"))
     print("Evidence",evidence,flush=True)
     identities=[None,None]
-    stop=evidence/"finished"
+    # desktop_peer owns "finished" for its own hidden desktop.
+    # The two processes must be free to stop independently.
+    stop=evidence/("finished-native" if desktop else "finished")
     control="--desktop-control" in sys.argv
     if control and (not desktop or "--desktop-menu" not in sys.argv or forced or jitter):
         raise ValueError("desktop control requires two automatic desktop seats")
@@ -223,6 +225,8 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
                             "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
                             "-StopFile",stop,"-Seconds","360" if game or rematch else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out,*(["-Rematch"] if rematch else [])],check=True)
+            if desktop and not i and stop.is_file():
+                (evidence/"native-stopped").touch()
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
             if game or (desktop and "--full-set" in sys.argv):

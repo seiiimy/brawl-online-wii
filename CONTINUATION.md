@@ -35,6 +35,64 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 09:27 Phoenix
+
+heap-matrix-results.json stores separate short Unranked sweeps. Fresh
+local accounts, native host, same fixed match seed, varied stages,
+GameCube and Classic inputs with and without relay jitter. These are
+bounded samples. Match history requires separate full-set runs.
+
+1. The first 15-stage run used 33e21c8 game code with the harness
+   evolving during the sweep. The first five used desktop-first shutdown.
+   Stages 5, 3, 6 and 1 timed out on disconnect after the sample target.
+   Stage 33 stopped at 385 before the target. Stage 2 hit a shared stop
+   marker during test cleanup. Stage 4 differed at the final sampled P1
+   frame 783 before the refresh fix. Stage 12 lost its refreshed trace
+   during cleanup. Current cleanup uses a separate profile variable.
+   Stage 13 hit the fixed journal cap and stage 45 failed to submit.
+   None passed the strict gate. Prior sample agreement alone is insufficient.
+2. The 519,644-byte build faulted before play on 12, 13, 4 and 33. Stopped
+   at the build-change guard before launching more. Retain those results.
+   The warning threshold now reflects the smallest observed failing build.
+3. The smaller build reuses idle ticket storage for TaskOrder after peer
+   setup, before heap audits, saving 6,408 bytes. It requests 513,236.
+   There is no safe-size guarantee. The shared pool is still limited to
+   1,344 entries, with no increase in the diagnostic allocation.
+   Stages 12 and 13 matched both traces and completed 28 private restores.
+   Both still failed desktop memory warnings. Neither repeated a single
+   frame above 192 changed blocks. Peak measured occupancy 746 of 1,344.
+
+If an ACK has not freed a resend slot the native fixture now pumps the
+connection up to the existing deadline without overwriting old packets.
+Stage 45's original cause was not proven. The standalone Link checks
+passed 4,096 full-window cases. test_wii_gekko.py --matrix passed 256
+sessions with 61,440 controller frames, 2,758 drops, 4,173 duplicates and
+384 missing handshake replies. This is protocol coverage only.
+
+### December 12 at 09:21 Phoenix
+
+Replayed 512 input recovery scenarios for each of runs 91 through 95,
+both games, using replay_captures.py. All 5,120 passed at depths up to
+seven. They check controller recovery with a checksum fixture. These
+are not additional matches.
+
+A short sample used to stop the desktop session before the Wii process
+stopped. Several samples got a native disconnect after reaching the target
+of 720. The harness now stops the native sample first, using its own stop
+file. It waits for process exit before flushing the desktop controller log.
+The bounded stream deadline is now 45 seconds. Full sets still use 105.
+To avoid reading a predicted tail, refresh_sample gets the entire original
+frame interval again after at least seven further frames. Missing frames
+and short traces fail. Both traces stay in private test storage.
+
+The full fighter heap diagnostic hit its old 192-block limit on stage 13
+tick 542. The new staging build lends the seven frames a shared pool of
+1,344 entries with the same 764,448-byte allocation. A short burst can
+use several frames' spare space. The test aborts if the pool fills. For
+each sampled window the metrics record the high single-frame usage and
+total occupancy. Host tests covered 100,000 burst, wrap and rewind cases
+and a separate overflow test. The intermediate build requested 519,196 bytes before ACK diagnostics.
+
 ### December 12 at 09:13 Phoenix
 
 Windows setup preview 5 adds Find SD card, Windows drive and filesystem

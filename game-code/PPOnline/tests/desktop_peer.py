@@ -7,6 +7,24 @@ import subprocess
 import sys
 import time
 
+def refresh_sample(folder,latest):
+    """Compare the same frame IDs, including the last sampled input."""
+    sample_path=folder/"frames.json"
+    prior=json.loads(sample_path.read_text())
+    if not prior:
+        raise ValueError("empty desktop sample")
+    first,last=prior[0][0],prior[-1][0]
+    corrected=[row for row in latest if row[0]<=last]
+    expected=list(range(first,last+1))
+    if ([r[0] for r in corrected]!=expected or [r[0] for r in prior]!=expected
+            or not latest or latest[-1][0]<last+7):
+        raise ValueError("incomplete or still speculative desktop sample")
+    print("Desktop refreshed through",last,"changed rows",
+          sum(a!=b for a,b in zip(prior,corrected)),flush=True)
+    (folder/"frames-before-refresh.json").write_text(json.dumps(prior))
+    sample_path.write_text(json.dumps(corrected))
+
+
 def search(netplay,account,opponent,runner,evidence,unranked):
     root=Path(__file__).resolve().parents[3]
     sys.path[:0]=[str(root/"harness"),str(root/"harness/tools")]
@@ -24,7 +42,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
     inst=G.make_instance("wii-desktop-peer-"+evidence.name,dolphin_ini=cfg,cpu_thread=False,video="D3D" if menu else "Null")
     user=inst.user_dir
     inst.boot="netplay"
-    path=user/"Online/user.json"
+    profile_path=user/"Online/user.json"
     created=False
     child=c=None
     try:
@@ -44,10 +62,10 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 raise ValueError("expected private desktop card")
             patch_sd.patch_image(card,[(data,plugin)])
             print("Desktop installed REL",len(data),"game key",game_key(inst.boot_path(),card))
-        if path.exists() or path.parent.is_symlink() or path.parent.is_junction():
+        if profile_path.exists() or profile_path.parent.is_symlink() or profile_path.parent.is_junction():
             raise RuntimeError("desktop profile not isolated")
-        path.parent.mkdir(exist_ok=True)
-        with path.open("x",encoding="utf8") as f:
+        profile_path.parent.mkdir(exist_ok=True)
+        with profile_path.open("x",encoding="utf8") as f:
             created=True
             json.dump(account,f)
         inst.port=find_free_port()
@@ -120,7 +138,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             if locked and state[1]=="idle": return False
             if menu and locked and state[1] in ("barrier","running","playing"):
                 full="--full-set" in sys.argv
-                deadline=time.monotonic()+(105 if full else 22 if "--stream" in sys.argv else 9)
+                deadline=time.monotonic()+(105 if full else 45 if "--stream" in sys.argv else 9)
                 save_countdown="--save-countdown" in sys.argv
                 if save_countdown and "--new-accounts" not in sys.argv:
                     raise ValueError("diagnostic capture requires isolated disposable accounts")
@@ -206,6 +224,22 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                               "desync",status.get("desynced"),flush=True)
                         if status.get("desynced"): return False
                         if "--stream" in sys.argv:
+                            # The final frame in the earlier polling sample
+                            # may still be speculative. Refresh its entire
+                            # original span once the desktop has caught up.
+                            if "--both-pads" in sys.argv and "--desktop-control" not in sys.argv:
+                                refresh_sample(round_dir,c.call("frame_trace",since=120)["rows"])
+                            # End the bounded native sample before announcing
+                            # disconnect. Otherwise the Wii may still be in
+                            # consume(), and a planned stop looks like a fault.
+                            if "--desktop-control" not in sys.argv and "--both-pads" in sys.argv:
+                                (evidence/"finished-native").touch()
+                                limit=time.monotonic()+4
+                                while not (evidence/"native-stopped").is_file():
+                                    if time.monotonic()>=limit:
+                                        raise RuntimeError("native sample did not close")
+                                    time.sleep(.02)
+                                print("Desktop observed native sample stop",flush=True)
                             # Stop the session before quitting Dolphin so the desktop
                             # flushes the last buffered GPRU controller records.
                             c.call("gprb_stop")
@@ -222,7 +256,9 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                     time.sleep(.1)
                 if advance:
                     continue
-                if "--stream" in sys.argv: return False
+                if "--stream" in sys.argv:
+                    print("Desktop sample deadline",phase,status.get("current_frame"),flush=True)
+                    return False
                 return "--countdown" not in sys.argv or "start_barrier" in phases or "running" in phases
             if not menu and state[:2]==("connection_success","connected"):
                 time.sleep(4)
@@ -266,8 +302,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                                  r"Invalid read from 0x00000020, PC = 0x80145bb8)\.",x,re.I)
                    for x in warnings):
                 (evidence/"desktop-unexpected-warning").touch()
-        if created and path.is_file() and not path.is_symlink() and not path.parent.is_junction() and not path.parent.is_symlink():
-            path.unlink(missing_ok=True)
+        if created and profile_path.is_file() and not profile_path.is_symlink() and not profile_path.parent.is_junction() and not profile_path.parent.is_symlink():
+            profile_path.unlink(missing_ok=True)
         inst.cleanup(True)
 
 
