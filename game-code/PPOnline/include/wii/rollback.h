@@ -19,6 +19,8 @@ struct Rollback {
     bool begin(Simulation backend,Prediction::Judge judge=nullptr);
     // A false return without fault is flow control, retry the same local frame.
     bool advance(const unsigned char* pad);
+    // If a real remote pad is available before this step, use it immediately.
+    bool known(const unsigned char* pad,const unsigned char* other);
     // Caller delivers contiguous, de-duplicated frames already simulated locally.
     bool accept(int frame,const unsigned char* pad);
 private:

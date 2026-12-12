@@ -1,5 +1,7 @@
 # Brawl Online para Wii
 
+Consulta [HANDOFF.md](HANDOFF.md) antes de instalar o probar.
+
 Prototipo experimental de Project+ para Wii. Todavía no permite jugar en línea.
 
 El parche `wii-native.patch` contiene los cambios de compilación, el codificador de mensajes JSON para hello, Direct y Unranked y el transporte UDP y el cliente ENet de búsqueda 1v1 con sus pruebas en Windows. La carpeta `game-code` incluye los archivos modificados para revisarlos por separado.
@@ -21,7 +23,7 @@ WII_NATIVE=1 sh game-code/build.sh
 
 Se requiere GNU Make. Para probar el codificador en Windows, ejecuta `python tests/test_wii_mm.py` desde `upstream/game-code/PPOnline`.
 
-El REL experimental aún usa el cargador de escritorio. No lo instales en la consola. Faltan la integración con el juego, el rollback y las pruebas de sincronización contra PC.
+El cargador nativo usa el heap Network existente. No lo instales en la consola. Faltan la integración con el juego, el rollback y las pruebas de sincronización contra PC.
 
 ## Transporte y conexión
 
@@ -84,6 +86,7 @@ El anfitrión llama a room.configure con la semilla de sesión, el escenario y e
 Desde game-code/PPOnline, con g++ en PATH, ejecutar `python tests/test_wii_setup.py`. La prueba compila la función MatchSeeds de GameplaySession.cpp y compara 10 000 casos. También comprueba discrepancias, esperas y preparación de inicio. test_wii_staging.py prueba dos clientes locales con configuración fragmentada y señales de barrera simuladas usando un hash de prueba.
 
 Pendiente en consola y Dolphin: integrar menú y carga, obtener el hash real y el bloque de sincronización, aplicar RNG, contadores, botones y orden de tareas, conectar el adaptador de GekkoNet al bucle de juego y verificar el inicio real. Las señales simuladas solo están en las pruebas.
+
 ## Crossplay checkpoint (2026-12-12)
 
 No instalar en Wii. La prueba de sala usa clientes x64 y barreras simuladas.
@@ -111,4 +114,4 @@ explicit. Do not open two live games for one account.
 
 Desde game-code/PPOnline, ejecutar `python tests/test_wii_gekko.py` con g++ y C++20. La prueba en memoria compara 240 fotogramas sintéticos contra GekkoLib de Dolphin. Comprueba el orden, duplicados, conflictos y paquetes truncados. La prueba de staging intercambia sugerencias en ambos sentidos y valida PPOM y 120 fotogramas confirmados entre dos clientes locales, descartando el primer paquete de entradas de cada lado.
 
-Ver [GEKKO.md](GEKKO.md) para la interfaz y los límites. El cargador sigue siendo el de escritorio.
+Ver [GEKKO.md](GEKKO.md) para la interfaz y los límites.

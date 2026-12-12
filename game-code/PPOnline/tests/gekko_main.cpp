@@ -51,10 +51,10 @@ static void checkPackets() {
     packet[18]=65;
     assert(!trial.accept(packet,sizeof packet,net));
     packet[18]=64;
-    assert(trial.accept(packet,sizeof packet,net) && !trial.received);
+    assert(trial.accept(packet,sizeof packet,net) && !trial.received && !trial.ackPending);
     assert(trial.accept(packet,sizeof packet,net) && !trial.conflict);
     packet[5]=0;
-    assert(trial.accept(packet,sizeof packet,net) && trial.received==2);
+    assert(trial.accept(packet,sizeof packet,net) && trial.received==2 && trial.ackPending);
     packet[19]=8;
     assert(!trial.accept(packet,sizeof packet,net) && trial.conflict && !trial.ready());
 }

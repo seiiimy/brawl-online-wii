@@ -21,6 +21,7 @@ p=Path(temp.name)
 wrapper=p/"driver.cpp"
 wrapper.write_text(r"""
 #include "wii/menu.h"
+#include "wii/play.h"
 #include "wii/link.h"
 #include "wii/stage_session.h"
 using namespace wii;
@@ -58,14 +59,29 @@ API int stage() {
            s.players[lobby.match.localPort-1].charKind==(blue?7:3) &&
            ((unsigned char*)&s.players[lobby.match.remotePort-1].pv)[59]==!blue;
 }
+static Play play;
+static unsigned value,expected,saves[7],presented;
+static bool save(void*,int slot,int) { saves[slot]=value; return true; }
+static bool load(void*,int slot,int) { value=saves[slot]; return true; }
+static bool simulate(void*,int,const unsigned char* own,const unsigned char* remote,bool replay) {
+    value=value*1664525+own[0]+remote[0]+remote[63];
+    if(!replay) ++presented;
+    return true;
+}
 API int frame(unsigned f) {
     Link& link=link1v1;
     if(link.next>f) return 1;
-    Link::Pad pad={},own,other;
-    pad.data[0]=f; pad.data[63]=blue;
-    if(link.submitted==f && !link.submit(f,pad)) return -1;
-    if(!link.consume(f,own,other)) return 0;
-    return own.data[0]==f && other.data[0]==f && own.data[63]==blue && other.data[63]==!blue ? 1:-1;
+    if(link.submitted==f) {
+        if(!f && !play.start(link,{nullptr,save,load,simulate})) return -1;
+        Link::Pad pad={};
+        pad.data[0]=f; pad.data[63]=blue;
+        if(!link.submit(f,pad) || !play.advance()) return -1;
+        expected=expected*1664525+2*f+!blue;
+    }
+    if(!play.reconcile()) return -1;
+    if(link.next<=f) return 0;
+    if(f==119 && !play.sim.corrections) return -1;
+    return value==expected && presented==f+1 ? 1:-1;
 }
 API int isHost() { return lobby.match.host; }
 API int configure() { return lobby.configure(0xfedcba98u,65,0x104); }
@@ -210,7 +226,7 @@ void* memset(void* d,int value,size_t n) {
 }
 """)
 units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","link","stage_session","inputs","menu"))
+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","link","stage_session","inputs","menu","prediction","rollback","play"))
 objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")

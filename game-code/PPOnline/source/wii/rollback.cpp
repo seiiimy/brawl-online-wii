@@ -23,6 +23,14 @@ bool Rollback::advance(const unsigned char* pad) {
     ++next;
     return true;
 }
+bool Rollback::known(const unsigned char* pad,const unsigned char* other) {
+    if(fault || !pad || !other || next!=remote.confirmed+1 || remote.through>=next) return false;
+    if(remote.confirm(next,other)!=-1) return false;
+    for(unsigned i=0;i<64;++i) local[next%Prediction::Window].data[i]=pad[i];
+    if(!run(next,false)) return false;
+    ++next;
+    return true;
+}
 bool Rollback::accept(int f,const unsigned char* pad) {
     if(fault || f>=next) return false;
     int fix=remote.confirm(f,pad);

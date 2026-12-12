@@ -97,7 +97,9 @@ bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
         }
     }
     while(other[received%Window].tag==received+1) ++received;
-    ackPending=true;
+    // An out-of-order first packet leaves a hole at frame zero. Never
+    // acknowledge UINT32_MAX as if a contiguous prefix existed.
+    ackPending=received!=0;
     return true;
 }
 void Link::pump(Transport& net,unsigned now) {

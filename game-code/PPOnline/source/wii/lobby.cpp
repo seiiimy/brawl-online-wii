@@ -189,7 +189,10 @@ RoomState Lobby::step(unsigned now) {
         const unsigned char* b=q->bytes;
         unsigned n=q->size;
         if(inputsActive && n && b[0]=='G') {
-            link1v1.accept(b,n,*net);
+            // During gameplay the other client can stop broadcasting lobby
+            // state. Only actual input progress should renew the timeout.
+            unsigned before=link1v1.received;
+            if(link1v1.accept(b,n,*net) && link1v1.received>before) heard=now;
         } else if(n && b[0]=='S') {
             if(state==BothLocked && barrier.started && !barrier.mismatch)
                 inputs.receive(b,n);

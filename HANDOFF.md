@@ -1,0 +1,86 @@
+﻿# Wii crossplay handoff, 12 December 2026
+
+**No instalar en consola.** La prueba en Dolphin llega al menu Online.
+El inicio de sesion y la conexion real dentro de Brawl siguen pendientes.
+Las dos partidas terminadas y el cambio de escenario se verificaron entre dos clientes de PC.
+
+## What to test
+
+Use the README build steps on Sarah's 8a80bbbc37117056c940709a917b05b4c3c7bb7d.
+Build in a path without spaces with Python 3.12, GNU Make and Bash.
+The native loader uses the existing Network heap and fails if absent.
+The combined REL was 398056 bytes and requested 424460 of 600000.
+This budget does not establish safe runtime headroom for costumes or snapshots.
+
+From the patched upstream root on Windows, with the launcher already installed,
+choose a new short local output directory. The helper copies the template card,
+stock save files and Netplay boot DOL. No login profile is required.
+Use a clean template. Do not share the output or copy it to a physical SD.
+
+    py -3.12 game-code/PPOnline/tests/prepare_dolphin_wii.py "%APPDATA%\Brawl Online\netplay" "C:\Games\Super Smash Bros. Brawl (USA) (Rev 2).iso" game-code/PPOnline/PPOnline.rel "%TEMP%\bo-fresh"
+    Dolphin.exe -b -u "%TEMP%\bo-fresh" -e "%TEMP%\bo-fresh\boot.dol"
+
+These are cmd.exe examples. Tested with stock 2609b, US Rev 2, full Project+
+template. The NETPLAY.GCT fingerprint matches both 3.2.1 and 3.2.1b.
+Two workspace profiles hit an IOS_FS temporary FST rename error. A new
+profile under the local TEMP directory reached the Online menu. Lite and
+console compatibility are unknown.
+
+## Seimy integration
+
+Merged b5977b4. The menu tick services PPOM. The staging harness attaches
+a test identity and transport. It rejects Ranked before creating a ticket.
+Direct now runs through the game mailbox into the local matchmaker.
+G packets fill Link's confirmed sequence. A hole at frame zero no longer
+queues an acknowledgement for frame -1. Advancing remote input extends
+liveness even without a new lobby state. A repeated packet does not.
+Play consumes contiguous inputs and replays mispredictions from snapshots
+provided by the caller. Only the fixture provides that simulation today.
+
+Run tests/test_wii_*.py individually from game-code/PPOnline. See README
+for PostgreSQL, ENet and Rust requirements. Recorded results include
+
+- 240 synthetic input frames against GekkoLib including 120 compressed.
+- 120 frames of simulated state with two host clients over UDP, dropped
+  initial packets, Gekko synchronization, PPOM setup and corrections.
+- 100000 wire comparisons, 10000 seed vectors, 1 million confirmations
+  against GekkoLib and 700000 deterministic rollback fixture frames.
+- Two distinct login tokens for one identity. Both retained their history
+  after matchmaking. Synthetic 2-1 Direct and Unranked reports remained
+  2-1 after retries. Signup and phone pairing were not exercised.
+
+## Optional upstream badge
+
+Apply wii-history.patch separately on Sarah's pin and rebuild accounts
+and launcher. Run tests/test_wii_staging.py --check-badge and the launcher
+match_history_page.test.tsx suite. Both passed locally, including 17 UI tests.
+The optional platform field marks only the reporter of a wii-native game
+in match history. It is self-reported. Older servers omit the field.
+No global profile, presence or lobby badge yet. Launcher development
+build used upstream's transparent placeholders for unavailable rank art.
+
+## Desktop evidence
+
+desktop-results.json contains selected metrics from Sarah's gprb_session.py
+using the installed Qt Dolphin harness in batch mode with isolated profiles,
+Null graphics, single core and gp-v29. These are scripted gameplay sessions
+on loopback with simulated network conditions. They bypass matchmaking.
+The first two were frame-limited. The timed pair used bad_wifi, delay 1,
+one minute and two matches on a single connection. Both reached game set.
+All four segments had zero pad and checksum mismatches.
+
+## Required before a Wii test
+
+1. Authenticate and start Wii networking. Call menu.attach with a live
+   account and bound socket, then detach and close outside the game tick.
+   Leave the other device signed in but idle. A second active presence or
+   queue can replace the first. Do not store account secrets in these files.
+2. Publish the actual PPOM session, hook the load barriers and sync block,
+   stage selection, RNG, counters and task order. Use the real build identity.
+3. Connect the pad thread, early sampling, suggestions and frame clock.
+   Provide bounded save, restore and logic callbacks for Play. Measure dirty
+   state before choosing a snapshot allocator. The observed desktop region
+   set covered 59962084 bytes on Battlefield. Seven full copies will not fit.
+4. Confirm checksum parity against desktop in stock Dolphin before packaging
+   anything for hardware. Test rematches, Friends, results, updates and logs.
+   Keep credentials and game data out of releases.

@@ -297,6 +297,25 @@ index 0000000..b14f76f
 +unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
 +                const char* lan, const unsigned char* code, unsigned count);
 +}
+diff --git a/game-code/PPOnline/include/wii/play.h b/game-code/PPOnline/include/wii/play.h
+new file mode 100644
+index 0000000..40da050
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/play.h
+@@ -0,0 +1,13 @@
++#pragma once
++#include "wii/link.h"
++#include "wii/rollback.h"
++namespace wii {
++// Drive on the single game thread. No network I/O or polling during replay.
++struct Play {
++    Rollback sim;
++    Link* link;
++    bool start(Link& stream,Simulation game,Prediction::Judge judge=nullptr);
++    bool reconcile();
++    bool advance();
++};
++}
 diff --git a/game-code/PPOnline/include/wii/prediction.h b/game-code/PPOnline/include/wii/prediction.h
 new file mode 100644
 index 0000000..fa346ae
@@ -330,10 +349,10 @@ index 0000000..fa346ae
 +}
 diff --git a/game-code/PPOnline/include/wii/rollback.h b/game-code/PPOnline/include/wii/rollback.h
 new file mode 100644
-index 0000000..191c5bc
+index 0000000..db27eaf
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rollback.h
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,29 @@
 +#pragma once
 +#include "wii/prediction.h"
 +namespace wii {
@@ -355,6 +374,8 @@ index 0000000..191c5bc
 +    bool begin(Simulation backend,Prediction::Judge judge=nullptr);
 +    // A false return without fault is flow control, retry the same local frame.
 +    bool advance(const unsigned char* pad);
++    // If a real remote pad is available before this step, use it immediately.
++    bool known(const unsigned char* pad,const unsigned char* other);
 +    // Caller delivers contiguous, de-duplicated frames already simulated locally.
 +    bool accept(int frame,const unsigned char* pad);
 +private:
@@ -711,10 +732,10 @@ index 0000000..590a033
 +}
 diff --git a/game-code/PPOnline/source/wii/link.cpp b/game-code/PPOnline/source/wii/link.cpp
 new file mode 100644
-index 0000000..5fa8827
+index 0000000..414910b
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/link.cpp
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,136 @@
 +#include "wii/link.h"
 +namespace wii {
 +Link link1v1;
@@ -814,7 +835,9 @@ index 0000000..5fa8827
 +        }
 +    }
 +    while(other[received%Window].tag==received+1) ++received;
-+    ackPending=true;
++    // An out-of-order first packet leaves a hole at frame zero. Never
++    // acknowledge UINT32_MAX as if a contiguous prefix existed.
++    ackPending=received!=0;
 +    return true;
 +}
 +void Link::pump(Transport& net,unsigned now) {
@@ -851,10 +874,10 @@ index 0000000..5fa8827
 +}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..adeae44
+index 0000000..002bea1
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,265 @@
+@@ -0,0 +1,268 @@
 +#include "wii/lobby.h"
 +#include "wii/link.h"
 +namespace wii {
@@ -1046,7 +1069,10 @@ index 0000000..adeae44
 +        const unsigned char* b=q->bytes;
 +        unsigned n=q->size;
 +        if(inputsActive && n && b[0]=='G') {
-+            link1v1.accept(b,n,*net);
++            // During gameplay the other client can stop broadcasting lobby
++            // state. Only actual input progress should renew the timeout.
++            unsigned before=link1v1.received;
++            if(link1v1.accept(b,n,*net) && link1v1.received>before) heard=now;
 +        } else if(n && b[0]=='S') {
 +            if(state==BothLocked && barrier.started && !barrier.mismatch)
 +                inputs.receive(b,n);
@@ -1328,6 +1354,48 @@ index 0000000..311d654
 +    if (!w.remaining) { *out = 0; return 0; }
 +    w.put(0);
 +    return capacity - w.remaining - 1;
++}
++}
+diff --git a/game-code/PPOnline/source/wii/play.cpp b/game-code/PPOnline/source/wii/play.cpp
+new file mode 100644
+index 0000000..34217d2
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/play.cpp
+@@ -0,0 +1,36 @@
++#include "wii/play.h"
++namespace wii {
++bool Play::start(Link& stream,Simulation game,Prediction::Judge judge) {
++    link=nullptr;
++    if(!stream.ready() || stream.next || !sim.begin(game,judge)) return false;
++    link=&stream;
++    return true;
++}
++bool Play::reconcile() {
++    if(!link || !link->ready() || sim.fault || link->next!=unsigned(sim.remote.confirmed+1))
++        return false;
++    while(link->next<unsigned(sim.next) && link->next<link->received) {
++        unsigned f=link->next;
++        Link::Pad own,other;
++        if(!link->consume(f,own,other) || !sim.accept(f,other.data)) {
++            sim.fault=true;
++            return false;
++        }
++    }
++    return true;
++}
++bool Play::advance() {
++    if(!reconcile()) return false;
++    unsigned f=unsigned(sim.next);
++    if(f>=link->submitted) return false;
++    if(f<link->received) {
++        Link::Pad own,other;
++        if(!link->consume(f,own,other) || !sim.known(own.data,other.data)) {
++            sim.fault=true;
++            return false;
++        }
++        return true;
++    }
++    return sim.advance(link->own[f%Link::Window].pad.data);
 +}
 +}
 diff --git a/game-code/PPOnline/source/wii/prediction.cpp b/game-code/PPOnline/source/wii/prediction.cpp
@@ -1782,10 +1850,10 @@ index 0000000..a759a4b
 +}
 diff --git a/game-code/PPOnline/source/wii/rollback.cpp b/game-code/PPOnline/source/wii/rollback.cpp
 new file mode 100644
-index 0000000..9b51b91
+index 0000000..c579580
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rollback.cpp
-@@ -0,0 +1,42 @@
+@@ -0,0 +1,50 @@
 +#include "wii/rollback.h"
 +namespace wii {
 +bool Rollback::begin(Simulation backend,Prediction::Judge judge) {
@@ -1806,6 +1874,14 @@ index 0000000..9b51b91
 +bool Rollback::advance(const unsigned char* pad) {
 +    if(fault || !pad) return false;
 +    if(next-remote.confirmed>Prediction::Window) { ++stalls; return false; }
++    for(unsigned i=0;i<64;++i) local[next%Prediction::Window].data[i]=pad[i];
++    if(!run(next,false)) return false;
++    ++next;
++    return true;
++}
++bool Rollback::known(const unsigned char* pad,const unsigned char* other) {
++    if(fault || !pad || !other || next!=remote.confirmed+1 || remote.through>=next) return false;
++    if(remote.confirm(next,other)!=-1) return false;
 +    for(unsigned i=0;i<64;++i) local[next%Prediction::Window].data[i]=pad[i];
 +    if(!run(next,false)) return false;
 +    ++next;
@@ -2203,7 +2279,7 @@ index 0000000..3fb0b43
 +}
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
-index 0000000..3c19877
+index 0000000..ac4ae4a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/gekko_main.cpp
 @@ -0,0 +1,119 @@
@@ -2260,10 +2336,10 @@ index 0000000..3c19877
 +    packet[18]=65;
 +    assert(!trial.accept(packet,sizeof packet,net));
 +    packet[18]=64;
-+    assert(trial.accept(packet,sizeof packet,net) && !trial.received);
++    assert(trial.accept(packet,sizeof packet,net) && !trial.received && !trial.ackPending);
 +    assert(trial.accept(packet,sizeof packet,net) && !trial.conflict);
 +    packet[5]=0;
-+    assert(trial.accept(packet,sizeof packet,net) && trial.received==2);
++    assert(trial.accept(packet,sizeof packet,net) && trial.received==2 && trial.ackPending);
 +    packet[19]=8;
 +    assert(!trial.accept(packet,sizeof packet,net) && trial.conflict && !trial.ready());
 +}
@@ -2875,10 +2951,10 @@ index 0000000..decfba7
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..74c4efb
+index 0000000..7583d61
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,484 @@
+@@ -0,0 +1,500 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -2902,6 +2978,7 @@ index 0000000..74c4efb
 +wrapper=p/"driver.cpp"
 +wrapper.write_text(r"""
 +#include "wii/menu.h"
++#include "wii/play.h"
 +#include "wii/link.h"
 +#include "wii/stage_session.h"
 +using namespace wii;
@@ -2939,14 +3016,29 @@ index 0000000..74c4efb
 +           s.players[lobby.match.localPort-1].charKind==(blue?7:3) &&
 +           ((unsigned char*)&s.players[lobby.match.remotePort-1].pv)[59]==!blue;
 +}
++static Play play;
++static unsigned value,expected,saves[7],presented;
++static bool save(void*,int slot,int) { saves[slot]=value; return true; }
++static bool load(void*,int slot,int) { value=saves[slot]; return true; }
++static bool simulate(void*,int,const unsigned char* own,const unsigned char* remote,bool replay) {
++    value=value*1664525+own[0]+remote[0]+remote[63];
++    if(!replay) ++presented;
++    return true;
++}
 +API int frame(unsigned f) {
 +    Link& link=link1v1;
 +    if(link.next>f) return 1;
-+    Link::Pad pad={},own,other;
-+    pad.data[0]=f; pad.data[63]=blue;
-+    if(link.submitted==f && !link.submit(f,pad)) return -1;
-+    if(!link.consume(f,own,other)) return 0;
-+    return own.data[0]==f && other.data[0]==f && own.data[63]==blue && other.data[63]==!blue ? 1:-1;
++    if(link.submitted==f) {
++        if(!f && !play.start(link,{nullptr,save,load,simulate})) return -1;
++        Link::Pad pad={};
++        pad.data[0]=f; pad.data[63]=blue;
++        if(!link.submit(f,pad) || !play.advance()) return -1;
++        expected=expected*1664525+2*f+!blue;
++    }
++    if(!play.reconcile()) return -1;
++    if(link.next<=f) return 0;
++    if(f==119 && !play.sim.corrections) return -1;
++    return value==expected && presented==f+1 ? 1:-1;
 +}
 +API int isHost() { return lobby.match.host; }
 +API int configure() { return lobby.configure(0xfedcba98u,65,0x104); }
@@ -3091,7 +3183,7 @@ index 0000000..74c4efb
 +}
 +""")
 +units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","link","stage_session","inputs","menu"))
++units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","link","stage_session","inputs","menu","prediction","rollback","play"))
 +objs=[]
 +for f in [wrapper,runtime,*units]:
 +    obj=p/(f.stem+".obj")
