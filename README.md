@@ -1,5 +1,7 @@
 # Brawl Online para Wii
 
+**[Seimy and Astra, start here](ASTRA-HANDOFF.md)** | [Wii setup and signed updates](UPDATES.md)
+
 Brawl Online y su lanzador original son obra de Sarahkittyy.
 Esta adaptación se basa en su trabajo y en el de Seimy.
 
