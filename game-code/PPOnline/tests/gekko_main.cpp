@@ -11,11 +11,19 @@ static Transport net;
 static Link& wi=link1v1;
 static char remote[]="p1";
 static int compressed,plain;
+static unsigned scenario,duplicates,drops,lastDrop;
+static unsigned mix(unsigned v) {
+    v^=v>>16; v*=0x7feb352d; v^=v>>15; v*=0x846ca68b; return v^(v>>16);
+}
 static void pcSend(GekkoNetAddress*,const char* bytes,int n) {
     assert(n>0 && n<=1199);
     unsigned char buf[1200]={'G'};
     memcpy(buf+1,bytes,n);
     if(buf[1]==1) (buf[13]?compressed:plain)++;
+    if(buf[1]==1 && (scenario&1) && (mix(wi.received+scenario)%7)==0) {
+        assert(wi.accept(buf,n+1,net));
+        ++duplicates;
+    }
     if(!wi.accept(buf,n+1,net)) {
         fprintf(stderr,"packet rejected type=%d len=%d\n",buf[1],n);
         abort();
@@ -26,6 +34,13 @@ static GekkoNetResult** pcReceive(int* count) {
     static unsigned char buffers[4][1200];
     *count=0;
     while(auto q=net.tx.front()) {
+        if((scenario&2) && q->bytes[1]==1 && lastDrop!=wi.submitted &&
+           mix(scenario+wi.submitted)%9==0) {
+            lastDrop=wi.submitted;
+            ++drops;
+            net.tx.pop();
+            continue;
+        }
         int i=(*count)++;
         assert(i<4 && q->bytes[0]=='G');
         memcpy(buffers[i],q->bytes+1,q->size-1);
@@ -37,7 +52,12 @@ static GekkoNetResult** pcReceive(int* count) {
 }
 static Link::Pad sample(unsigned f,unsigned side) {
     Link::Pad p={};
-    for(unsigned i=0;i<(f%2?64:3);++i) p.data[i]=(unsigned char)(f*11+i*7+side);
+    unsigned seed=mix((scenario+1)*10007+f*31+side);
+    unsigned len=(f%2?64:1+((scenario>>2)%15));
+    for(unsigned i=0;i<len;++i)
+        p.data[i]=scenario?(unsigned char)mix(seed+i):(unsigned char)(f*11+i*7+side);
+    if(scenario && (scenario&64)) p.data[63]=(unsigned char)((scenario>>3)%4);
+    if(scenario && (scenario&128) && f%11==0) memset(p.data,0,64);
     return p;
 }
 static void checkPackets() {
@@ -58,10 +78,12 @@ static void checkPackets() {
     packet[19]=8;
     assert(!trial.accept(packet,sizeof packet,net) && trial.conflict && !trial.ready());
 }
-int main() {
-    checkPackets();
+static void run() {
+    net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
+    lastDrop=~0u;
+    compressed=plain=0;
     net.set(Playing);
-    assert(wi.begin(12345,0));
+    assert(wi.begin(12345+scenario,0));
     GekkoSession* pc=nullptr;
     assert(gekko_create(&pc,GekkoGameSession));
     GekkoConfig cfg={};
@@ -74,7 +96,7 @@ int main() {
     gekko_add_actor(pc,GekkoRemotePlayer,&addr);
     bool started=false;
     int frames=0;
-    for(unsigned tick=0;tick<500 && frames<240;++tick) {
+    for(unsigned tick=0;tick<2000 && frames<240;++tick) {
         wi.pump(net,tick*10);
         gekko_network_poll(pc);
         int n=0;
@@ -111,9 +133,22 @@ int main() {
             }
         }
     }
-    printf("PC started=%d sync=%u submitted=%u received=%u acked=%u frames=%d compressed=%d plain=%d\n",
+    if(!scenario || frames!=240) printf("PC started=%d sync=%u submitted=%u received=%u acked=%u frames=%d compressed=%d plain=%d\n",
            started,wi.syncs,wi.submitted,wi.received,wi.acked,frames,compressed,plain);
     fflush(stdout);
-    assert(frames==240 && compressed && plain);
+    assert(frames==240 && plain && (scenario || compressed));
     gekko_destroy(&pc);
+}
+int main(int argc,char** argv) {
+    checkPackets();
+    unsigned total=argc>1?(unsigned)atoi(argv[1]):1;
+    assert(total && total<=256);
+    for(scenario=0;scenario<total;++scenario) {
+        run();
+        if((scenario+1)%32==0) {
+            printf("PASS %u GekkoLib sessions, %u frames, %u drops, %u duplicates\n",
+                   scenario+1,(scenario+1)*240,drops,duplicates);
+            fflush(stdout);
+        }
+    }
 }

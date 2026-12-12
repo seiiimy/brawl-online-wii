@@ -33,6 +33,55 @@ upstream licenses in all UI, patches, documentation and releases.
   distinct from a finished release. The other session owns Walter and both
   Melee projects. Never start a second bot.
 
+## Start here after compaction
+
+**Current blocker at 04:53 Phoenix time.** The Unranked stock pair failed
+position parity. Both reached Game Set at 3814 and returned to CSS.
+All 30 input hashes, 124 RNG and serial samples and 253 stock and damage
+samples matched, but 18 of 256 pose samples differed. Port 0 first differed
+at sample 3330 on X (c0f77898 vs bf715020). Actions also differ later.
+The first differing sample only bounds the onset. Direct ran before pose
+logging was added and is unverified under the stricter test.
+
+Replay the failure from the private repo root with Python 3.12, no ISO
+or account required. Expect a ValueError at (3330, 0). This checks saved
+telemetry only. Never regenerate the expected trace from a failing run.
+
+```python
+import json, sys, tempfile
+from pathlib import Path
+sys.path.insert(0, 'game-code/PPOnline/tests')
+from check_match import compare
+with tempfile.TemporaryDirectory() as tmp:
+    for i, rows in enumerate(json.loads(Path('stock-results.json').read_text())['unrankedPose']):
+        seat = Path(tmp, str(i))
+        seat.mkdir()
+        (seat / 'network.log').write_text(chr(10).join(rows), encoding='utf8')
+    compare(Path(tmp))
+```
+
+## Updated results at 04:50 Phoenix time
+
+The later Direct test directSync in stock-results.json supersedes the
+countdown failure as the current baseline. Both emulated native clients
+completed a scripted lockstep game on Battlefield through the local
+Direct matchmaker with MMU enabled. Game Set at frame 3814 on both,
+then back to CSS. All 30 rolling input hashes, 124 RNG and serial
+samples and 253 fighter stock and damage samples matched. At frame 1,
+the test exchanged counters, RNG, serial and frame delta on a reserved
+fixture frame. There was no stage pointer at this point, so the optional
+start-table sync did not run. This preliminary sync is fixture-specific.
+Recheck position and action parity before treating this as deterministic.
+Implement the real desktop sync exchange for PC interoperability.
+
+Run tests/test_wii_gekko.py --matrix. The PC library and Wii Link passed
+256 separately initialized sessions with distinct payloads, 61440 total
+frames, 2758 packet drops and 4173 injected duplicates. See matrix.log.txt.
+This is a transport test. Desktop gameplay crossplay and actual fighter
+rollback have not passed. The newer Unranked build adds position and
+action traces. check_match.py requires these too, so older logs without
+pose fields will fail the newer check.
+
 ## Latest code
 
 This branch is crossplay/input-session in seiiimy/brawl-online-wii. It merges
@@ -58,7 +107,7 @@ uses a test-only file bo-test.bin on fresh virtual cards and local server ports.
 Use stock Dolphin 2609b, US Rev 2 and the installed clean Netplay template.
 The IOS UDP backend avoids inactive DWC sockets. Network heap only, no use of
 the desktop allocator's IOS-reserved addresses. The latest staging REL built
-at 410880 bytes and requested 439204 of 600000. Budget checks alone are
+at 413320 bytes and requested 441444 of 600000. Budget checks alone are
 insufficient for costume and rollback memory.
 
 - --stock or --stock --unranked tests the native mailbox, local matchmaking,
@@ -101,19 +150,15 @@ insufficient for costume and rollback memory.
 
 ## Remaining work in execution order
 
-1. See stock-results.json for the sanitized paired traces. The latest
-   countdown run hit its 200-second wall-time budget before Game Set.
-   All 19 pad hashes aligned through input 2280 at game frame 2399, but
-   damage differed at the first observed differing sample, port 0 frame
-   1680, raw float words 41100000 and 4189851e. The fault is still open.
-   Check RNG drift during loading, initial spawn and controller history,
-   task order and the frame-120 barrier before extending wall time again.
-   Rerun the full stock pair until it passes with Game Set. Preserve failure
-   evidence and inspect the first difference, including any post-game timeout.
-   Use longer budgets under PC load. Log positions, action states, timer, RNG
-   and every confirmed frame, with a rolling checksum and first mismatch.
-   Replace fixed sleeps in the test runner with completion detection. Supply
-   a portable runner so the tests do not require a private local script.
+1. Reproduce --stock --game --unranked and --stock --game with the same
+   staging build. Keep the earlier frame 1680 damage failure as regression
+   evidence. Instrument every frame around the first pose divergence and
+   compare actual consumed controller slots, fighter identity and pointers,
+   respawn, animation, timers and task order. Check for local pad overwrites
+   after stagingMatch in online_match.cpp. Preserve mismatches even if both
+   clients finish. Check missing and conflicting samples. Test both modes
+   again with latency and loss once jitter is supported in --game. The
+   360-second local runner now detects completion. Supply a portable runner.
 2. The --signup --signup-only test PASSED on a fresh local database using
    file-only mail delivery. Keep it in the regression suite.
    signup_flow.py was added to exercise the public API rather than SQL setup.

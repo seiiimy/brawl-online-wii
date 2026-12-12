@@ -129,6 +129,55 @@ bool loadFixture() {
 }
 extern "C" unsigned boDriveGame;
 static unsigned clockMs;
+// Private fixture barrier. Exchange the desktop sync fields over a reserved
+// test frame before consuming gameplay pads. No host pointers cross the wire.
+static bool validRange(unsigned addr,unsigned n) {
+    return !(addr&3) && ((addr>=0x80004000 && addr<=0x81800000-n) ||
+                         (addr>=0x90000000 && addr<=0x93400000-n));
+}
+static bool syncGame(unsigned frameNo) {
+    unsigned app=*(volatile unsigned*)0x8059ffac;
+    unsigned stage=*(volatile unsigned*)0x80b8a428;
+    if(!validRange(app,0x104)) return false;
+    bool positions=validRange(stage,0x1c4);
+    unsigned fields[]={0x901812b4,app+0x100,0x805a00bc,0x805a0424,0x8059ff58,0x8059c668,0x901812ac};
+    unsigned words[16]={0x57535931,frameNo,positions?1u:0u};
+    for(unsigned j=0;j<7;++j) words[3+j]=*(volatile unsigned*)fields[j];
+    if(positions) for(unsigned i=0;i<4;++i) words[10+i]=*(volatile unsigned*)(stage+0x1b4+i*4);
+    OSReport("[BO-Wii] barrier game=%u stage=%u rng=%08x serial=%08x start=%u,%u,%u,%u\n",
+        frameNo,words[2],words[5],words[8],words[10],words[11],words[12],words[13]);
+    Link::Pad pad,own,remote;
+    memcpy(pad.data,words,64);
+    if(!link1v1.submit(600,pad)) return false;
+    unsigned start,now;
+    asm volatile("mftb %0":"=r"(start));
+    do {
+        asm volatile("mftb %0":"=r"(now));
+        unsigned elapsed=(now-start)/60750;
+        if(elapsed>4000 || room.step(clockMs+elapsed)!=BothLocked) return false;
+        if(link1v1.consume(600,own,remote)) break;
+        OSSleepTicks(60750);
+    } while(true);
+    unsigned peer[16];
+    memcpy(peer,remote.data,64);
+    if(peer[0]!=words[0] || peer[1]!=frameNo || peer[2]!=words[2] ||
+       (peer[9]&0x7f800000)==0x7f800000) return false;
+    if(positions) {
+        unsigned used=0;
+        for(unsigned i=0;i<4;++i) {
+            unsigned j=0;
+            while(j<4 && ((used&(1u<<j)) || peer[10+i]!=words[10+j])) ++j;
+            if(j==4) return false;
+            used|=1u<<j;
+        }
+    }
+    if(!room.match.host) {
+        for(unsigned j=0;j<7;++j) *(volatile unsigned*)fields[j]=peer[3+j];
+        if(positions) for(unsigned i=0;i<4;++i)
+            *(volatile unsigned*)(stage+0x1b4+i*4)=peer[10+i];
+    }
+    return true;
+}
 // Gameplay baseline. Consume only confirmed remote pads. The staging
 // controllers are scripted and neither seat authors the other seat's pad.
 void stagingMatch(unsigned game) {
@@ -145,11 +194,17 @@ void stagingMatch(unsigned game) {
     }
     // The first scMelee pass still has the previous menu counter.
     static bool countdown;
-    if(game<120) { countdown=true; return; }
+    if(game<120) {
+        if(!countdown && game>=1) {
+            countdown=syncGame(game);
+            if(!countdown) { failed=true; OSReport("[BO-Wii] barrier mismatch\n"); }
+        }
+        return;
+    }
     if(!countdown) return;
     last=game;
     auto& stream=link1v1;
-    const unsigned first=600, target=first+tick;
+    const unsigned first=601, target=first+tick;
     const unsigned port=room.match.localPort-1;
     if(!menu.inRoom || port>1 || !stream.ready() || stream.next!=target) {
         failed=true; OSReport("[BO-Wii] play session lost\n"); return;
@@ -195,6 +250,10 @@ void stagingMatch(unsigned game) {
         memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
         for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
     }
+    if(tick%30==0)
+        OSReport("[BO-Wii] state frame=%u rng=%08x,%08x,%08x serial=%08x\n",game,
+            *(volatile unsigned*)0x805a00bc,*(volatile unsigned*)0x805a0424,
+            *(volatile unsigned*)0x8059ff58,*(volatile unsigned*)0x8059c668);
     if(++tick%120==0)
         OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
 }

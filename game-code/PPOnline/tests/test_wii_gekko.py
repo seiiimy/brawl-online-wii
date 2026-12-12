@@ -1,5 +1,5 @@
 """Build the vendored PC library with only Dolphin logging stubbed out."""
-import concurrent.futures, pathlib, subprocess, tempfile
+import concurrent.futures, pathlib, subprocess, tempfile, sys
 P=pathlib.Path
 lib=P("../../dolphin/Source/Core/Core/Brawlback/include/gekkonet/GekkoLib").resolve()
 with tempfile.TemporaryDirectory() as tmp:
@@ -18,4 +18,5 @@ with tempfile.TemporaryDirectory() as tmp:
         objs=list(pool.map(compile_unit,sources))
     exe=tmp/"verify.exe"
     subprocess.run(["g++",*objs,"-o",exe],check=True)
-    subprocess.run([exe],check=True,timeout=20)
+    matrix="--matrix" in sys.argv
+    subprocess.run([exe,"256" if matrix else "1"],check=True,timeout=600 if matrix else 20)

@@ -940,8 +940,18 @@ namespace OnlineMatch {
             if (p > 3 || !isPtr(data)) continue;
             s32* stocks = (s32*)(data + 0x34);
 #ifdef WII_STAGING
-            if(frame%120==0 && g_onlineCss && g_onlineMatchGame && *stocks>0)
+            if(frame%30==0 && g_onlineCss && g_onlineMatchGame && *stocks>0) {
                 OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
+                // Same read-only chain as the desktop harness read_entry.
+                u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
+                u32 acc=isPtr(fighter)?*(u32*)(fighter+0x60):0;
+                u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
+                u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
+                u32 status=isPtr(modules)?*(u32*)(modules+0x70):0;
+                if(isPtr(pose) && isPtr(status))
+                    OSReport("[BO-Wii] pose frame=%u port=%u x=%08x y=%08x lr=%08x action=%u\n",frame,p,
+                        *(u32*)(pose+0xc),*(u32*)(pose+0x10),*(u32*)(pose+0x40),*(u32*)(status+0x34));
+            }
 #endif
             const PPOM::SessionPlayer& rp = se.players[p];
             if (clock) {

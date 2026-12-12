@@ -13,14 +13,17 @@ def trace(folder):
     ends=re.findall(r"game set frame=(\d+)",log)
     if len(ends)!=1 or "screen=2 " not in log.split("game set frame=")[-1]:
         raise ValueError("expected Game Set and return to character select")
-    return pads,fighters,int(ends[0])
+    states={int(f):s for f,s in re.findall(r"state frame=(\d+) (rng=[^\r\n]+)",log)}
+    poses={(int(f),int(p)):s for f,p,s in re.findall(r"pose frame=(\d+) port=(\d+) (x=[^\r\n]+)",log)}
+    return pads,fighters,int(ends[0]),states,poses
 
 def compare(folder):
     x,y=(trace(folder/str(i)) for i in (0,1))
     if x[2]!=y[2] or x[2]<240:
         raise ValueError(f"Game Set frames differ or too early {x[2]} {y[2]}")
     print("Game Set at",x[2],"on both peers")
-    for label,a,b in zip(("pad hashes","fighter samples"),x,y):
+    for label,index in (("pad hashes",0),("fighter samples",1),("RNG and serial",3),("positions and actions",4)):
+        a,b=x[index],y[index]
         if not a or not b:
             raise ValueError("no "+label)
         limit=max(max(a),max(b))

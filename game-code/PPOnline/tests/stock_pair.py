@@ -109,7 +109,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
             out.mkdir()
             subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
                             "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-                            "-Seconds","200" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
+                            "-Seconds","360" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
             relevant=[l for l in log.splitlines() if any(w in l for w in
@@ -132,3 +132,4 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False):
         from check_match import compare
         compare(evidence)
     print("PASS native stock Dolphin and 600 synthetic frames on both sides")
+    if game: print("PASS two stock clients, scripted lockstep through Game Set and character select")

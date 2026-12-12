@@ -669,7 +669,7 @@ index 132efa7..81e4fcd 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..d68c5f1 100644
+index 63937a7..29c1428 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -683,18 +683,28 @@ index 63937a7..d68c5f1 100644
  namespace OnlineMatch {
  
      static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
-@@ -935,6 +939,10 @@ namespace OnlineMatch {
+@@ -935,6 +939,20 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
 +#ifdef WII_STAGING
-+            if(frame%120==0 && g_onlineCss && g_onlineMatchGame && *stocks>0)
++            if(frame%30==0 && g_onlineCss && g_onlineMatchGame && *stocks>0) {
 +                OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
++                // Same read-only chain as the desktop harness read_entry.
++                u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
++                u32 acc=isPtr(fighter)?*(u32*)(fighter+0x60):0;
++                u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
++                u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
++                u32 status=isPtr(modules)?*(u32*)(modules+0x70):0;
++                if(isPtr(pose) && isPtr(status))
++                    OSReport("[BO-Wii] pose frame=%u port=%u x=%08x y=%08x lr=%08x action=%u\n",frame,p,
++                        *(u32*)(pose+0xc),*(u32*)(pose+0x10),*(u32*)(pose+0x40),*(u32*)(status+0x34));
++            }
 +#endif
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1120,6 +1128,22 @@ namespace OnlineMatch {
+@@ -1120,6 +1138,22 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2172,10 +2182,10 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..ec7a3a7
+index 0000000..7b6d8e2
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,250 @@
+@@ -0,0 +1,309 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/link.h"
@@ -2307,6 +2317,55 @@ index 0000000..ec7a3a7
 +}
 +extern "C" unsigned boDriveGame;
 +static unsigned clockMs;
++// Private fixture barrier. Exchange the desktop sync fields over a reserved
++// test frame before consuming gameplay pads. No host pointers cross the wire.
++static bool validRange(unsigned addr,unsigned n) {
++    return !(addr&3) && ((addr>=0x80004000 && addr<=0x81800000-n) ||
++                         (addr>=0x90000000 && addr<=0x93400000-n));
++}
++static bool syncGame(unsigned frameNo) {
++    unsigned app=*(volatile unsigned*)0x8059ffac;
++    unsigned stage=*(volatile unsigned*)0x80b8a428;
++    if(!validRange(app,0x104)) return false;
++    bool positions=validRange(stage,0x1c4);
++    unsigned fields[]={0x901812b4,app+0x100,0x805a00bc,0x805a0424,0x8059ff58,0x8059c668,0x901812ac};
++    unsigned words[16]={0x57535931,frameNo,positions?1u:0u};
++    for(unsigned j=0;j<7;++j) words[3+j]=*(volatile unsigned*)fields[j];
++    if(positions) for(unsigned i=0;i<4;++i) words[10+i]=*(volatile unsigned*)(stage+0x1b4+i*4);
++    OSReport("[BO-Wii] barrier game=%u stage=%u rng=%08x serial=%08x start=%u,%u,%u,%u\n",
++        frameNo,words[2],words[5],words[8],words[10],words[11],words[12],words[13]);
++    Link::Pad pad,own,remote;
++    memcpy(pad.data,words,64);
++    if(!link1v1.submit(600,pad)) return false;
++    unsigned start,now;
++    asm volatile("mftb %0":"=r"(start));
++    do {
++        asm volatile("mftb %0":"=r"(now));
++        unsigned elapsed=(now-start)/60750;
++        if(elapsed>4000 || room.step(clockMs+elapsed)!=BothLocked) return false;
++        if(link1v1.consume(600,own,remote)) break;
++        OSSleepTicks(60750);
++    } while(true);
++    unsigned peer[16];
++    memcpy(peer,remote.data,64);
++    if(peer[0]!=words[0] || peer[1]!=frameNo || peer[2]!=words[2] ||
++       (peer[9]&0x7f800000)==0x7f800000) return false;
++    if(positions) {
++        unsigned used=0;
++        for(unsigned i=0;i<4;++i) {
++            unsigned j=0;
++            while(j<4 && ((used&(1u<<j)) || peer[10+i]!=words[10+j])) ++j;
++            if(j==4) return false;
++            used|=1u<<j;
++        }
++    }
++    if(!room.match.host) {
++        for(unsigned j=0;j<7;++j) *(volatile unsigned*)fields[j]=peer[3+j];
++        if(positions) for(unsigned i=0;i<4;++i)
++            *(volatile unsigned*)(stage+0x1b4+i*4)=peer[10+i];
++    }
++    return true;
++}
 +// Gameplay baseline. Consume only confirmed remote pads. The staging
 +// controllers are scripted and neither seat authors the other seat's pad.
 +void stagingMatch(unsigned game) {
@@ -2323,11 +2382,17 @@ index 0000000..ec7a3a7
 +    }
 +    // The first scMelee pass still has the previous menu counter.
 +    static bool countdown;
-+    if(game<120) { countdown=true; return; }
++    if(game<120) {
++        if(!countdown && game>=1) {
++            countdown=syncGame(game);
++            if(!countdown) { failed=true; OSReport("[BO-Wii] barrier mismatch\n"); }
++        }
++        return;
++    }
 +    if(!countdown) return;
 +    last=game;
 +    auto& stream=link1v1;
-+    const unsigned first=600, target=first+tick;
++    const unsigned first=601, target=first+tick;
 +    const unsigned port=room.match.localPort-1;
 +    if(!menu.inRoom || port>1 || !stream.ready() || stream.next!=target) {
 +        failed=true; OSReport("[BO-Wii] play session lost\n"); return;
@@ -2373,6 +2438,10 @@ index 0000000..ec7a3a7
 +        memcpy((void*)(0x805bad00+(4+i)*64),empty.data,64);
 +        for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
 +    }
++    if(tick%30==0)
++        OSReport("[BO-Wii] state frame=%u rng=%08x,%08x,%08x serial=%08x\n",game,
++            *(volatile unsigned*)0x805a00bc,*(volatile unsigned*)0x805a0424,
++            *(volatile unsigned*)0x8059ff58,*(volatile unsigned*)0x8059c668);
 +    if(++tick%120==0)
 +        OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
 +}
@@ -2710,10 +2779,10 @@ index 0000000..3fb0b43
 +}
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..8a618f0
+index 0000000..20dfccf
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
-@@ -0,0 +1,39 @@
+@@ -0,0 +1,42 @@
 +"""Compare in-game evidence without distributing profiles or game data."""
 +from pathlib import Path
 +import re
@@ -2729,14 +2798,17 @@ index 0000000..8a618f0
 +    ends=re.findall(r"game set frame=(\d+)",log)
 +    if len(ends)!=1 or "screen=2 " not in log.split("game set frame=")[-1]:
 +        raise ValueError("expected Game Set and return to character select")
-+    return pads,fighters,int(ends[0])
++    states={int(f):s for f,s in re.findall(r"state frame=(\d+) (rng=[^\r\n]+)",log)}
++    poses={(int(f),int(p)):s for f,p,s in re.findall(r"pose frame=(\d+) port=(\d+) (x=[^\r\n]+)",log)}
++    return pads,fighters,int(ends[0]),states,poses
 +
 +def compare(folder):
 +    x,y=(trace(folder/str(i)) for i in (0,1))
 +    if x[2]!=y[2] or x[2]<240:
 +        raise ValueError(f"Game Set frames differ or too early {x[2]} {y[2]}")
 +    print("Game Set at",x[2],"on both peers")
-+    for label,a,b in zip(("pad hashes","fighter samples"),x,y):
++    for label,index in (("pad hashes",0),("fighter samples",1),("RNG and serial",3),("positions and actions",4)):
++        a,b=x[index],y[index]
 +        if not a or not b:
 +            raise ValueError("no "+label)
 +        limit=max(max(a),max(b))
@@ -2755,10 +2827,10 @@ index 0000000..8a618f0
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
-index 0000000..ac4ae4a
+index 0000000..188fa6e
 --- /dev/null
 +++ b/game-code/PPOnline/tests/gekko_main.cpp
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,154 @@
 +#include "gekkonet.h"
 +#include "wii/link.h"
 +#include <cassert>
@@ -2772,11 +2844,19 @@ index 0000000..ac4ae4a
 +static Link& wi=link1v1;
 +static char remote[]="p1";
 +static int compressed,plain;
++static unsigned scenario,duplicates,drops,lastDrop;
++static unsigned mix(unsigned v) {
++    v^=v>>16; v*=0x7feb352d; v^=v>>15; v*=0x846ca68b; return v^(v>>16);
++}
 +static void pcSend(GekkoNetAddress*,const char* bytes,int n) {
 +    assert(n>0 && n<=1199);
 +    unsigned char buf[1200]={'G'};
 +    memcpy(buf+1,bytes,n);
 +    if(buf[1]==1) (buf[13]?compressed:plain)++;
++    if(buf[1]==1 && (scenario&1) && (mix(wi.received+scenario)%7)==0) {
++        assert(wi.accept(buf,n+1,net));
++        ++duplicates;
++    }
 +    if(!wi.accept(buf,n+1,net)) {
 +        fprintf(stderr,"packet rejected type=%d len=%d\n",buf[1],n);
 +        abort();
@@ -2787,6 +2867,13 @@ index 0000000..ac4ae4a
 +    static unsigned char buffers[4][1200];
 +    *count=0;
 +    while(auto q=net.tx.front()) {
++        if((scenario&2) && q->bytes[1]==1 && lastDrop!=wi.submitted &&
++           mix(scenario+wi.submitted)%9==0) {
++            lastDrop=wi.submitted;
++            ++drops;
++            net.tx.pop();
++            continue;
++        }
 +        int i=(*count)++;
 +        assert(i<4 && q->bytes[0]=='G');
 +        memcpy(buffers[i],q->bytes+1,q->size-1);
@@ -2798,7 +2885,12 @@ index 0000000..ac4ae4a
 +}
 +static Link::Pad sample(unsigned f,unsigned side) {
 +    Link::Pad p={};
-+    for(unsigned i=0;i<(f%2?64:3);++i) p.data[i]=(unsigned char)(f*11+i*7+side);
++    unsigned seed=mix((scenario+1)*10007+f*31+side);
++    unsigned len=(f%2?64:1+((scenario>>2)%15));
++    for(unsigned i=0;i<len;++i)
++        p.data[i]=scenario?(unsigned char)mix(seed+i):(unsigned char)(f*11+i*7+side);
++    if(scenario && (scenario&64)) p.data[63]=(unsigned char)((scenario>>3)%4);
++    if(scenario && (scenario&128) && f%11==0) memset(p.data,0,64);
 +    return p;
 +}
 +static void checkPackets() {
@@ -2819,10 +2911,12 @@ index 0000000..ac4ae4a
 +    packet[19]=8;
 +    assert(!trial.accept(packet,sizeof packet,net) && trial.conflict && !trial.ready());
 +}
-+int main() {
-+    checkPackets();
++static void run() {
++    net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
++    lastDrop=~0u;
++    compressed=plain=0;
 +    net.set(Playing);
-+    assert(wi.begin(12345,0));
++    assert(wi.begin(12345+scenario,0));
 +    GekkoSession* pc=nullptr;
 +    assert(gekko_create(&pc,GekkoGameSession));
 +    GekkoConfig cfg={};
@@ -2835,7 +2929,7 @@ index 0000000..ac4ae4a
 +    gekko_add_actor(pc,GekkoRemotePlayer,&addr);
 +    bool started=false;
 +    int frames=0;
-+    for(unsigned tick=0;tick<500 && frames<240;++tick) {
++    for(unsigned tick=0;tick<2000 && frames<240;++tick) {
 +        wi.pump(net,tick*10);
 +        gekko_network_poll(pc);
 +        int n=0;
@@ -2872,11 +2966,24 @@ index 0000000..ac4ae4a
 +            }
 +        }
 +    }
-+    printf("PC started=%d sync=%u submitted=%u received=%u acked=%u frames=%d compressed=%d plain=%d\n",
++    if(!scenario || frames!=240) printf("PC started=%d sync=%u submitted=%u received=%u acked=%u frames=%d compressed=%d plain=%d\n",
 +           started,wi.syncs,wi.submitted,wi.received,wi.acked,frames,compressed,plain);
 +    fflush(stdout);
-+    assert(frames==240 && compressed && plain);
++    assert(frames==240 && plain && (scenario || compressed));
 +    gekko_destroy(&pc);
++}
++int main(int argc,char** argv) {
++    checkPackets();
++    unsigned total=argc>1?(unsigned)atoi(argv[1]):1;
++    assert(total && total<=256);
++    for(scenario=0;scenario<total;++scenario) {
++        run();
++        if((scenario+1)%32==0) {
++            printf("PASS %u GekkoLib sessions, %u frames, %u drops, %u duplicates\n",
++                   scenario+1,(scenario+1)*240,drops,duplicates);
++            fflush(stdout);
++        }
++    }
 +}
 diff --git a/game-code/PPOnline/tests/prepare_dolphin_wii.py b/game-code/PPOnline/tests/prepare_dolphin_wii.py
 new file mode 100644
@@ -3005,10 +3112,10 @@ index 0000000..a17e930
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..2398dda
+index 0000000..aac4650
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,135 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import os
 +import time
@@ -3120,7 +3227,7 @@ index 0000000..2398dda
 +            out.mkdir()
 +            subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
 +                            "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-+                            "-Seconds","200" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
++                            "-Seconds","360" if game else "60","-ShotEvery","20","-ShotDir",out],check=True)
 +            time.sleep(2)  # Allow the stopped process to release shader files.
 +            log=(user/"Logs/dolphin.log").read_text(errors="replace")
 +            relevant=[l for l in log.splitlines() if any(w in l for w in
@@ -3143,14 +3250,15 @@ index 0000000..2398dda
 +        from check_match import compare
 +        compare(evidence)
 +    print("PASS native stock Dolphin and 600 synthetic frames on both sides")
++    if game: print("PASS two stock clients, scripted lockstep through Game Set and character select")
 diff --git a/game-code/PPOnline/tests/test_wii_gekko.py b/game-code/PPOnline/tests/test_wii_gekko.py
 new file mode 100644
-index 0000000..536ff12
+index 0000000..92f0745
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_gekko.py
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,22 @@
 +"""Build the vendored PC library with only Dolphin logging stubbed out."""
-+import concurrent.futures, pathlib, subprocess, tempfile
++import concurrent.futures, pathlib, subprocess, tempfile, sys
 +P=pathlib.Path
 +lib=P("../../dolphin/Source/Core/Core/Brawlback/include/gekkonet/GekkoLib").resolve()
 +with tempfile.TemporaryDirectory() as tmp:
@@ -3169,7 +3277,8 @@ index 0000000..536ff12
 +        objs=list(pool.map(compile_unit,sources))
 +    exe=tmp/"verify.exe"
 +    subprocess.run(["g++",*objs,"-o",exe],check=True)
-+    subprocess.run([exe],check=True,timeout=20)
++    matrix="--matrix" in sys.argv
++    subprocess.run([exe,"256" if matrix else "1"],check=True,timeout=600 if matrix else 20)
 diff --git a/game-code/PPOnline/tests/test_wii_inputs.py b/game-code/PPOnline/tests/test_wii_inputs.py
 new file mode 100644
 index 0000000..3b36285
