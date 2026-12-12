@@ -20,3 +20,19 @@ File backups cover accessible folders and files on the selected volumes, includi
 ## En espa?ol
 
 Elige la SD principal. Para proteger tambi?n un USB FAT32, pulsa **Add USB or SD backup** y selecci?nalo. Deja activado **Back up before writes**. Usa **Back up** para guardar sin instalar. Para recuperar una versi?n anterior, elige una SD vac?a, pulsa **Restore** y selecciona el archivo .bws por fecha y unidad. Conserva la carpeta Backups completa y privada. Nunca formatees una unidad de la consola desde Windows.
+
+## Verification record
+
+The installer ran as a standalone Windows executable and completed the
+temporary-folder startup and checker installation test. On this PC, a
+combined file backup of the two official 3.2.1 Lite and Full staging
+folders took 112 seconds and used 3,846 unique file objects. Restoring
+into two separate empty folders reproduced 3,917 files and directories
+per edition. Each file hash matched the original. Actual USB and SD
+reader speeds will vary. Tests also covered interrupted reads from the
+second drive, altered data, conflicting newer files and unsafe paths.
+
+The UI uses one file at a time. During the first copy, expect additional
+reads to verify contents. Keep the entire backup folder together.
+A backup can contain private pairing information, saves and other
+personal files. Do not upload or send the backup folder.

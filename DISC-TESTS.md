@@ -66,3 +66,23 @@ of safety. The stock run here had 120 warnings across 26 distinct messages.
 
 See dec12-results.json for sanitized runs. Keep logs, card images, disc,
 profiles, backup contents and account data out of version control.
+
+## Account sign-in through results
+
+Tests 12 and 13 use the same Wii REL 0d65893b and desktop test REL
+62d88d9b. Each pair used fresh local signups, verified test email,
+separate concurrent PC and game sessions, and actual companion sign-in
+buttons. The test runner hands the temporary game identity to the emulator.
+A console does not log in autonomously in these runs.
+
+| Staging mode | Games | Fighter checks | Inputs compared | Early inputs taken | Worst wait after start |
+| --- | ---: | ---: | ---: | ---: | ---: |
+| Direct via Friends | 2 | 5,406 | 2,707 | 2,402 | 46 ms |
+| Unranked | 2 | 5,916 | 2,962 | 2,591 | 44 ms |
+
+All checked frames matched, including RNG. Both companion history views
+matched and the PC sessions survived logging out of the game. The strict
+matrix still reports failure because the unmodified Wii launcher triggers
+the same 120 warnings. The separate disc check passed both runs. These
+results concern local staging only, with no physical hardware or public
+matchmaking. Early input delivery is distinct from Wii simulation rollback.

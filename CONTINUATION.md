@@ -46,7 +46,10 @@ launcher. The strict matrix is still red. Watch the separate disc evidence
 and keep addressing the launch path. The first Direct/Friends test with
 both GUI logins isolated in subprocesses matched 5406 fighter checks and
 2707 inputs with 2402 early submissions consumed. It survived 471 relay
-drops including three sync replies. That is test 12.
+drops including three sync replies. That is test 12. Test 13 also passed
+the separate account-through-results check for Unranked with a rematch,
+5916 fighter checks, 2962 inputs and 2591 early inputs taken. Waits after
+startup reached 46 ms in Direct and 44 ms in Unranked.
 
 Hardware has no production credential handoff. The test PC creates
 disposable identities, stages the Wii seat on a temporary card, drives
