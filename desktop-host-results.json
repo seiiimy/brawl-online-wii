@@ -1220,5 +1220,453 @@
     "syncSeen": 8,
     "syncWithheld": 3,
     "rematchSilent": true
+  },
+  {
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x80145bb8",
+      "0x801491e8",
+      "0x8014bfb8"
+    ],
+    "nativeFault": false,
+    "taskMismatch": false,
+    "failedStarts": 0,
+    "aborted": true,
+    "starts": 2,
+    "staling": [
+      "0 flags=38 penalty=3db851ec"
+    ],
+    "gameSet": true,
+    "history": false,
+    "sessions": false,
+    "classic": false,
+    "construction": [
+      [
+        33,
+        6
+      ],
+      [
+        33,
+        6
+      ]
+    ],
+    "relay": [
+      [
+        12636,
+        18645,
+        621
+      ]
+    ],
+    "waits": [
+      [
+        0,
+        1,
+        33,
+        33
+      ],
+      [
+        600,
+        259,
+        2554,
+        41
+      ],
+      [
+        1200,
+        613,
+        5852,
+        41
+      ],
+      [
+        0,
+        1,
+        45,
+        45
+      ],
+      [
+        600,
+        249,
+        1797,
+        45
+      ],
+      [
+        1200,
+        586,
+        4300,
+        45
+      ],
+      [
+        1800,
+        794,
+        5452,
+        45
+      ]
+    ],
+    "games": [
+      {
+        "trace": {
+          "first": 121,
+          "last": 1842,
+          "fighterChecks": 3444,
+          "missingFrames": 0,
+          "differences": 333,
+          "firstDifference": [
+            [
+              964,
+              1
+            ]
+          ],
+          "rngDifferences": 3,
+          "firstRngDifference": [
+            1749
+          ],
+          "decidingFrames": {
+            "desktop": 1842,
+            "wii": 1843
+          }
+        },
+        "pads": {
+          "compared": 1725,
+          "firstMismatch": null,
+          "resimulated": 61
+        },
+        "journal": {
+          "windows": 180,
+          "blocks": 72,
+          "peakTicks": 35475
+        }
+      },
+      {
+        "trace": {
+          "first": 121,
+          "last": 2122,
+          "fighterChecks": 4004,
+          "missingFrames": 0,
+          "differences": 2766,
+          "firstDifference": [
+            [
+              572,
+              1
+            ]
+          ],
+          "rngDifferences": 1428,
+          "firstRngDifference": [
+            618
+          ]
+        },
+        "pads": {
+          "compared": 2015,
+          "firstMismatch": null,
+          "resimulated": 2
+        },
+        "journal": {
+          "windows": 210,
+          "blocks": 429,
+          "peakTicks": 27985
+        }
+      }
+    ],
+    "sampleAgreement": false,
+    "outcomeConflict": true,
+    "run": 80,
+    "host": "desktop",
+    "mode": "direct",
+    "friends": false,
+    "approach": true,
+    "syncSeen": 13,
+    "syncWithheld": 3
+  },
+  {
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x80145bb8",
+      "0x801491e8",
+      "0x8014bfb8"
+    ],
+    "nativeFault": false,
+    "taskMismatch": false,
+    "failedStarts": 0,
+    "aborted": true,
+    "starts": 2,
+    "staling": [
+      "0 flags=38 penalty=3db851ec"
+    ],
+    "gameSet": true,
+    "history": false,
+    "sessions": false,
+    "classic": false,
+    "construction": [
+      [
+        33,
+        6
+      ],
+      [
+        33,
+        6
+      ]
+    ],
+    "relay": [
+      [
+        12846,
+        19339,
+        639
+      ]
+    ],
+    "waits": [
+      [
+        0,
+        1,
+        32,
+        32
+      ],
+      [
+        600,
+        255,
+        2374,
+        39
+      ],
+      [
+        1200,
+        596,
+        5962,
+        49
+      ],
+      [
+        1800,
+        1061,
+        11342,
+        49
+      ],
+      [
+        0,
+        1,
+        43,
+        43
+      ],
+      [
+        600,
+        369,
+        3254,
+        43
+      ],
+      [
+        1200,
+        771,
+        6898,
+        43
+      ],
+      [
+        1800,
+        970,
+        8165,
+        43
+      ]
+    ],
+    "games": [
+      {
+        "trace": {
+          "first": 121,
+          "last": 1962,
+          "fighterChecks": 3684,
+          "missingFrames": 0,
+          "differences": 375,
+          "firstDifference": [
+            [
+              1438,
+              1
+            ]
+          ],
+          "rngDifferences": 211,
+          "firstRngDifference": [
+            1446
+          ]
+        },
+        "pads": {
+          "compared": 1844,
+          "firstMismatch": null,
+          "resimulated": 72
+        },
+        "journal": {
+          "windows": 210,
+          "blocks": 408,
+          "peakTicks": 35151
+        }
+      },
+      {
+        "trace": {
+          "first": 121,
+          "last": 2131,
+          "fighterChecks": 4022,
+          "missingFrames": 0,
+          "differences": 3094,
+          "firstDifference": [
+            [
+              543,
+              1
+            ]
+          ],
+          "rngDifferences": 1505,
+          "firstRngDifference": [
+            552
+          ]
+        },
+        "pads": {
+          "compared": 2025,
+          "firstMismatch": null,
+          "resimulated": 7
+        },
+        "journal": {
+          "windows": 210,
+          "blocks": 476,
+          "peakTicks": 27863
+        }
+      }
+    ],
+    "sampleAgreement": false,
+    "outcomeConflict": true,
+    "run": 82,
+    "host": "desktop",
+    "mode": "direct",
+    "friends": false,
+    "approach": true,
+    "syncSeen": 13,
+    "syncWithheld": 3
+  },
+  {
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x80145bb8",
+      "0x801491e8",
+      "0x8014bfb8"
+    ],
+    "nativeFault": false,
+    "taskMismatch": false,
+    "failedStarts": 0,
+    "aborted": false,
+    "starts": 2,
+    "staling": [
+      "0 flags=38 penalty=3db851ec"
+    ],
+    "gameSet": true,
+    "history": true,
+    "sessions": true,
+    "classic": true,
+    "construction": [
+      [
+        33,
+        6
+      ],
+      [
+        33,
+        6
+      ]
+    ],
+    "relay": [
+      [
+        10436,
+        15189,
+        509
+      ]
+    ],
+    "waits": [
+      [
+        0,
+        1,
+        2,
+        2
+      ],
+      [
+        600,
+        311,
+        3148,
+        35
+      ],
+      [
+        1200,
+        741,
+        7851,
+        44
+      ],
+      [
+        0,
+        1,
+        26,
+        26
+      ],
+      [
+        600,
+        240,
+        1612,
+        35
+      ],
+      [
+        1200,
+        592,
+        4423,
+        40
+      ]
+    ],
+    "games": [
+      {
+        "trace": {
+          "first": 121,
+          "last": 1546,
+          "fighterChecks": 2852,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1428,
+          "firstMismatch": null,
+          "resimulated": 48
+        },
+        "journal": {
+          "windows": 150,
+          "blocks": 28,
+          "peakTicks": 35632
+        }
+      },
+      {
+        "trace": {
+          "first": 121,
+          "last": 1731,
+          "fighterChecks": 3222,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1613,
+          "firstMismatch": null,
+          "resimulated": 38
+        },
+        "journal": {
+          "windows": 180,
+          "blocks": 300,
+          "peakTicks": 24485
+        }
+      }
+    ],
+    "sampleAgreement": true,
+    "run": 83,
+    "host": "desktop",
+    "mode": "direct",
+    "friends": false,
+    "approach": true,
+    "syncSeen": 13,
+    "syncWithheld": 3
   }
 ]

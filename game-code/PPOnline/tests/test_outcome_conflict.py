@@ -38,6 +38,11 @@ class Outcomes(unittest.TestCase):
             replay=audit(folder,replay_rows=rows)
             self.assertEqual(replay["differences"],0)
             self.assertEqual(replay["rngDifferences"],0)
+            (folder/"desktop-set").write_text("241")
+            with self.assertRaises(OutcomeMismatch) as different_end:
+                audit(folder,replay_rows=rows)
+            self.assertEqual(different_end.exception.trace["decidingFrames"],dict(desktop=361,wii=360))
+            (folder/"desktop-set").write_text("240")
             with self.assertRaises(OutcomeMismatch):
                 audit(folder)
 

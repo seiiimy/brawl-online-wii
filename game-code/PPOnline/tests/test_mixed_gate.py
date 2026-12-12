@@ -7,6 +7,16 @@ import mixed_matrix as matrix
 
 
 class MixedGate(unittest.TestCase):
+    def test_lookup_collisions(self):
+        from mixed_trace import check_lookups
+        a="lookup p=0 entry=00010000 object=00010056 same=1 type=abcd"
+        b="lookup p=1 entry=00020001 object=00010063 same=1 type=abcd"
+        check_lookups(a+"\n"+b)
+        for other in ("",a,b+b,b.replace("same=1","same=0"),
+                      b.replace("10063","10056"),b.replace("20001","10000")):
+            with self.assertRaises(ValueError):
+                check_lookups(a+"\n"+other)
+
     def test_partial_rematch_keeps_both_traces(self):
         from stock_pair import split_evidence
         with tempfile.TemporaryDirectory() as root:

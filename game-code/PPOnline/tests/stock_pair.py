@@ -323,6 +323,9 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
 
 
 def check_desktop_game(evidence,log,fixed,sixth):
+    if "--stream" in sys.argv:
+        from mixed_trace import check_lookups
+        check_lookups(log)
     if fixed and f"desktop setup stage={fixed} " not in log:
         raise ValueError("fixture stage was not selected")
     if sixth and "construct stage=33 variant=6 " not in log:

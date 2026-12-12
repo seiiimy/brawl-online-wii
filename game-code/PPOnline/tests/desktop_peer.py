@@ -152,9 +152,10 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                             c.pad_script(0,[{"main":[240,128],"hold":90},{"hold":10}]*42)
                         else:
                             approach=[]
-                            if "--approach" in sys.argv and "--pc-host" in sys.argv:
-                                p1=next(p for p in B.read_match_state(c.read_mem).players if p.port==0)
-                                if p1.x<0:
+                            if "--approach" in sys.argv:
+                                seat=0 if "--pc-host" in sys.argv else 1
+                                fighter=next(p for p in B.read_match_state(c.read_mem).players if p.port==seat)
+                                if fighter.x<0:
                                     approach=[{"hold":128},{"main":[240,128],"hold":38},
                                               {"hold":6},{"main":[48,128],"hold":2},{"hold":4}]
                                 print("Desktop approach",bool(approach),flush=True)

@@ -35,6 +35,50 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 08:38 Phoenix
+
+The repeated move discrepancy reproduced in run 82 has a staging fix.
+In both games the lookup at 8002dc40 for P1 returned a different object
+(type word 47008300) while P2 resolved to its own fighter. P1 object IDs
+were 10056 and 10057 hex. Only the Wii guest initialized the object
+counter so early that the desktop frame-one serial could reuse an ID
+already assigned to an object. The guest now uses separate pre-barrier
+IDs, starting at (2 + match index) << 16, then switches to the desktop
+counter for fighter simulation. The Wii host keeps its original counter.
+No changes to damage math, match rules or move history writes.
+
+Run 83 used --pc-host --desktop --desktop-menu --new-accounts --stream
+--both-pads --full-set --rematch --stage-33 --check-companion --classic
+--jitter --save-countdown --approach --lose-sync --stock. Guest counters
+20059 and 30057 switched to host values 10057 and 10055 respectively.
+Each fighter resolved to itself in both games. P1 repeated hit increments
+of 12, 10.92 and 9.96 matched in game two. All 6,074 fighter observations,
+3,041 controller records and RNG matched. Histories and logout passed.
+The new check_lookups rejects both old captures from run 82 and accepts
+both from run 83. The desktop memory warning check still fails. These
+are controlled emulator observations, not retail or rollback verification.
+The staging REL requests 513,692 bytes. Never copy it to a physical card.
+
+### December 12 at 08:33 Phoenix
+
+Run 80 after the timer change used --approach --lose-sync. Three of 13
+handshake replies were withheld. Both games started, both diverged.
+In game one desktop ended at F1842 vs Wii F1843. First damage difference
+F964. The comparison now includes observations through the earlier end
+when the two deciding frames differ and still rejects the report.
+In game two P2 damage diverged at F572. The native simulation aborted
+at F2137. All 3,740 controller comparisons across both games matched.
+
+Run 81 reversed roles using --wii-host --stage-33 --variant-6 --classic
+--jitter --approach with --save-countdown. See wii-host-damage-results.json.
+P2, now the desktop attacker, advanced the Wii repeated move queue for
+three consecutive hits. Both games matched 6,382 fighter checks and 3,195
+input records despite 506 dropped datagrams. The two histories and PC
+logout isolation passed. The strict desktop memory warning gate failed.
+Wii P2 also updated its queue on a hit in run 80 when desktop hosted.
+This narrows the failure to P1 in the observations so far. Do not treat
+hosting the match on Wii as a fix.
+
 ### December 12 at 08:26 Phoenix
 
 Run 79 logged record=1 at F120 on both players. The first game matched

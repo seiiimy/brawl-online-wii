@@ -1067,7 +1067,7 @@ index 132efa7..c2a22bc 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..fa33672 100644
+index 63937a7..ccf5888 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -1091,7 +1091,7 @@ index 63937a7..fa33672 100644
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -935,6 +942,32 @@ namespace OnlineMatch {
+@@ -935,6 +942,50 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -1101,7 +1101,16 @@ index 63937a7..fa33672 100644
 +                // P+ 3.2.1 repeated move history. Only log changed
 +                // queue indices and populated records, never pointers.
 +                if(p<2 && wii::traceDesktop() && isPtr(data+0xd40) && !(data&3)) {
-+                    static u32 old[2];
++                    static u32 old[2],previousMoves[2];
++                    const volatile u32* pending=(const volatile u32*)(data+0xc44);
++                    // Compare changes, never dump the underlying owner data.
++                    u32 digest=2166136261u;
++                    for(unsigned j=2;j<33;++j) digest=(digest^pending[j])*16777619u;
++                    if(previousMoves[p]!=digest || frame==120) {
++                        previousMoves[p]=digest;
++                        OSReport("[BO-Wii] moves f=%u p=%u head=%04x hash=%08x record=%u\n",
++                            frame,p,unsigned(pending[2]>>16),digest,unsigned(*(u8*)(owner+0xa)));
++                    }
 +                    volatile u32* q=(volatile u32*)(data+0xcc8);
 +                    if(q[0]==0x80b23930 && (frame==120 || old[p]!=q[2])) {
 +                        old[p]=q[2];
@@ -1112,6 +1121,15 @@ index 63937a7..fa33672 100644
 +                }
 +                // Same read-only chain as the desktop harness read_entry.
 +                u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
++                if(frame==120 && p<2 && isPtr(fighter) && isPtr(fighter+0x10c)) {
++                    // Match the object lookup used by the damage event.
++                    typedef u32 (*FindObject)(u32);
++                    u32 object=*(u32*)(fighter+0x28);
++                    u32 found=((FindObject)0x8002dc40)(object);
++                    OSReport("[BO-Wii] lookup p=%u entry=%08x object=%08x same=%u type=%08x\n",
++                        p,*(u32*)(e+4),object,unsigned(found==fighter),
++                        isPtr(found)?*(u32*)(found+0x2c):0);
++                }
 +                u32 acc=isPtr(fighter)?*(u32*)(fighter+0x60):0;
 +                u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
 +                u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
@@ -1124,7 +1142,7 @@ index 63937a7..fa33672 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1120,6 +1153,41 @@ namespace OnlineMatch {
+@@ -1120,6 +1171,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -1166,7 +1184,7 @@ index 63937a7..fa33672 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1855,8 +1923,21 @@ namespace OnlineMatch {
+@@ -1855,8 +1941,21 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -2888,10 +2906,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..9518ad7
+index 0000000..9efa5a6
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,924 @@
+@@ -0,0 +1,930 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/journal.h"
@@ -3382,6 +3400,7 @@ index 0000000..9518ad7
 +    *(volatile unsigned*)0x805a00bc=s.rng[0];
 +    *(volatile unsigned*)0x805a0424=s.rng[1];
 +    *(volatile unsigned*)0x8059ff58=s.rng[2];
++    OSReport("[BO-Wii] serial before=%08x host=%08x\n",*(volatile unsigned*)0x8059c668,s.serial);
 +    *(volatile unsigned*)0x8059c668=s.serial;
 +    OSReport("[BO-Wii] applied host sync tasks=%u reordered=%u\n",tasks.seen,tasks.changed);
 +    return true;
@@ -3499,7 +3518,12 @@ index 0000000..9518ad7
 +    *(volatile unsigned*)0x805a00bc=room.seeds[0];
 +    *(volatile unsigned*)0x805a0424=room.seeds[1];
 +    *(volatile unsigned*)0x8059ff58=room.seeds[2];
-+    *(volatile unsigned*)0x8059c668=0x10000;
++    // This hook runs earlier than desktop ApplyMatchStart. A joiner
++    // may create more scene objects before frame one than the host.
++    // Rewinding the same range to the host serial made P1 resolve to
++    // a stage object during damage processing. Keep pre-barrier
++    // objects separate, then use the host counter for all fighters.
++    *(volatile unsigned*)0x8059c668=room.match.host?0x10000u:(2u+room.index)<<16;
 +    if(room.match.host) {
 +        if(cfg.variant==6 && init[18]==0 && init[19]==33) init[20]=6;
 +        memcpy(room.init,init,sizeof room.init);
@@ -4213,10 +4237,10 @@ index 0000000..5fa6083
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..a855132
+index 0000000..66b829c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,297 @@
+@@ -0,0 +1,298 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -4371,9 +4395,10 @@ index 0000000..a855132
 +                            c.pad_script(0,[{"main":[240,128],"hold":90},{"hold":10}]*42)
 +                        else:
 +                            approach=[]
-+                            if "--approach" in sys.argv and "--pc-host" in sys.argv:
-+                                p1=next(p for p in B.read_match_state(c.read_mem).players if p.port==0)
-+                                if p1.x<0:
++                            if "--approach" in sys.argv:
++                                seat=0 if "--pc-host" in sys.argv else 1
++                                fighter=next(p for p in B.read_match_state(c.read_mem).players if p.port==seat)
++                                if fighter.x<0:
 +                                    approach=[{"hold":128},{"main":[240,128],"hold":38},
 +                                              {"hold":6},{"main":[48,128],"hold":2},{"hold":4}]
 +                                print("Desktop approach",bool(approach),flush=True)
@@ -4886,10 +4911,10 @@ index 0000000..5fb4c1f
 +    sys.exit(main())
 diff --git a/game-code/PPOnline/tests/mixed_trace.py b/game-code/PPOnline/tests/mixed_trace.py
 new file mode 100644
-index 0000000..6f25ffb
+index 0000000..cbaba4f
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_trace.py
-@@ -0,0 +1,134 @@
+@@ -0,0 +1,155 @@
 +"""Compare the installed desktop's corrected trace with Wii game observations."""
 +import json
 +import re
@@ -4920,15 +4945,23 @@ index 0000000..6f25ffb
 +    results=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([a-f0-9]+),([a-f0-9]+)",log)
 +    final=None
 +    conflict=False
++    deciding=None
 +    if results:
 +        (f,stage,a,b,da,db),=results
 +        final=int(f)
 +        marker=evidence/"desktop-set"
-+        if marker.exists() and int(marker.read_text())+120!=final:
-+            raise ValueError("different deciding frames")
-+        pc=desktop[final][11]
-+        if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
++        pc_final=int(marker.read_text())+120 if marker.exists() else final
++        if pc_final!=final:
 +            conflict=True
++            deciding=dict(desktop=pc_final,wii=final)
++            # Keep the overlapping evidence even if one game ends first.
++            final=min(pc_final,final)
++        elif final not in desktop:
++            raise ValueError("missing desktop result")
++        else:
++            pc=desktop[final][11]
++            if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
++                conflict=True
 +    fighters=unique(((int(f),int(p)),(int(s),int(d,16))) for p,s,f,d in re.findall(
 +        r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log) if final is None or int(f)<=final)
 +    poses=unique(((int(f),int(p)),(int(x,16),int(y,16),int(a))) for f,p,x,y,a in re.findall(
@@ -4972,9 +5005,22 @@ index 0000000..6f25ffb
 +    trace=dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
 +                differences=len(mismatches),firstDifference=mismatches[:1],
 +                rngDifferences=len(random),firstRngDifference=random[:1])
++    if deciding:
++        trace["decidingFrames"]=deciding
 +    if conflict:
 +        raise OutcomeMismatch(trace)
 +    return trace
++
++def check_lookups(log):
++    """A damage event must resolve the ID to the fighter that hit."""
++    pairs=re.findall(r"lookup p=([01]) entry=([0-9a-f]{8}) object=([0-9a-f]{8}) same=([01]) ",log)
++    if len(pairs)!=2 or {p for p,_,_,_ in pairs}!={"0","1"}:
++        raise ValueError("missing or duplicate fighter lookup")
++    if any(s!="1" or e=="ffffffff" for _,e,_,s in pairs):
++        raise ValueError("fighter ID resolves to a different object")
++    if len({o for _,_,o,_ in pairs})!=2 or len({e for _,e,_,_ in pairs})!=2:
++        raise ValueError("fighter identifiers overlap")
++
 +
 +def pad_checks(evidence,export=None,*,both=False):
 +    import struct
@@ -5135,10 +5181,10 @@ index 0000000..53353ac
 +            subprocess.run([exe,data],check=True)
 diff --git a/game-code/PPOnline/tests/replay_desktop.py b/game-code/PPOnline/tests/replay_desktop.py
 new file mode 100644
-index 0000000..16bbdff
+index 0000000..ce272b8
 --- /dev/null
 +++ b/game-code/PPOnline/tests/replay_desktop.py
-@@ -0,0 +1,177 @@
+@@ -0,0 +1,187 @@
 +"""Offline comparison of Sarahkittyy's original and confirmed-input pass logs.
 +
 +Only use locally captured states from isolated staging. Never publish a
@@ -5154,15 +5200,24 @@ index 0000000..16bbdff
 +import time
 +
 +
-+def moves(c):
++def moves(c,port):
 +    # P+ 3.2.1 ftOwner data + 0xcc8 passed into 808e006c by
 +    # 808e0ff4. Only observe while paused in the private replay.
 +    def valid(a,n):
 +        return not a%4 and (0x80004000<=a<=0x81800000-n or 0x90000000<=a<=0x93400000-n)
 +    entries=c.read_u32(0x80624780)
-+    if not valid(entries,0x5c) or c.read_u32(entries+0x58)!=0:
++    if not valid(entries,4*0x244):
 +        return
-+    owner=c.read_u32(entries+0x28)
++    owner=0
++    ident=None
++    for i in range(min(c.read_u32(0x80624784),4)):
++        entry=entries+i*0x244
++        if c.read_u32(entry+0x58)==port and c.read_u32(entry+4)!=0xffffffff:
++            fighter=c.read_u32(entry+0x34+8*(c.read_u8(entry+10)&3))
++            if valid(fighter,0x2c):
++                ident=(c.read_u32(entry+4),c.read_u32(fighter+0x28))
++            owner=c.read_u32(entry+0x28)
++            break
 +    if not valid(owner,4):
 +        return
 +    data=c.read_u32(owner)
@@ -5170,7 +5225,7 @@ index 0000000..16bbdff
 +        return
 +    index=c.read_u16(data+0xcd0)
 +    head=(index>>11)%9
-+    return f"{index:04x}",c.read_mem(data+0xcd4+head*12,8).hex(" ",4),c.read_u8(data+0xd40)
++    return f"{index:04x}",c.read_mem(data+0xcd4+head*12,8).hex(" ",4),c.read_u8(data+0xd40),ident
 +
 +
 +def run(folder, flat, raw, disable_staling=False, trace_moves=False):
@@ -5257,17 +5312,18 @@ index 0000000..16bbdff
 +            c.call("gprb_synctest",distance=7,region_set="gp-v29",hash_regions=False,
 +                   start_frame=120,replay_path=str(log.resolve()),ports=3)
 +            c.resume()
-+            prior=None
++            prior=[None,None]
 +            until=time.monotonic()+95
 +            while time.monotonic()<until:
 +                time.sleep(.12 if trace_moves else .25)
 +                if trace_moves:
 +                    c.pause()
 +                    try:
-+                        observed=moves(c)
-+                        if observed and observed!=prior:
-+                            print("Desktop queue",c.read_u32(0x901812a4),*observed,flush=True)
-+                            prior=observed
++                        for port in (0,1):
++                            observed=moves(c,port)
++                            if observed and observed!=prior[port]:
++                                print("Desktop queue",c.read_u32(0x901812a4),port,*observed,flush=True)
++                                prior[port]=observed
 +                    finally:
 +                        c.resume()
 +                s=c.call("gprb_status")
@@ -5723,10 +5779,10 @@ index 0000000..36efad7
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..6114096
+index 0000000..1aea211
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,352 @@
+@@ -0,0 +1,355 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -6052,6 +6108,9 @@ index 0000000..6114096
 +
 +
 +def check_desktop_game(evidence,log,fixed,sixth):
++    if "--stream" in sys.argv:
++        from mixed_trace import check_lookups
++        check_lookups(log)
 +    if fixed and f"desktop setup stage={fixed} " not in log:
 +        raise ValueError("fixture stage was not selected")
 +    if sixth and "construct stage=33 variant=6 " not in log:
@@ -6303,10 +6362,10 @@ index 0000000..0a67301
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..acb2791
+index 0000000..9efffae
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,57 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -6316,6 +6375,16 @@ index 0000000..acb2791
 +
 +
 +class MixedGate(unittest.TestCase):
++    def test_lookup_collisions(self):
++        from mixed_trace import check_lookups
++        a="lookup p=0 entry=00010000 object=00010056 same=1 type=abcd"
++        b="lookup p=1 entry=00020001 object=00010063 same=1 type=abcd"
++        check_lookups(a+"\n"+b)
++        for other in ("",a,b+b,b.replace("same=1","same=0"),
++                      b.replace("10063","10056"),b.replace("20001","10000")):
++            with self.assertRaises(ValueError):
++                check_lookups(a+"\n"+other)
++
 +    def test_partial_rematch_keeps_both_traces(self):
 +        from stock_pair import split_evidence
 +        with tempfile.TemporaryDirectory() as root:
@@ -6356,10 +6425,10 @@ index 0000000..acb2791
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_outcome_conflict.py b/game-code/PPOnline/tests/test_outcome_conflict.py
 new file mode 100644
-index 0000000..5989b1d
+index 0000000..26bbc94
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_outcome_conflict.py
-@@ -0,0 +1,46 @@
+@@ -0,0 +1,51 @@
 +"""Keep the earliest divergence when a later score is disputed."""
 +import json
 +from pathlib import Path
@@ -6400,6 +6469,11 @@ index 0000000..5989b1d
 +            replay=audit(folder,replay_rows=rows)
 +            self.assertEqual(replay["differences"],0)
 +            self.assertEqual(replay["rngDifferences"],0)
++            (folder/"desktop-set").write_text("241")
++            with self.assertRaises(OutcomeMismatch) as different_end:
++                audit(folder,replay_rows=rows)
++            self.assertEqual(different_end.exception.trace["decidingFrames"],dict(desktop=361,wii=360))
++            (folder/"desktop-set").write_text("240")
 +            with self.assertRaises(OutcomeMismatch):
 +                audit(folder)
 +

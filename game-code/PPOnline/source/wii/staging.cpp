@@ -488,6 +488,7 @@ static bool applyStart() {
     *(volatile unsigned*)0x805a00bc=s.rng[0];
     *(volatile unsigned*)0x805a0424=s.rng[1];
     *(volatile unsigned*)0x8059ff58=s.rng[2];
+    OSReport("[BO-Wii] serial before=%08x host=%08x\n",*(volatile unsigned*)0x8059c668,s.serial);
     *(volatile unsigned*)0x8059c668=s.serial;
     OSReport("[BO-Wii] applied host sync tasks=%u reordered=%u\n",tasks.seen,tasks.changed);
     return true;
@@ -605,7 +606,12 @@ void stagingInit(unsigned char* init) {
     *(volatile unsigned*)0x805a00bc=room.seeds[0];
     *(volatile unsigned*)0x805a0424=room.seeds[1];
     *(volatile unsigned*)0x8059ff58=room.seeds[2];
-    *(volatile unsigned*)0x8059c668=0x10000;
+    // This hook runs earlier than desktop ApplyMatchStart. A joiner
+    // may create more scene objects before frame one than the host.
+    // Rewinding the same range to the host serial made P1 resolve to
+    // a stage object during damage processing. Keep pre-barrier
+    // objects separate, then use the host counter for all fighters.
+    *(volatile unsigned*)0x8059c668=room.match.host?0x10000u:(2u+room.index)<<16;
     if(room.match.host) {
         if(cfg.variant==6 && init[18]==0 && init[19]==33) init[20]=6;
         memcpy(room.init,init,sizeof room.init);

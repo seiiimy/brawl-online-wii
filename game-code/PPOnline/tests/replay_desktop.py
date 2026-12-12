@@ -13,15 +13,24 @@ import tempfile
 import time
 
 
-def moves(c):
+def moves(c,port):
     # P+ 3.2.1 ftOwner data + 0xcc8 passed into 808e006c by
     # 808e0ff4. Only observe while paused in the private replay.
     def valid(a,n):
         return not a%4 and (0x80004000<=a<=0x81800000-n or 0x90000000<=a<=0x93400000-n)
     entries=c.read_u32(0x80624780)
-    if not valid(entries,0x5c) or c.read_u32(entries+0x58)!=0:
+    if not valid(entries,4*0x244):
         return
-    owner=c.read_u32(entries+0x28)
+    owner=0
+    ident=None
+    for i in range(min(c.read_u32(0x80624784),4)):
+        entry=entries+i*0x244
+        if c.read_u32(entry+0x58)==port and c.read_u32(entry+4)!=0xffffffff:
+            fighter=c.read_u32(entry+0x34+8*(c.read_u8(entry+10)&3))
+            if valid(fighter,0x2c):
+                ident=(c.read_u32(entry+4),c.read_u32(fighter+0x28))
+            owner=c.read_u32(entry+0x28)
+            break
     if not valid(owner,4):
         return
     data=c.read_u32(owner)
@@ -29,7 +38,7 @@ def moves(c):
         return
     index=c.read_u16(data+0xcd0)
     head=(index>>11)%9
-    return f"{index:04x}",c.read_mem(data+0xcd4+head*12,8).hex(" ",4),c.read_u8(data+0xd40)
+    return f"{index:04x}",c.read_mem(data+0xcd4+head*12,8).hex(" ",4),c.read_u8(data+0xd40),ident
 
 
 def run(folder, flat, raw, disable_staling=False, trace_moves=False):
@@ -116,17 +125,18 @@ def run(folder, flat, raw, disable_staling=False, trace_moves=False):
             c.call("gprb_synctest",distance=7,region_set="gp-v29",hash_regions=False,
                    start_frame=120,replay_path=str(log.resolve()),ports=3)
             c.resume()
-            prior=None
+            prior=[None,None]
             until=time.monotonic()+95
             while time.monotonic()<until:
                 time.sleep(.12 if trace_moves else .25)
                 if trace_moves:
                     c.pause()
                     try:
-                        observed=moves(c)
-                        if observed and observed!=prior:
-                            print("Desktop queue",c.read_u32(0x901812a4),*observed,flush=True)
-                            prior=observed
+                        for port in (0,1):
+                            observed=moves(c,port)
+                            if observed and observed!=prior[port]:
+                                print("Desktop queue",c.read_u32(0x901812a4),port,*observed,flush=True)
+                                prior[port]=observed
                     finally:
                         c.resume()
                 s=c.call("gprb_status")

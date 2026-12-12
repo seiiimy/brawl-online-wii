@@ -1,0 +1,133 @@
+[
+  {
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x80145bb8",
+      "0x801491e8",
+      "0x8014bfb8",
+      "0x806bf3b8"
+    ],
+    "nativeFault": false,
+    "taskMismatch": false,
+    "failedStarts": 0,
+    "aborted": false,
+    "starts": 2,
+    "staling": [
+      "0 flags=38 penalty=3db851ec"
+    ],
+    "gameSet": true,
+    "history": true,
+    "sessions": true,
+    "classic": true,
+    "construction": [
+      [
+        33,
+        6
+      ],
+      [
+        33,
+        6
+      ]
+    ],
+    "relay": [
+      [
+        10401,
+        15207,
+        506
+      ]
+    ],
+    "waits": [
+      [
+        0,
+        1,
+        116,
+        116
+      ],
+      [
+        600,
+        169,
+        1468,
+        116
+      ],
+      [
+        1200,
+        399,
+        2861,
+        116
+      ],
+      [
+        0,
+        1,
+        37,
+        37
+      ],
+      [
+        600,
+        358,
+        3173,
+        37
+      ],
+      [
+        1200,
+        589,
+        4411,
+        37
+      ]
+    ],
+    "games": [
+      {
+        "trace": {
+          "first": 121,
+          "last": 1774,
+          "fighterChecks": 3308,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1656,
+          "firstMismatch": null,
+          "resimulated": 80
+        },
+        "journal": {
+          "windows": 180,
+          "blocks": 167,
+          "peakTicks": 20938
+        }
+      },
+      {
+        "trace": {
+          "first": 121,
+          "last": 1657,
+          "fighterChecks": 3074,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1539,
+          "firstMismatch": null,
+          "resimulated": 11
+        },
+        "journal": {
+          "windows": 150,
+          "blocks": 21,
+          "peakTicks": 20451
+        }
+      }
+    ],
+    "sampleAgreement": true,
+    "run": 81,
+    "host": "wii",
+    "mode": "direct",
+    "friends": false,
+    "approach": true
+  }
+]

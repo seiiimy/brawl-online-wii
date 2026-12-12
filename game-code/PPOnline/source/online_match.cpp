@@ -948,7 +948,16 @@ namespace OnlineMatch {
                 // P+ 3.2.1 repeated move history. Only log changed
                 // queue indices and populated records, never pointers.
                 if(p<2 && wii::traceDesktop() && isPtr(data+0xd40) && !(data&3)) {
-                    static u32 old[2];
+                    static u32 old[2],previousMoves[2];
+                    const volatile u32* pending=(const volatile u32*)(data+0xc44);
+                    // Compare changes, never dump the underlying owner data.
+                    u32 digest=2166136261u;
+                    for(unsigned j=2;j<33;++j) digest=(digest^pending[j])*16777619u;
+                    if(previousMoves[p]!=digest || frame==120) {
+                        previousMoves[p]=digest;
+                        OSReport("[BO-Wii] moves f=%u p=%u head=%04x hash=%08x record=%u\n",
+                            frame,p,unsigned(pending[2]>>16),digest,unsigned(*(u8*)(owner+0xa)));
+                    }
                     volatile u32* q=(volatile u32*)(data+0xcc8);
                     if(q[0]==0x80b23930 && (frame==120 || old[p]!=q[2])) {
                         old[p]=q[2];
@@ -959,6 +968,15 @@ namespace OnlineMatch {
                 }
                 // Same read-only chain as the desktop harness read_entry.
                 u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
+                if(frame==120 && p<2 && isPtr(fighter) && isPtr(fighter+0x10c)) {
+                    // Match the object lookup used by the damage event.
+                    typedef u32 (*FindObject)(u32);
+                    u32 object=*(u32*)(fighter+0x28);
+                    u32 found=((FindObject)0x8002dc40)(object);
+                    OSReport("[BO-Wii] lookup p=%u entry=%08x object=%08x same=%u type=%08x\n",
+                        p,*(u32*)(e+4),object,unsigned(found==fighter),
+                        isPtr(found)?*(u32*)(found+0x2c):0);
+                }
                 u32 acc=isPtr(fighter)?*(u32*)(fighter+0x60):0;
                 u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
                 u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;

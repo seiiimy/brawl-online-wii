@@ -28,15 +28,23 @@ def audit(evidence, *, replay_rows=None):
     results=re.findall(r"final frame=(\d+) stage=(\d+) stocks=(\d+),(\d+) damage=([a-f0-9]+),([a-f0-9]+)",log)
     final=None
     conflict=False
+    deciding=None
     if results:
         (f,stage,a,b,da,db),=results
         final=int(f)
         marker=evidence/"desktop-set"
-        if marker.exists() and int(marker.read_text())+120!=final:
-            raise ValueError("different deciding frames")
-        pc=desktop[final][11]
-        if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
+        pc_final=int(marker.read_text())+120 if marker.exists() else final
+        if pc_final!=final:
             conflict=True
+            deciding=dict(desktop=pc_final,wii=final)
+            # Keep the overlapping evidence even if one game ends first.
+            final=min(pc_final,final)
+        elif final not in desktop:
+            raise ValueError("missing desktop result")
+        else:
+            pc=desktop[final][11]
+            if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
+                conflict=True
     fighters=unique(((int(f),int(p)),(int(s),int(d,16))) for p,s,f,d in re.findall(
         r"fighter port=(\d+) stocks=(\d+) gameframe=(\d+) damage=([a-f0-9]+)",log) if final is None or int(f)<=final)
     poses=unique(((int(f),int(p)),(int(x,16),int(y,16),int(a))) for f,p,x,y,a in re.findall(
@@ -80,9 +88,22 @@ def audit(evidence, *, replay_rows=None):
     trace=dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
                 differences=len(mismatches),firstDifference=mismatches[:1],
                 rngDifferences=len(random),firstRngDifference=random[:1])
+    if deciding:
+        trace["decidingFrames"]=deciding
     if conflict:
         raise OutcomeMismatch(trace)
     return trace
+
+def check_lookups(log):
+    """A damage event must resolve the ID to the fighter that hit."""
+    pairs=re.findall(r"lookup p=([01]) entry=([0-9a-f]{8}) object=([0-9a-f]{8}) same=([01]) ",log)
+    if len(pairs)!=2 or {p for p,_,_,_ in pairs}!={"0","1"}:
+        raise ValueError("missing or duplicate fighter lookup")
+    if any(s!="1" or e=="ffffffff" for _,e,_,s in pairs):
+        raise ValueError("fighter ID resolves to a different object")
+    if len({o for _,_,o,_ in pairs})!=2 or len({e for _,e,_,_ in pairs})!=2:
+        raise ValueError("fighter identifiers overlap")
+
 
 def pad_checks(evidence,export=None,*,both=False):
     import struct
