@@ -235,6 +235,10 @@ RoomState Lobby::step(unsigned now) {
                         if(agreed.configured)
                             ok=ok && agreed.seed==incoming.seed && agreed.setup.stage==incoming.setup.stage &&
                                agreed.setup.asl==incoming.setup.asl;
+                        if(agreed.haveInit) {
+                            if(!incoming.haveInit) ok=false;
+                            for(unsigned j=0;j<32;++j) if(incoming.init[j]!=agreed.init[j]) ok=false;
+                        }
                         if(ok) { agreed=incoming; matchSeeds(agreed.seed,0,seeds); }
                     }
                     if(ok) {

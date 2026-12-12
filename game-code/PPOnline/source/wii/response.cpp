@@ -344,6 +344,19 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             unsigned version;
             if(!once(flags,32768) || !c.number(version,0xffffffffu)) return Ignore;
             extra.smallPieces=version>=1;
+        } else if(k.eq("init_match")) {
+            unsigned number;
+            if(m.host || !once(flags,65536) || !c.number(number,0)) return Ignore;
+        } else if(k.eq("init")) {
+            Text init;
+            if(m.host || !once(flags,131072) || !c.string(init) || init.n!=64) return Ignore;
+            for(unsigned i=0;i<32;++i) {
+                int hi=nibble(init.p[i*2]),lo=nibble(init.p[i*2+1]);
+                if(hi<0 || lo<0) return Ignore;
+                extra.init[i]=hi*16+lo;
+            }
+            if(extra.init[20]>15) return Ignore;
+            extra.haveInit=true;
         } else if(k.eq("sg")) {
             unsigned version;
             if(!once(flags,16384) || !c.number(version,0xffffffffu)) return Ignore;
@@ -380,6 +393,7 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
     if(c.p!=c.end || (flags&7)!=7) return Ignore;
     if(type.eq("leave")) return LeaveMessage;
     if(!type.eq("st") || (flags&127)!=127) return Ignore;
+    if(bool(flags&65536)!=extra.haveInit) return Ignore;
     if(offer) *offer=extra;
     result=pick;
     return StateMessage;

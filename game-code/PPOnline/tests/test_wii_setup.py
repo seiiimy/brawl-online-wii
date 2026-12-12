@@ -13,6 +13,13 @@ with tempfile.TemporaryDirectory() as tmp:
 using u32=unsigned;
 """+core[start:core.index("\n}",start)+2]+"""
 int main() {
+    for(unsigned i=0;i<32;++i) for(unsigned v=0;v<256;++v) {
+        unsigned char local[32]={},host[32]={};
+        host[i]=v;
+        bool valid=!v || (i==20 && v<16);
+        assert(wii::mergeVariant(local,host)==valid);
+        for(unsigned j=0;j<32;++j) assert(local[j]==(valid?host[j]:0));
+    }
     std::mt19937 prng(42);
     for(unsigned i=0;i<10000;i++) {
         unsigned s=i==0?0:i==1?~0u:prng(), n=i<3?0:prng(), out[3];
@@ -40,4 +47,4 @@ int main() {
     exe=src.with_suffix(".exe")
     subprocess.run(["g++","-std=c++17","-O2","-Iinclude",src,"source/wii/setup.cpp","-o",exe],check=True)
     subprocess.run([exe],check=True)
-print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
+print("PASS 8192 variant cases, 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")

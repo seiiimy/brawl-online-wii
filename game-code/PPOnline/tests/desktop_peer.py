@@ -1,6 +1,7 @@
 """Isolated installed Brawl Online Qt client for a native Wii opponent."""
 from pathlib import Path
 import json
+import re
 import os
 import subprocess
 import sys
@@ -129,24 +130,51 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         if child: child.wait(timeout=20)
         log=user/"Logs/dolphin.log"
         if log.exists():
-            import re
             lines=log.read_text(errors="replace").splitlines()
             for x in lines:
                 if any(key in x for key in ("init block differs","waiting for the host","at the barrier","setup from the host")):
                     print("Desktop setup",x[:128])
-                prefix=re.search(r"at the barrier .*setup [0-9a-f]{16}: ([0-9a-f]{266})",x)
+                prefix=re.search(r"at the barrier .*setup [0-9a-f]{16}: ([0-9a-f]{266,4096})\)",x)
                 if prefix:
-                    (evidence/"desktop-prefix").write_text(prefix[1])
+                    (evidence/"desktop-key").write_text(prefix[1])
+                    (evidence/"desktop-hash").write_text(re.search(r"setup ([0-9a-f]{16}):",x)[1])
             warnings=[x for x in lines
                       if "Invalid write" in x or "Invalid read" in x or "Unhandled Exception" in x]
             pcs=sorted(set(re.findall(r"PC = (0x[0-9a-fA-F]+)",chr(10).join(warnings))))
             for line in warnings[:6]:
                 print("Desktop memory",line[:135])
             print("Desktop diagnostic",len(warnings),"memory warnings",pcs[:12])
-            if any(not re.search(r"PC = 0x(?:801491e8|80145bb8)",x,re.I) for x in warnings):
+            if any(not re.search(r"(?:Invalid write to 0x00003498, PC = 0x801491e8|"
+                                 r"Invalid read from 0x00000020, PC = 0x80145bb8)\.",x,re.I)
+                   for x in warnings):
                 (evidence/"desktop-unexpected-warning").touch()
         if created and path.is_file() and not path.is_symlink() and not path.parent.is_junction() and not path.parent.is_symlink():
             path.unlink(missing_ok=True)
         inst.cleanup(True)
-        if (evidence/"desktop-unexpected-warning").exists():
-            raise ValueError("unexpected desktop memory warning")
+
+
+
+def compare_setup(log,desktop):
+    """Compare all load passes, including Code Menu values, with desktop."""
+    peer=bytes.fromhex(desktop)
+    count=0
+    for part in log.split("[BO-Wii] setup prefix=")[1:]:
+        prefix=bytes.fromhex(part.split()[0])
+        sizes=re.findall(r"\[BO-Wii\] code bytes=(-?\d+)",part)
+        if len(prefix)!=133 or len(sizes)!=1 or not 0<int(sizes[0])<=1024:
+            raise ValueError("missing or invalid Wii Code Menu length")
+        values=bytearray()
+        for offset,data in re.findall(r"\[BO-Wii\] code offset=(\d+) data=([0-9a-f]+)",part):
+            if int(offset)!=len(values):
+                raise ValueError("missing or duplicated Code Menu bytes")
+            values.extend(bytes.fromhex(data))
+        if len(values)!=int(sizes[0]) or len(values)%4:
+            raise ValueError("incomplete Wii Code Menu")
+        native=prefix+values
+        if native!=peer:
+            positions=[i for i,(a,b) in enumerate(zip(peer,native)) if a!=b]
+            raise ValueError(f"setup mismatch, desktop {len(peer)}, Wii {len(native)}, offsets {positions[:16]}")
+        count+=1
+    if not count:
+        raise ValueError("missing Wii setup")
+    return len(peer)

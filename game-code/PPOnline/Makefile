@@ -59,6 +59,15 @@ ifeq ($(WII_NATIVE),1)
 dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
 ifeq ($(WII_STAGING),1)
 CXXFLAGS += -DWII_STAGING=1
+staging.o: CXXFLAGS += -Oz -I$(TOPDIR)/PPOnline/include/wii/hash_compat
+ifeq ($(BUILD),$(notdir $(CURDIR)))
+# The REL loader aligns sections to 32 bytes. xxHash's scalar PPC
+# implementation requires only eight. Keep the pinned submodule pristine.
+staging.o: wii_xxhash.h
+wii_xxhash.h: $(TOPDIR)/../dolphin/Externals/xxhash/xxHash/xxhash.h
+	sed 's/XXH_ALIGN(64) static const xxh_u8 XXH3_kSecret/XXH_ALIGN(8) static const xxh_u8 XXH3_kSecret/' $< > $@
+	grep -q 'XXH_ALIGN(8) static const xxh_u8 XXH3_kSecret' $@
+endif
 endif
 endif
 LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r

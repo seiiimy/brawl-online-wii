@@ -1,5 +1,6 @@
 #ifdef WII_STAGING
 #include "wii/menu.h"
+#include "wii/menu_key.h"
 #include "wii/early.h"
 #include "wii/link.h"
 #include "wii/play.h"
@@ -8,6 +9,12 @@
 #include <OS/OSThread.h>
 #include <gf/gf_file_io_handle.h>
 #include <memory.h>
+#define XXH_INLINE_ALL
+#define XXH_NO_STDLIB
+#define XXH_NO_STREAM
+#define XXH_VECTOR 0
+#include "wii_xxhash.h"
+
 
 namespace wii {
 namespace {
@@ -304,6 +311,37 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
         hex[i]="0123456789abcdef"[(key[i/2]>>(i%2?0:4))&15];
     hex[266]=0;
     OSReport("[BO-Wii] setup prefix=%s\n",hex);
+    static unsigned char buffer[133+1024+5];
+    unsigned char* values=buffer+133;
+    int size=MenuKey::read((const unsigned char*)0x804e0000,values,1024);
+    if(size>0) {
+        memcpy(buffer,key,133);
+        // Default 120-frame start, countdown input version 2, big endian.
+        const unsigned char suffix[]={0,0,0,120,2};
+        memcpy(values+size,suffix,5);
+        auto hash=XXH3_64bits(buffer,133+size+5);
+        OSReport("[BO-Wii] setup hash=%08x%08x\n",unsigned(hash>>32),unsigned(hash));
+    }
+    OSReport("[BO-Wii] code bytes=%d\n",size);
+    for(int i=0;i<size;i+=96) {
+        int n=size-i<96?size-i:96;
+        for(int j=0;j<n;++j) {
+            hex[j*2]="0123456789abcdef"[values[i+j]>>4];
+            hex[j*2+1]="0123456789abcdef"[values[i+j]&15];
+        }
+        hex[n*2]=0;
+        OSReport("[BO-Wii] code offset=%d data=%s\n",i,hex);
+    }
+}
+void stagingInit(unsigned char* init) {
+    if(cfg.version<19 || !menu.inRoom) return;
+    if(room.match.host) {
+        memcpy(room.init,init,sizeof room.init);
+        room.haveInit=true;
+    } else {
+        bool ok=room.agreed.haveInit && mergeVariant(init,room.agreed.init);
+        OSReport("[BO-Wii] variant accepted=%u value=%u\n",ok,init[20]);
+    }
 }
 void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
     static unsigned tick,last=~0u,hash=2166136261u,waits;
@@ -501,7 +539,8 @@ void stagingTick(unsigned ms) {
     auto& block=PPOM::g_block;
     static unsigned cssFrames;
     if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
-       block.local.screen==PPOM::SCREEN_ONLINE_CSS && ++cssFrames==45) {
+       block.local.screen==PPOM::SCREEN_ONLINE_CSS &&
+       (cfg.version<19 || room.match.host || room.agreed.haveInit) && ++cssFrames==45) {
         block.session.state=PPOM::SS_MATCH_READY;
         ++block.session.seq;
     }

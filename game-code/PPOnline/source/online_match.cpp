@@ -49,7 +49,7 @@ extern "C" {
 
 #ifdef WII_STAGING
 #include <OS/OSError.h>
-namespace wii { void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
+namespace wii { void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
 
@@ -683,6 +683,9 @@ namespace OnlineMatch {
         }
         PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                           ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
+#ifdef WII_STAGING
+        wii::stagingInit(mm+8);
+#endif
         stopMenuSong();
         memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
         s_discFrames = -1;

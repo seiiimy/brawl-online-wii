@@ -187,17 +187,15 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     if desktop:
         if "--desktop-menu" in sys.argv:
             log=(evidence/"0/network.log").read_text()
-            found=re.findall(r"setup prefix=([0-9a-f]{266})",log)
-            # The frame counter may restart at one after scene loading.
-            if len(set(found))!=1:
-                raise ValueError("missing or inconsistent Wii setup prefix")
-            peer=bytes.fromhex((evidence/"desktop-prefix").read_text())
-            local=bytes.fromhex(found[0])
-            if peer!=local:
-                positions=[i for i in range(len(local)) if i>=len(peer) or peer[i]!=local[i]]
-                raise ValueError(f"Desktop and Wii setup prefix differs at offsets {positions}")
-            print("PASS desktop barrier and native setup prefix (133 bytes), gameplay sync untested")
-        else:
+            from desktop_peer import compare_setup
+            size=compare_setup(log,(evidence/"desktop-key").read_text())
+            hashes=set(re.findall(r"setup hash=([0-9a-f]{16})",log))
+            if hashes!={(evidence/"desktop-hash").read_text()}:
+                raise ValueError("Wii hash disagrees with the desktop")
+            print("PASS desktop barrier and native setup",size,"bytes, gameplay sync untested")
+        if (evidence/"desktop-unexpected-warning").exists():
+            raise ValueError("unexpected desktop memory warning")
+        if "--desktop-menu" not in sys.argv:
             print("PASS desktop gameplay backend and native Wii lobby connected")
         return
     if game:

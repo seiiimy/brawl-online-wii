@@ -9,12 +9,21 @@ struct Setup {
     unsigned stage,asl;
     Fighter player[2];
 };
+// Mirror PeerData::MergeInitBlock for an ordinary first match.
+inline bool mergeVariant(unsigned char* local,const unsigned char* host) {
+    if(host[20]>15) return false;
+    for(unsigned i=0;i<32;++i) if(i!=20 && local[i]!=host[i]) return false;
+    local[20]=host[20];
+    return true;
+}
 struct Signals {
     bool atS,applied,atStart,go;
     unsigned hash[2];
 };
 struct Offer {
     bool seeded,configured,suggestions,smallPieces;
+    bool haveInit;
+    unsigned char init[32];
     unsigned seed;
     Setup setup;
     Signals status;

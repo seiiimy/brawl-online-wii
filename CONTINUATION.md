@@ -35,11 +35,34 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+## Mixed emulator evidence at 05:53 Phoenix
+
+Direct with the PC hosting matched all 457 bytes, 324 from P+ Code Menu,
+and the PowerPC implementation independently produced the desktop hash
+9f796214604fb203. Both logins survived the test. The only desktop faults
+were the documented CSS pair. Unranked with the Wii plugin hosting
+also matched all bytes and hash b099e5724239cc66, but failed on desktop
+invalid read 800ccebc. Some Direct runs as desktop guest logged 806bf3b8.
+The tests reject either warning. No retail Wii or mixed gameplay claim.
+
+The stage 33 desktop host selected variant 6 while the guest had 0.
+The new first-match control parser accepts a bounded host variant only
+with a matching init block. 8192 single-byte cases passed on the host.
+A further 4096 generated P+ layouts matched upstream, and 10000
+MatchSeeds vectors passed. These are component cases, not matches.
+The Wii fixture must still integrate the peer's sync block, scheduler
+order and countdown before enabling the mixed input stream.
+
 ## Mixed desktop fixture
 
 Use the private staging build only. With the existing stock prerequisites,
 set up Sarahkittyy's upstream harness template under run/template-user
 and install Brawl Online for Windows with its netplay client and SD image.
+Initialize Dolphin's pinned Externals/xxhash/xxHash submodule as well as
+ENet. Include both directories when staging a build outside the checkout.
+The staging build generates a scalar xxHash header with the constant table
+aligned to eight bytes. Check PPOnlineMain.map for .rodata alignment at
+most 32 bytes. A build with 64-byte alignment faulted during startup.
 Run from game-code/PPOnline in the patched upstream checkout.
 
 ```powershell
@@ -55,7 +78,13 @@ Unexpected desktop warnings and Wii memory faults fail the test.
 The Wii side uses stock Dolphin with MMU enabled and a staging plugin.
 It bypasses the normal Wii menu using a test selection. The desktop side
 uses the actual online menu, including the Direct code keypad. No public
-queue is used. The setup prefix comparison is for ordinary GC singles only.
+queue is used. The 457-byte key comparison targets the installed 0.2.26 Windows
+client with the tested P+ image, ordinary GC singles, no custom modes,
+no restoration, a 120-frame start and countdown input version 2.
+The current upstream checkout masks a display bit that the installed
+client does not. A matching menu and key do not prove synchronized play.
+Run tests/test_wii_menu_key.py against upstream for 4096 generated
+P+ layouts and tests/test_desktop_setup.py for negative controls.
 
 The desktop can reach its pre-fight barrier while the Wii plugin loads
 the scene independently. Neither side has yet verified a shared start,
