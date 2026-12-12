@@ -2,8 +2,8 @@
 
 Brawl Online by Sarahkittyy. Wii development by Seimy.
 
-See [Backup and restore](BACKUPS.md). Use [BrawlWiiSetupCheck.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c3) on Windows or run `py -3.12 companion.py`.
-The app prepares the official Project+ 3.2.1 Wii base. Preview 9 also bundles
+See [Backup and restore](BACKUPS.md). Use [BrawlWiiSetupCheck.exe](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c4) on Windows or run `py -3.12 companion.py`.
+The app prepares the official Project+ 3.2.1 Wii base. Preview 10 also bundles
 an [optional signed game module](../UPDATES.md) for boot testing on a backed-up
 card. Keep the Wii Check panel open while launching Wii Check. The base install
 alone leaves plugins untouched. Public crossplay is unfinished.
@@ -90,7 +90,7 @@ The packaged app checks the combined digest of the signature and executable.
 The Wii checker verifies the signature before accepting an update.
 Keep signing credentials outside the source tree.
 
-    py -3.12 -m PyInstaller --add-data "game.bwg:." --add-data "NOTICES.txt:." --onefile --windowed --name BrawlWiiSetupCheck --add-data "../console/build/boot.dol:console/build" --add-data "../console/build/boot.sig:console/build" --add-data "../console/build/mbedtls-LICENSE.txt:console/build" companion.py
+    py -3.12 -m PyInstaller --add-data "logo.png:." --add-data "game.bwg:." --add-data "NOTICES.txt:." --onefile --windowed --name BrawlWiiSetupCheck --add-data "../console/build/boot.dol:console/build" --add-data "../console/build/boot.sig:console/build" --add-data "../console/build/mbedtls-LICENSE.txt:console/build" companion.py
     dist\BrawlWiiSetupCheck.exe --smoke
 
 Both SHA-256 pinned archives were installed into separate local folders

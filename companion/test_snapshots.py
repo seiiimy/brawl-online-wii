@@ -38,6 +38,23 @@ class Backups(unittest.TestCase):
         self.restore(b)
         self.assertEqual((self.new/"game.wbfs").stat().st_size,1048580)
 
+    def test_concurrent_small_files(self):
+        for i in range(75):
+            (self.sd/str(i)).write_bytes(bytes([i%3])*32)
+        events=[]
+        m=s.snapshot(self.sd,None,lambda *a:events.append(a),self.pc)
+        self.assertEqual(events[-1][1:],(78,78))
+        self.assertEqual(len(list((self.pc/"files").iterdir())),4)
+        self.restore(m)
+        for i in range(75):
+            self.assertEqual((self.new/str(i)).read_bytes(),bytes([i%3])*32)
+
+    def test_worker_failure(self):
+        with patch.object(s,"store_object",side_effect=OSError), self.assertRaises(OSError):
+            self.backup()
+        self.assertFalse(list(self.pc.glob("*.bws")))
+        self.assertEqual((self.sd/"stages/custom.bin").read_bytes(),b"custom")
+
     def test_second_drive_failure(self):
         real=s.digest
         def fail(p):

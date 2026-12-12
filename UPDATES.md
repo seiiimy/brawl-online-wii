@@ -1,35 +1,59 @@
-# Wii setup preview 9 for Project+ 3.2.1
+# Brawl Online Wii setup preview 10
 
-Experimental game module updates for backed-up Wii test cards. The updated
-module boots in Dolphin. Production account handoff and public crossplay
-are unfinished. Do not use Ranked. No Wii U files are included.
+Brawl Online by sarahkittyy
+Wii port by Hero88go and Seimy
 
-1. Run **BrawlWiiSetupCheck.exe** on Windows. Open **Wii Check** and enable
-   **Receive experimental Wii game updates** once on your paired PC. This
-   applies to compatible cards paired to that PC. Use a dedicated test card.
-2. Already paired with Wii Check 2? Leave the SD in the Wii. Otherwise select
-   the SD root, keep backups enabled and install or pair Wii Check once.
-   The card needs the official Project+ Wii 3.2.1 disc launcher and codeset.
-3. Leave the panel open on the same home network. Launch Wii Check in
-   Homebrew Channel. If it updates itself, exit and open it again. Wait for
-   the game module result, then exit and launch Project+. Keep power on
-   and the card inserted throughout installation.
-4. The Windows app includes game 2 and checker 3. Future signed builds are
-   checked every ten minutes while the panel is open using GitHub CLI
-   signed into an account with read access to the private repository.
-   Without access, place signed game.bwg and checker.bwc beside the EXE or
-   use a newer companion. There is no SD reinstall for these updates.
-   Timing reports are optional and stay on the paired PC. Share only last.txt.
+Download **BrawlWiiSetupCheck.exe**. Let any old backup finish and close
+the previous app. The game stays on USB. This release updates Windows
+setup and Wii Check. Game 2 is unchanged. Public play and Wii chat are
+unfinished. Test with a backed-up card.
 
-Brawl Online by Sarahkittyy. Wii adaptation by Seimy and contributors.
-See NOTICES.txt for licensing and credits. No Nintendo or Project+ game data.
+- **Already paired** keeps the SD and USB in the Wii. Use the same PC and address.
+- **First setup** selects Brawl is on USB or disc, then the FAT32 SD and
+  **Back up, install and pair**. Wait for safe ejection. New cards get the
+  official Project+ 3.2.1 Wii Lite download automatically unless Full is chosen.
+  Both editions include the same launcher for disc and USB.
+- **On Wii** leave the PC window open on the same network. Open Homebrew
+  Channel and Wii Check. After a self-update reopen it once. Follow the TV.
+  Wii Check applies signed builds before you start Project+ Launcher.
+- **Open backups** opens the PC folder. Keep the files directory together
+  with the .bws lists. Use More options and Restore to an empty folder.
+  Backups and pairing files must stay private. Optional timing reports
+  remain on the PC. There is no automatic crash forwarding.
+- The guided flow validates the launcher, loader, texture and codeset hashes
+  plus the configuration and plugin folder before reusing an existing mod.
+  This preserves custom content and does not verify the rest of that build.
+  Stop on incompatible files and use a spare SD. Never delete an old build.
+  More options keeps the manual backup, second drive, restore and Hackless tools.
+- The display distinguishes bundled or cached files from private GitHub
+  downloads. The latter require a signed-in GitHub CLI with repository access.
+  The Windows EXE includes checker 4 and game 2 for offline distribution.
 
 ## SHA-256
 
-- BrawlWiiSetupCheck.exe 535d3e68e8d5084c63d475ecc412a2cae072d0b8b9d988ece8b9272f04a886cc
+- BrawlWiiSetupCheck.exe 78c0854e6740ea8a80c8658388baf1608fc9dcdca441b5b24e52a080b329baf8
 - game.bwg 3606c1357e3f9909cc94b13347b0cb35f1613b786e0dedb5de51b912a7249151
-- checker.bwc 026f914de9dcb65b9f6c06f604d1751802c7c8402c4abb5ebb2357c694e7a627
-- NOTICES.txt b71bb5df5bb1d167fd8080bb44940a6e13a4912a839df556611ea1369d46cb8d
+- checker.bwc f31907a9afdaac4491ee98c8cad7f56977505ba152bfee020ef1362e6b3f5c1c
+- NOTICES.txt b48603a6979ee52474e1c0f339ee42abab19f7c60c3fc990a01969f0817e1e68
+
+## Preview 10 verification
+
+Windows smoke and 35 unit tests passed. Both official archives were installed
+in temporary directories with simulated card selection, then a compatible
+customized setup was reused without another download. No hardware USB test.
+A local PC comparison with 1200 unique 8196-byte files took 16.38 seconds
+before and 2.20 seconds after, yielding identical snapshot manifests. The
+backup reads small files once and uses up to three PC writers with a bounded
+queue and read-back checks. Large files still use the streaming path.
+[The combined update](companion/checker4-results.json) ran from checker 3
+to 4 on a disposable FAT32 Project+ image in Dolphin. Both timing reports
+arrived. The installed game module matched game 2 byte for byte.
+
+The logo is from sarahkittyy/brawlonline.net launcher/src/renderer/app/shell/images/logo.png.
+See companion/LAUNCHER-NOTICE.txt and LAUNCHER-LICENSE.txt. Generate the UI
+assets with console/ui_assets.ps1 before running console/build.sh. Package
+companion/logo.png at the root alongside game.bwg and the combined notices.
+Use the console build directory for signed checker assets as before.
 
 ## Maintainers
 

@@ -1,0 +1,286 @@
+"""One-window Wii installation and subsequent paired launches."""
+import os, queue, threading
+from account_window import AccountWindow
+from pathlib import Path
+import tkinter as tk
+from tkinter import ttk, messagebox, filedialog
+import xml.etree.ElementTree as ET
+import snapshots, console_check as check, updates
+from card import prepare, download
+from volumes import cards, verify_volume
+
+def validate_target(root,expected,usb):
+    verify_volume(root,expected)
+    if root!=Path(root.anchor) or not expected or expected.filesystem!="FAT32":
+        raise ValueError("Choose the top of a FAT32 SD card. Use More options for a staging folder.")
+    if (root/"wbfs").exists():
+        raise ValueError("This looks like a USB game drive. Leave it alone and select your SD card.")
+    if (root/"Project+/NETPLAY.GCT").exists():
+        raise ValueError("This is a Dolphin card. Choose a separate Wii SD card.")
+    config=root/"Project+/launcher/config.xml"
+    if config.exists():
+        for p in (config,config.parent,config.parent.parent):
+            snapshots.check_path(p)
+        if config.stat().st_size>65536:
+            raise ValueError("Unexpected Project+ settings. Leave this card intact and try a spare SD.")
+        method=ET.parse(config).findtext("./launcher/config/global/loadMethod","").strip().lower()
+        if method not in ("auto","usb" if usb else "disc"):
+            raise ValueError("The existing Project+ launcher settings don't match your game. Choose Auto in Project+ or use a spare SD. Your settings were kept.")
+
+# Both official Wii editions use the same launcher, loader and codeset.
+# A recognized existing installation only needs pairing. No mod files are rewritten.
+CORE={
+    "apps/project+/boot.dol":"ccf42b99dc2d25b7b18886c3843441c4a8fed227244cc0e2860ccdd0874d4e08",
+    "apps/project+/loader.dol":"2e03afac0c83289660f6d3c25ba32b1fc0c1c83aadaf378e3b88a182d74e9edd",
+    "apps/project+/textures.tpl":"c16a26bc253c6e9968a365064e949986cf9b5bc005ab03d947b8c696a9c9ace4",
+    "Project+/RSBE01.GCT":"bd3ecff31f6e44e94d191dd8d6e4ea8c15736234f038872b60bdf7c81dbfe525",
+}
+
+def installed(root):
+    complete=True
+    for name,expected in CORE.items():
+        path=root/name
+        if not path.exists():
+            complete=False
+        elif not path.is_file() or snapshots.digest(path)!=expected:
+            raise ValueError(f"Your existing build differs at {name}. Keep it. Use a spare FAT32 SD for this preview.")
+    return complete and (root/"Project+/launcher/config.xml").is_file() and (root/"Project+/pf/plugins").is_dir()
+
+def setup(root,volume,usb,edition,logs,server,ip,progress):
+    validate_target(root,volume,usb)
+    progress("Backing up your SD to this PC",0,0)
+    snapshots.protect([(root,volume)],progress)
+    validate_target(root,volume,usb)
+    cache=check.BASE.parent/"downloads"
+    progress("Checking your existing Project+ launcher",0,0)
+    if not installed(root):
+        progress("Looking for Project+ 3.2.1 on this PC",0,0)
+        archive=download(cache,edition,lambda n,t:progress("Downloading Project+ "+edition,n,t))
+        prepare(root,archive,edition,False,True,progress,volume)
+        if not installed(root):
+            raise ValueError("Incomplete launcher or plugin directory. Keep this card and try a spare SD.")
+    validate_target(root,volume,usb)
+    progress("Pairing Wii Check with this PC",0,0)
+    check.install(root,volume,ip,server.key,logs)
+    verify_volume(root,volume)
+
+def next_step(kind,current,offered):
+    if kind==b"BWG1":
+        if offered and current<offered:
+            return f"Sending game {offered}. Wait for the Wii to confirm installation. Then exit and open Project+ Launcher."
+        if current:
+            return f"Wii reported game {current}. When Wii Check finishes, exit and open Project+ Launcher."
+        return "No game update available. Check that the signed package is present."
+    if current<offered:
+        return f"Wii Check {offered} is available. Wait for the Wii to finish, exit and reopen Wii Check once."
+    return f"Wii Check {current} connected. Wait for the game module result on your TV."
+
+class Guide:
+    def __init__(self,root,advanced):
+        self.root=root
+        self.advanced=advanced
+        self.shell=tk.Frame(root,bg="#262626")
+        self.shell.pack(fill="both",expand=True)
+        side=tk.Frame(self.shell,bg="#1f1f1f",width=185)
+        side.pack(side="left",fill="y")
+        side.pack_propagate(False)
+        self.logo=tk.PhotoImage(file=str(Path(__file__).with_name("logo.png")))
+        self.ball=self.logo.subsample(3)
+        root.iconphoto(True,self.logo)
+        tk.Label(side,text="  Brawl Online",image=self.ball,compound="left",anchor="w",
+                 font=("Segoe UI Semibold",13),bg="#1f1f1f",fg="#e9e9e9").pack(fill="x",padx=12,pady=(24,0))
+        tk.Label(side,text="Wii preview 10",font=("Segoe UI",9),anchor="e",bg="#1f1f1f",
+                 fg="#b4b4b4").pack(fill="x",padx=18,pady=(0,22))
+        self.nav=[]
+        for title,fn in [("Wii setup",self.home),("Account",lambda:AccountWindow(root)),("Open backups",self.backups),("More options",self.more)]:
+            btn=tk.Button(side,text=title,command=fn,anchor="w",font=("Segoe UI Semibold",11),
+                padx=14,pady=7,bd=0,relief="flat",bg="#424242" if not self.nav else "#1f1f1f",fg="#e9e9e9",
+                activebackground="#515151",activeforeground="white",disabledforeground="#9c9c9c")
+            btn.pack(fill="x",padx=10,pady=2)
+            self.nav.append(btn)
+        tk.Label(side,text="Brawl Online by sarahkittyy\\nWii port by\nHero88go and Seimy",justify="left",fg="#b4b4b4",
+                 bg="#1f1f1f",font=("Segoe UI",9)).pack(side="bottom",padx=8,pady=16)
+        self.panel=tk.Frame(self.shell,bg="#262626",padx=22,pady=18)
+        self.panel.pack(side="left",fill="both",expand=True)
+        self.events=queue.Queue()
+        self.stop=threading.Event()
+        self.server=None
+        self.busy=False
+        self.logs=tk.BooleanVar(value=False)
+        self.edition=tk.StringVar(value="Lite")
+        self.home()
+        self.root.after(120,self.poll)
+
+    def clear(self):
+        for child in self.panel.winfo_children(): child.destroy()
+        self.line("PROJECT+    /    WII 3.2.1",10,"#b4b4b4")
+    def line(self,text,size=11,color="#ededed"):
+        w=tk.Label(self.panel,text=text,bg="#262626",fg=color,font=("Segoe UI",size),
+                   wraplength=460,justify="left",anchor="w")
+        w.pack(fill="x",pady=4)
+        return w
+    def button(self,text,fn,primary=False):
+        b=ttk.Button(self.panel,text=text,command=fn,style="Primary.TButton" if primary else "TButton")
+        b.pack(fill="x",pady=4)
+        return b
+    def home(self):
+        self.clear()
+        self.line("Where is your Brawl game-",20)
+        self.line("Both options use the same Project+ launcher. Setup backs up your SD, adds missing files and pairs Wii Check.",10)
+        self.usb_button=self.button("Brawl is on USB   -   Set up my SD",lambda:self.select(True),True)
+        self.button("I use a Brawl disc",lambda:self.select(False))
+        self.button("Already paired   -   Connect without removing the SD",lambda:self.connect())
+        self.line("For backups, restore or Hackless, choose More options.",10,"#b4b4b4")
+        self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
+
+    def backups(self):
+        if snapshots.BASE.is_dir():
+            os.startfile(snapshots.BASE)
+        else:
+            messagebox.showinfo("Backups","No backup in this Windows profile yet. Setup backs up the SD before installing.")
+    def more(self):
+        self.shell.pack_forget()
+        self.advanced.pack(fill="both",expand=True,padx=12,pady=12)
+    def select(self,usb):
+        self.clear()
+        self.usb=usb
+        self.line("1   /   Choose your SD card",18)
+        self.line("Leave Brawl on USB in the Wii. Put only the SD in this PC." if usb else "Leave your disc in the Wii. Put the SD in this PC.")
+        self.drives=cards()
+        self.choice=ttk.Combobox(self.panel,state="readonly",values=[label for _,label in self.drives])
+        self.choice.pack(fill="x",pady=4)
+        if len(self.drives)==1: self.choice.current(0)
+        else: self.choice.set("Choose a card below" if self.drives else "Insert SD, then click Refresh")
+        row=ttk.Frame(self.panel)
+        row.pack(fill="x",pady=3)
+        ttk.Button(row,text="Refresh",command=lambda:self.select(usb)).pack(side="right")
+        ttk.Button(row,text="Browse...",command=self.browse).pack(side="right",padx=4)
+        ttk.Label(row,text="Project+ 3.2.1").pack(side="left")
+        ttk.Combobox(row,state="readonly",textvariable=self.edition,values=["Lite","Full"],width=8).pack(side="left",padx=8)
+        self.line("Lite downloads automatically. A compatible Project+ install is kept, including custom files. No website download needed.",10)
+        ttk.Checkbutton(self.panel,text="Send Wii Check timing results to this PC",variable=self.logs).pack(anchor="w",pady=5)
+        self.button("Back up, install and pair",self.begin,True)
+        self.button("Back",self.home)
+    def browse(self):
+        folder=filedialog.askdirectory(title="Choose the top of your SD card")
+        if not folder: return
+        try:
+            p=Path(folder).resolve(strict=True)
+            v=verify_volume(p)
+            validate_target(p,v,self.usb)
+            self.drives=[(v,v.label())]
+            self.choice.configure(values=[v.label()])
+            self.choice.current(0)
+        except Exception as exc: messagebox.showerror("Choose the SD",str(exc))
+    def begin(self):
+        if self.choice.current()<0:
+            messagebox.showinfo("Choose your SD","Select the SD drive first. Your USB game drive stays in the Wii.")
+            return
+        volume=self.drives[self.choice.current()][0]
+        try: validate_target(volume.root,volume,self.usb)
+        except Exception as exc:
+            messagebox.showerror("Check your SD",str(exc))
+            return
+        self.connect(volume)
+    def connect(self,volume=None):
+        if self.busy or self.server: return
+        if not volume and not (check.BASE/"pair.key").is_file():
+            messagebox.showinfo("First setup needed","No pairing on this Windows profile. Use the original PC or choose USB or disc for first setup.")
+            return
+        question=(f"Back up {volume.root} to this PC, install missing Project+ {self.edition.get()} files and pair this SD?\n\n" if volume else "Leave your SD and USB in the Wii.\n\n")
+        if not messagebox.askokcancel("Enable signed Wii updates?",question+"Enable experimental game updates for compatible Wii cards paired with this PC. Use a backed-up test card."):
+            return
+        edition,logs=self.edition.get(),self.logs.get()
+        for button in self.nav: button.configure(state="disabled" if button["text"]!="Open backups" else "normal")
+        self.busy=True
+        self.clear()
+        self.title=self.line("2   /   Keep the SD inserted" if volume else "Connecting to your Wii",18)
+        self.stage=self.line("Starting the PC link...")
+        self.bar=ttk.Progressbar(self.panel,mode="indeterminate")
+        self.bar.pack(fill="x",pady=14)
+        self.bar.start(25)
+        self.hint=self.line("Wait for the safe eject message. Leave this window open." if volume else "Keep both devices on the same home network.",10)
+        self.footer=self.line("",10,"#a6c9ff")
+        self.feed=self.line("",10,"#b4b4b4")
+        self.root.protocol("WM_DELETE_WINDOW",self.close)
+        def progress(text,n,total):
+            self.events.put(("progress",text,n,total))
+        def run():
+            try:
+                ip=check.address()
+                self.server=check.serve(ip,lambda m:self.events.put(("report",m)))
+                self.server.activity=lambda *a:self.events.put(("activity",*a))
+                updates.refresh(self.server,True,online=False)
+                if not self.server.game: raise ValueError("Missing signed game package. Download the complete Windows installer.")
+                if volume: setup(volume.root,volume,self.usb,edition,logs,self.server,ip,progress)
+                check.atomic(check.BASE/"enable-game-321",b"321")
+                self.events.put(("ready",bool(volume)))
+            except Exception as exc:
+                if self.server:
+                    self.server.shutdown()
+                    self.server.server_close()
+                    self.server=None
+                self.events.put(("error",str(exc)))
+                return
+            while not self.stop.is_set():
+                try:
+                    result=updates.refresh(self.server,True)
+                    self.events.put(("feed",result))
+                except (OSError,ValueError):
+                    self.events.put(("feed","Local files only"))
+                if self.stop.wait(600): break
+        threading.Thread(target=run,daemon=True).start()
+    def close(self):
+        if self.busy:
+            messagebox.showinfo("Setup running","Keep the SD inserted while setup finishes.")
+            return
+        self.stop.set()
+        self.root.destroy()
+    def poll(self):
+        while not self.events.empty():
+            event,*args=self.events.get()
+            if event=="progress":
+                text,n,total=args
+                measured=total>1
+                if measured:
+                    self.bar.stop()
+                    self.bar.configure(mode="determinate",value=100*n/total)
+                elif self.bar["mode"]!="indeterminate":
+                    self.bar.configure(mode="indeterminate")
+                    self.bar.start(25)
+                self.stage.configure(text=text+(f"   {100*n//total}%" if measured else ""))
+            elif event=="error":
+                self.busy=False
+                self.bar.stop()
+                self.clear()
+                for button in self.nav: button.configure(state="normal")
+                self.line("Setup stopped",18,"#ffd695")
+                self.line(args[0])
+                self.line("If the previous app is open, let it finish and close it before retrying. Never format your drive.",10)
+                self.button("Back to setup",self.home,True)
+            elif event=="ready":
+                self.busy=False
+                self.bar.stop()
+                self.bar.pack_forget()
+                self.title.configure(text="3   /   Safely eject the SD now" if args[0] else "Ready for Wii Check")
+                self.stage.configure(text=("Put the SD back in your Wii. " if args[0] else "")+"Keep this window open. On the Wii open Homebrew Channel, then Brawl Online Wii Check.")
+                self.hint.configure(text="When Wii Check finishes, exit and open Project+ Launcher. If Wii Check updates itself, reopen it once first.")
+                self.footer.configure(text="PC link ready. Keep the Wii and PC on the same home network.")
+            elif event=="feed":
+                game=int.from_bytes(self.server.game[4:8],"big")
+                status=f"Wii Check {self.server.checker[0]}   /   Game {game}   /   "
+                if "Local files only" in args[0]:
+                    status+="Bundled or cached builds ready. Sign in with GitHub CLI for private downloads."
+                elif "Skipped" in args[0]:
+                    status+="Some releases could not be verified. Using verified files only."
+                else: status+="Automatic downloads connected"
+                self.feed.configure(text=status)
+            elif event=="activity":
+                if self.busy: continue
+                self.title.configure(text="Wii connected")
+                self.stage.configure(text=next_step(*args))
+            elif event=="report":
+                if self.busy: continue
+                m=args[0]
+                self.footer.configure(text=f"Timing report received on this PC. {m['count']}/120 checks, {m['failures']} errors.")
+        self.root.after(120,self.poll)

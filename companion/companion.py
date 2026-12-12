@@ -43,7 +43,7 @@ def main(profile=None):
         w.pack(fill="x",pady=4)
         return w
     label(profile.banner if profile else "BRAWL ONLINE    /    WII SETUP",10,"#b4b4b4")
-    label("Brawl Online by Sarahkittyy    /    Wii development by Seimy",10)
+    label("Brawl Online by sarahkittyy    /    Wii port by Hero88go and Seimy",10)
     ttk.Separator(panel).pack(fill="x",pady=8)
     label("Prepare Project+ 3.2.1",21)
     label("Installs the official Wii base only. Online play is still in development.",10,"#ffd695")
@@ -358,12 +358,27 @@ def main(profile=None):
         buttons.append(b)
         install_buttons.append(b)
     import sys
+    if not profile:
+        from guided import Guide
+        panel.pack_forget()
+        guide=Guide(root,panel)
+        def back_to_guide():
+            if busy: return
+            panel.pack_forget()
+            guide.shell.pack(fill="both",expand=True)
+            guide.home()
+        ttk.Button(actions,text="Guide",command=back_to_guide).pack(side="left",padx=3)
     if "--smoke" in sys.argv:
         def smoke():
             root.update_idletasks()
             if (root.winfo_ismapped() and edition.get()=="Lite" and method.get()=="Disc"
                     and all("disabled" in b.state() for b in install_buttons)):
                 import tempfile
+                if not profile:
+                    guide.usb_button.invoke()
+                    if not guide.usb or guide.edition.get()!="Lite": os._exit(9)
+                    guide.home()
+                    guide.more()
                 with tempfile.TemporaryDirectory() as folder:
                     select_target(folder)
                     if not backup.get():

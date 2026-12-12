@@ -8,6 +8,8 @@ def main():
     ap.add_argument("old",type=Path,help="Older signed-update capable checker DOL")
     ap.add_argument("out",type=Path,help="New directory for private emulator evidence")
     ap.add_argument("--runner",type=Path,default=Path(__file__).resolve().parents[1]/"game-code/PPOnline/tests/scene_hidden.ps1")
+    ap.add_argument("--project-image",type=Path,help="Optional clean Project+ image for combined upgrade test")
+    ap.add_argument("--game",type=Path,help="Signed Wii module for combined upgrade test")
     ap.add_argument("--no-reports",action="store_true")
     args=ap.parse_args()
     if not __debug__:
@@ -26,13 +28,23 @@ def main():
     (folder/"installed.bin").unlink(missing_ok=True)  # pre-marker card
     def wsl(*argv):
         subprocess.run(["wsl","-d","Ubuntu-24.04","-u","root","-e",*argv],cwd=out,check=True,stdout=subprocess.DEVNULL)
-    wsl("truncate","-s","128M","sd.raw")
-    wsl("mformat","-i","sd.raw","-F","::")
-    wsl("mcopy","-i","sd.raw","-s","apps","::/")
+    if args.project_image:
+        import shutil, updates
+        payload=args.game.read_bytes()
+        updates.verify(payload,b"BWG1")
+        shutil.copyfile(args.project_image,out/"sd.raw")
+        wsl("mcopy","-i","sd.raw","-s","apps/"+c.APP,"::/apps/")
+    else:
+        wsl("truncate","-s","128M","sd.raw")
+        wsl("mformat","-i","sd.raw","-F","::")
+        wsl("mcopy","-i","sd.raw","-s","apps","::/")
     evidence=[]
     original=c.response
     cases=("wrong-nonce","bad-mac","upgrade","restart") if args.no_reports else (
         "offline","partial","bad-signature","upgrade","restart")
+    if args.project_image:
+        if args.no_reports: raise ValueError("Combined test requires reports")
+        cases=("upgrade","restart")
     for case in cases:
         d=out/case
         user=d/"user"
@@ -74,6 +86,7 @@ def main():
                     return respond(packet,*a)
                 c.response=record
             server=c.serve(ip,reports.append,out/"pc")
+            if args.project_image: server.game=payload
             if case=="bad-signature":
                 server.checker=(c.VERSION,bytes([server.binary[0]^1])+server.binary[1:])
         try:
@@ -104,6 +117,11 @@ def main():
             assert report["count"]==120 and report["failures"]==0
             assert (report["build"]==c.VERSION if case=="restart" else report["build"]<c.VERSION)
             assert json.loads((out/"pc/latest.json").read_text())==report
+        if args.project_image and case=="restart":
+            wsl("mcopy","-i","sd.raw","::/Project+/pf/plugins/PPOnline.rel","restart/PPOnline.rel")
+            assert (d/"PPOnline.rel").read_bytes()==payload[72:]
+            assert read("game.ver")==payload[4:8]
+            print("PASS installed signed game",hashlib.sha256(payload[72:]).hexdigest(),flush=True)
         evidence.append(dict(case=case,sha256=hashlib.sha256(installed).hexdigest(),
             paired=True,report=len(reports)>seen,metrics=log.strip()))
         (out/"summary.json").write_text(json.dumps(evidence,indent=2)+"\n")

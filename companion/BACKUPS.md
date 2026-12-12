@@ -1,29 +1,33 @@
-# Wii setup preview 9 for Project+ 3.2.1
+# Brawl Online Wii setup preview 10
 
-Experimental game module updates for backed-up Wii test cards. The updated
-module boots in Dolphin. Production account handoff and public crossplay
-are unfinished. Do not use Ranked. No Wii U files are included.
+Brawl Online by sarahkittyy
+Wii port by Hero88go and Seimy
 
-1. Run **BrawlWiiSetupCheck.exe** on Windows. Open **Wii Check** and enable
-   **Receive experimental Wii game updates** once on your paired PC. This
-   applies to compatible cards paired to that PC. Use a dedicated test card.
-2. Already paired with Wii Check 2? Leave the SD in the Wii. Otherwise select
-   the SD root, keep backups enabled and install or pair Wii Check once.
-   The card needs the official Project+ Wii 3.2.1 disc launcher and codeset.
-3. Leave the panel open on the same home network. Launch Wii Check in
-   Homebrew Channel. If it updates itself, exit and open it again. Wait for
-   the game module result, then exit and launch Project+. Keep power on
-   and the card inserted throughout installation.
-4. The Windows app includes game 2 and checker 3. Future signed builds are
-   checked every ten minutes while the panel is open using GitHub CLI
-   signed into an account with read access to the private repository.
-   Without access, place signed game.bwg and checker.bwc beside the EXE or
-   use a newer companion. There is no SD reinstall for these updates.
-   Timing reports are optional and stay on the paired PC. Share only last.txt.
+Download **BrawlWiiSetupCheck.exe**. Let any old backup finish and close
+the previous app. The game stays on USB. This release updates Windows
+setup and Wii Check. Game 2 is unchanged. Public play and Wii chat are
+unfinished. Test with a backed-up card.
 
-See [update details](../UPDATES.md).
-
-For disc or an already configured USB game drive, use Project+ Launcher from the SD through Homebrew Channel. USB mode does not configure cIOS or install games. USB Loader GX and WiiFlow folders are detected and left alone. Launching Project+ through those loaders, USB-only boot and Hackless on hardware are unverified. The optional Hackless choice adds official private files only when missing. Conflicts stop installation. See [Project+ setup](https://projectplusgame.com/download).
+- **Already paired** keeps the SD and USB in the Wii. Use the same PC and address.
+- **First setup** selects Brawl is on USB or disc, then the FAT32 SD and
+  **Back up, install and pair**. Wait for safe ejection. New cards get the
+  official Project+ 3.2.1 Wii Lite download automatically unless Full is chosen.
+  Both editions include the same launcher for disc and USB.
+- **On Wii** leave the PC window open on the same network. Open Homebrew
+  Channel and Wii Check. After a self-update reopen it once. Follow the TV.
+  Wii Check applies signed builds before you start Project+ Launcher.
+- **Open backups** opens the PC folder. Keep the files directory together
+  with the .bws lists. Use More options and Restore to an empty folder.
+  Backups and pairing files must stay private. Optional timing reports
+  remain on the PC. There is no automatic crash forwarding.
+- The guided flow validates the launcher, loader, texture and codeset hashes
+  plus the configuration and plugin folder before reusing an existing mod.
+  This preserves custom content and does not verify the rest of that build.
+  Stop on incompatible files and use a spare SD. Never delete an old build.
+  More options keeps the manual backup, second drive, restore and Hackless tools.
+- The display distinguishes bundled or cached files from private GitHub
+  downloads. The latter require a signed-in GitHub CLI with repository access.
+  The Windows EXE includes checker 4 and game 2 for offline distribution.
 
 ## Protect your files
 

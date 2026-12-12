@@ -1,4 +1,6 @@
 """PC-only file backups. Never delete or overwrite any destination file."""
+from collections import deque
+from concurrent.futures import ThreadPoolExecutor
 import hashlib, json, os, re, shutil, tempfile, time
 from pathlib import Path
 from volumes import verify_volume
@@ -56,6 +58,27 @@ def separate(root,base):
     if root.is_relative_to(base) or base.is_relative_to(root) or (root==Path(root.anchor) and root.anchor==base.anchor):
         raise ValueError("Choose a separate PC drive for backups.")
 
+def store_object(objects,sha,data):
+    obj=objects/sha
+    if obj.exists():
+        if digest(obj)!=sha:
+            raise OSError("Damaged PC backup. Stop before installing.")
+        return
+    with tempfile.NamedTemporaryFile(dir=objects,delete=False) as tmp:
+        part=Path(tmp.name)
+        try:
+            tmp.write(data)
+            tmp.flush()
+            os.fsync(tmp.fileno())
+            tmp.close()
+            if digest(part)!=sha:
+                raise OSError("PC backup verification failed.")
+            if os.name=="nt": part.rename(obj)
+            else: os.link(part,obj)
+        finally:
+            tmp.close()
+            part.unlink(missing_ok=True)
+
 def snapshot(root,expected,progress,base=BASE):
     root=Path(root).resolve(strict=True)
     base=base.resolve()
@@ -68,21 +91,45 @@ def snapshot(root,expected,progress,base=BASE):
     check_path(objects)
     stem=time.strftime("%Y-%m-%d_%H-%M-%S")+"_"+(root.drive.strip(":") or "card")+"_"+os.urandom(4).hex()
     pending=base/(stem+".partial")
-    with pending.open("x",encoding="utf8",newline="\n") as out:
+    progress(f"Counting files on {root.drive or root.name}",0,0)
+    total=sum(1 for _ in files(root))
+    guard()
+    seen=set()
+    jobs=deque()
+    with pending.open("x",encoding="utf8",newline="\n") as out, ThreadPoolExecutor(max_workers=3) as workers:
+        count=0
         for i,(p,folder) in enumerate(files(root)):
-            guard()
-            if not i%32:
-                progress(f"Backing up {root.name or root.drive} to PC, {i} items",0,1)
+            if i%32==0:
+                guard()
+                progress(f"Backing up {root.drive or root.name} to PC   {i:,} of {total:,}",i,total)
             sha=None
             if not folder:
-                sha=digest(p)
-                obj=objects/sha
-                if obj.exists():
-                    if digest(obj)!=sha:
-                        raise OSError("Damaged PC backup. Stop before installing.")
+                before=p.stat()
+                if before.st_size<=CHUNK:
+                    data=p.read_bytes()
+                    if len(data)!=before.st_size: raise OSError("File changed during backup")
+                    sha=hashlib.sha256(data).hexdigest()
+                    if sha not in seen:
+                        if len(jobs)>=6: jobs.popleft().result()
+                        jobs.append(workers.submit(store_object,objects,sha,data))
                 else:
-                    publish(p,obj,sha,guard)
+                    guard()
+                    sha=digest(p)
+                    obj=objects/sha
+                    if sha not in seen:
+                        if obj.exists():
+                            if digest(obj)!=sha: raise OSError("Damaged PC backup. Stop before installing.")
+                        else: publish(p,obj,sha,guard)
+                    guard()
+                after=p.stat()
+                if (before.st_mtime_ns,before.st_size)!=(after.st_mtime_ns,after.st_size):
+                    raise OSError("File changed during backup. Retry after closing other apps.")
+                seen.add(sha)
+            count+=1
             out.write(json.dumps([p.relative_to(root).as_posix(),sha])+"\n")
+        for job in jobs: job.result()
+        if count!=total: raise OSError("Card contents changed during backup.")
+        progress(f"Verified {count:,} items on this PC",count,count)
         out.flush()
         os.fsync(out.fileno())
     guard()

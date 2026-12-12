@@ -1,4 +1,4 @@
-"""Independent account view for the Wii companion. Brawl Online by Sarahkittyy."""
+"""Independent account view for the Wii companion. Brawl Online by sarahkittyy."""
 import queue
 import re
 import threading
@@ -53,7 +53,7 @@ class AccountWindow(tk.Toplevel):
             self.actions[title] = button
 
         text("BRAWL ONLINE    /    ACCOUNT", 10, "#b4b4b4")
-        text("Brawl Online by Sarahkittyy    /    Wii development by Seimy", 10)
+        text("Brawl Online by sarahkittyy    /    Wii port by Hero88go and Seimy", 10)
         if account._staging:
             text("Local test server   /   Test accounts only", 10, "#ffd695")
         if account.screen == "login":

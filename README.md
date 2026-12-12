@@ -1,3 +1,9 @@
+# Brawl Online by sarahkittyy
+
+Wii port by Hero88go and Seimy
+
+[Windows setup preview 10](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c4) | [Current instructions](UPDATES.md)
+
 # Brawl Online para Wii
 
 **[Seimy and Astra, start here](ASTRA-HANDOFF.md)** | [Wii setup and signed updates](UPDATES.md)
@@ -7,7 +13,7 @@ Esta adaptación se basa en su trabajo y en el de Seimy.
 
 Consulta [CONTINUATION.md](CONTINUATION.md) y [HANDOFF.md](HANDOFF.md) antes de instalar o probar.
 
-[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c3)
+[Preparar una tarjeta de Project+ 3.2.1 para Wii](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c4)
 con la aplicación para Windows. Usa Find SD card para elegir la tarjeta FAT32 o selecciona una carpeta vacía. Elige Lite o Full.
 El mismo lanzador sirve para disco y USB. La opción hackless añade la carpeta
 `private`. La opción Wii Check permite instalar actualizaciones firmadas del módulo experimental. Consulta [UPDATES.md](UPDATES.md). No copies la tarjeta virtual

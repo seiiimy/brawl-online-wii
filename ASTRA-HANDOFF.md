@@ -4,9 +4,41 @@
 
 > Open https://github.com/seiiimy/brawl-online-wii on branch crossplay/input-session. Read ASTRA-HANDOFF.md first, then UPDATES.md and DISC-TESTS.md. Check git status, fetch and compare remote heads before changing anything. Preserve my changes. My Brawl game is already on USB. Protect my custom SD. Diagnose from the paired Windows PC and photos first. Run companion/WiiSupport.ps1 locally and interpret it without exposing secrets. Check the actual signed release and the installed versions separately. Pick up native Direct and Unranked crossplay, encrypted Wii chat and opt-in crash reporting. Use disposable accounts and controlled opponents only. Never run Ranked. Do not treat the earlier staging matches as proof of release gameplay. Work in this repo only. Report evidence, fixes and remaining risks back to me.
 
-Repository [working branch](https://github.com/seiiimy/brawl-online-wii/tree/crossplay/input-session) | [Windows installer](https://github.com/seiiimy/brawl-online-wii/releases/download/wii-321-g2-c3/BrawlWiiSetupCheck.exe) | [release](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c3)
+Repository [working branch](https://github.com/seiiimy/brawl-online-wii/tree/crossplay/input-session) | [Windows installer](https://github.com/seiiimy/brawl-online-wii/releases/download/wii-321-g2-c4/BrawlWiiSetupCheck.exe) | [release](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c4)
 
-## Seimy's setup in five steps
+## Brawl Online Wii setup preview 10
+
+Brawl Online by sarahkittyy
+Wii port by Hero88go and Seimy
+
+Download **BrawlWiiSetupCheck.exe**. Let any old backup finish and close
+the previous app. The game stays on USB. This release updates Windows
+setup and Wii Check. Game 2 is unchanged. Public play and Wii chat are
+unfinished. Test with a backed-up card.
+
+- **Already paired** keeps the SD and USB in the Wii. Use the same PC and address.
+- **First setup** selects Brawl is on USB or disc, then the FAT32 SD and
+  **Back up, install and pair**. Wait for safe ejection. New cards get the
+  official Project+ 3.2.1 Wii Lite download automatically unless Full is chosen.
+  Both editions include the same launcher for disc and USB.
+- **On Wii** leave the PC window open on the same network. Open Homebrew
+  Channel and Wii Check. After a self-update reopen it once. Follow the TV.
+  Wii Check applies signed builds before you start Project+ Launcher.
+- **Open backups** opens the PC folder. Keep the files directory together
+  with the .bws lists. Use More options and Restore to an empty folder.
+  Backups and pairing files must stay private. Optional timing reports
+  remain on the PC. There is no automatic crash forwarding.
+- The guided flow validates the launcher, loader, texture and codeset hashes
+  plus the configuration and plugin folder before reusing an existing mod.
+  This preserves custom content and does not verify the rest of that build.
+  Stop on incompatible files and use a spare SD. Never delete an old build.
+  More options keeps the manual backup, second drive, restore and Hackless tools.
+- The display distinguishes bundled or cached files from private GitHub
+  downloads. The latter require a signed-in GitHub CLI with repository access.
+  The Windows EXE includes checker 4 and game 2 for offline distribution.
+
+
+## Older preview 9 and manual setup only
 
 1. Leave the Brawl USB drive in the Wii. Run BrawlWiiSetupCheck.exe on Windows. No Python or admin installation. Do not copy the EXE to the SD. If Project+ Wii 3.2.1 and the paired checker are already on that card, skip to step 3.
 2. For initial setup use a spare FAT32 SD if possible. Select **Find SD / USB** and confirm the SD root. Leave backups on. Choose **Lite** for a new card or the existing edition, then **USB**, **Verify files**, **Install missing files**. A conflict means stop and send the exact message. Never format or overwrite custom files. Only selected drives get backups. Leave the game drive alone. The installer downloads the official Wii mod, never a Brawl image.
@@ -18,7 +50,7 @@ The current hardware request is **boot and update testing**. Existing USB game s
 
 ## Logs on Seimy's or MountainDewBatman's PC
 
-**Preview 9 does not upload gameplay crash logs.** Walter has no automatic crash inbox for this build. The opt-in packet contains a synthetic checker timing result. Logs stay on the paired PC. A missing result is not evidence of a crash. A successful result is not a game health check.
+**Preview 10 does not upload gameplay crash logs.** Walter has no automatic crash inbox for this build. The opt-in packet contains a synthetic checker timing result. Logs stay on the paired PC. A missing result is not evidence of a crash. A successful result is not a game health check.
 
 Run these in Windows PowerShell on the paired PC from the repo root. No card or USB access is needed. The first command prints a minimal diagnostic snapshot. It reads no keys, game files or chat. Review it before sending. If script execution is blocked, use the next two commands for the existing timing result. Do not weaken Windows policy.
 
@@ -49,7 +81,7 @@ Run these in Windows PowerShell on the paired PC from the repo root. No card or 
 - Seimy leads the Wii port. Sarahkittyy owns the upstream work. Use the development branch above. The release was built at fa0bee5 with live feed test follow-up f05aa8a. The development history incorporates wii-gekko-input b5977b4 and wii-native 917d87a. Do not switch to main or overwrite the other branches. Check new commits before applying an old patch.
 - The repository is an overlay. Build against a clean, separate [Sarah source](https://github.com/sarahkittyy/brawlonline.net) checkout. The game 2 upstream is f42d8f011f1386f59bf9f30b1411f1fc23cbec67. Earlier mixed experiments used 8a80bbbc37117056c940709a917b05b4c3c7bb7d. All four patches applied together at f42d8f0. Its 17 newer commits include waiting-room and rollback task ID changes. The older staging results need repeating against the newer desktop.
 - wii-native.patch is the actual game overlay. The game-code directory mirrors modified files for inspection. Do not copy that entire tree over a newer upstream checkout. desktop-wifi.patch is the controlled desktop bridge. wii-setup.patch and wii-history.patch cover launcher integration and history badges. These have not been accepted upstream. Preserve notices and attribution.
-- [UPDATES.md](UPDATES.md) has the four release digests. EXE SHA-256 535d3e68e8d5084c63d475ecc412a2cae072d0b8b9d988ece8b9272f04a886cc. Game 2 REL SHA-256 89c1ecca76024e83689e2b7ae60ecf297f3c80df03173b90d564aac4eccb6562. Its signed game.bwg hash differs from the raw REL hash. Loader plus module is 405536 bytes with 433900 requested of 600000. The loaded plugin's internal version string is not the release counter.
+- [UPDATES.md](UPDATES.md) has the four release digests. Preview 9 EXE SHA-256 535d3e68e8d5084c63d475ecc412a2cae072d0b8b9d988ece8b9272f04a886cc. Game 2 REL SHA-256 89c1ecca76024e83689e2b7ae60ecf297f3c80df03173b90d564aac4eccb6562. Its signed game.bwg hash differs from the raw REL hash. Loader plus module is 405536 bytes with 433900 requested of 600000. The loaded plugin's internal version string is not the release counter.
 
 ## What has actually worked
 

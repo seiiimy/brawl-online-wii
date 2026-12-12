@@ -4,15 +4,15 @@ import sys, os, socket, socketserver, struct, threading, secrets, tempfile
 import ipaddress, hmac, json, hashlib
 from volumes import verify_volume
 
-VERSION = 3
+VERSION = 4
 PORT = 43281
 APP = "brawl-wii-check"
 BASE = Path(os.environ.get("LOCALAPPDATA",Path.home()))/"BrawlWii"/"check"
 ASSETS = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"console"/"build"
 META = b"""<?xml version="1.0" encoding="UTF-8"?>
 <app version="1"><name>Brawl Online Wii Check</name>
-<coder>Sarahkittyy / Wii development by Seimy</coder>
-<version>3</version><short_description>Rollback timing test</short_description>
+<coder>Brawl Online by sarahkittyy / Wii port by Hero88go and Seimy</coder>
+<version>4</version><short_description>Signed Wii updates and timing</short_description>
 <long_description>Tests memory recovery on a synthetic image. This app does not launch online games. HOME or START exits.</long_description></app>
 """
 
@@ -57,7 +57,7 @@ def executable(assets):
     if getattr(sys,"frozen",False):
         signature=(assets/"boot.sig").read_bytes()
         if (len(signature)!=64 or hashlib.sha256(signature+binary).hexdigest()!=
-                "8cea0befaa27ba69a1ca0b1cb07a46762ed7e81a5555efa0937654ac6ffd6363"):
+                "cf3062285d6452425c7dada6b7e2f1216cd90687edcc07a0c3a6dc8a58ab5c4e"):
             raise ValueError("Bundled Wii Check verification failed")
     return binary
 
@@ -147,7 +147,12 @@ class Handler(socketserver.StreamRequestHandler):
             def save(data):
                 atomic(self.server.base/"latest.json",(json.dumps(data)+"\n").encode())
                 self.server.report(data)
-            self.wfile.write(response(self.rfile.read(64),self.server.key,self.server.checker,save,self.server.game))
+            packet=self.rfile.read(64)
+            reply=response(packet,self.server.key,self.server.checker,save,self.server.game)
+            self.wfile.write(reply)
+            activity=getattr(self.server,"activity",None)
+            if activity:
+                activity(packet[:4],int.from_bytes(packet[4:8],"big"),int.from_bytes(reply[4:8],"big"))
         except (OSError,ValueError):
             return
 

@@ -11,7 +11,7 @@
 
 using wire::Byte;
 #ifndef CHECK_BUILD
-#define CHECK_BUILD 3
+#define CHECK_BUILD 4
 #endif
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
@@ -64,16 +64,17 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
     return true;
 }
 #include "game.h"
+#include "ui.h"
 static void syncLab(const bench::Metrics& m,bool game=false) {
     unsigned version=Build;
     if(game) {
-        if(m.failures || !compatible()) return;
+        if(m.failures || !compatible()) { ui::note(true,"Check Project+ Wii 3.2.1 and your SD card."); return; }
         version=gameVersion();
-        if(version==~0u) { puts("Unmanaged or changed REL. Left untouched."); return; }
+        if(version==~0u) { ui::note(true,"Custom plugin found. Files kept."); return; }
     }
     Byte cfg[44];
     if(!readExact("pair.bin",cfg,sizeof cfg) || memcmp(cfg,"BWP1",4)) {
-        puts("Offline check. Pair in the PC companion for updates."); return;
+        ui::note(false,"Offline. Pair in the Windows app."); return;
     }
     bool logs=!game && wire::load(cfg+40)==1;
     Byte request[64]={};
@@ -88,15 +89,15 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         wire::store(request+28,m.failures);
     }
     if(!wire::mac(cfg+8,request,32,request+32)) return;
-    puts("Checking paired PC. Keep the SD card inserted.");
+    ui::draw(game?"Checking game updates...":"Connecting to your PC...");
     char ip[16]={};
-    if(if_config(ip,nullptr,nullptr,true,3)<0) { puts("Network unavailable."); return; }
+    if(if_config(ip,nullptr,nullptr,true,3)<0) { ui::note(game,"Check your Wii network settings."); return; }
     sockaddr_in addr{};
     addr.sin_len=sizeof addr; addr.sin_family=AF_INET;
     addr.sin_port=htons(43281);
     memcpy(&addr.sin_addr.s_addr,cfg+4,4);
     int fd=net_socket(AF_INET,SOCK_STREAM,0);
-    if(fd<0) { puts("No network socket."); return; }
+    if(fd<0) { ui::note(game,"No network socket."); return; }
     timeval timeout={4,0};
     net_setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
     net_setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
@@ -107,42 +108,44 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
        !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false) &&
        wire::valid(cfg+8,reply,n+20);
     net_close(fd);
-    if(!ok) { puts("PC unavailable or invalid reply. Kept installed build."); return; }
+    if(!ok) { ui::note(game,"Open the PC app on the same network."); return; }
     if(game) {
-        if(!n) puts("No newer Wii game module.");
-        else if(installGame(n,version)) printf("Game module %u installed. Start Project+.\n",wire::load(reply+4));
-        else puts("Game update rejected. Check card.");
+        if(!n && version) snprintf(ui::game,sizeof ui::game,"Game %u installed. No update offered.",version);
+        else if(!n) ui::note(true,"Enable game updates in the PC app.");
+        else if(installGame(n,version)) snprintf(ui::game,sizeof ui::game,"Game %u installed successfully.",wire::load(reply+4));
+        else ui::note(true,"Update rejected. Check the SD card.");
         return;
     }
-    puts(logs?"Timing report delivered to paired PC.":"Reporting off.");
-    if(!n) { puts("No newer check from paired PC."); return; }
+    ui::note(false,logs?"Connected. Timing sent to your PC.":"Connected. Timing reports off.");
+    if(!n) return;
     if(wire::load(reply+4)<=Build || m.failures || !apply(n,cfg+8))
-        puts("Update rejected. Check SD in companion.");
-    else puts("Updated. Reopen Wii Check from Homebrew Channel.");
+        ui::note(false,"App update rejected. Check the SD card.");
+    else {
+        ui::restart=true;
+        ui::note(false,"Wii Check updated. Reopen it once.");
+    }
 }
 int main() {
     VIDEO_Init();
     GXRModeObj* mode=VIDEO_GetPreferredMode(nullptr);
-    void* fb=MEM_K0_TO_K1(SYS_AllocateFramebuffer(mode));
-    console_init(fb,24,24,mode->fbWidth,mode->xfbHeight,mode->fbWidth*2);
-    VIDEO_Configure(mode); VIDEO_SetNextFramebuffer(fb); VIDEO_SetBlack(false);
+    void* fb=SYS_AllocateFramebuffer(mode);
+    if(!fb) return 1;
+    ui::target=static_cast<unsigned int*>(fb);
+    ui::stride=mode->fbWidth;
+    ui::height=mode->xfbHeight;
+    ui::draw("Starting Wii Check...");
+    VIDEO_Configure(mode); VIDEO_SetNextFramebuffer(MEM_K0_TO_K1(fb)); VIDEO_SetBlack(false);
     VIDEO_Flush(); VIDEO_WaitVSync();
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();
     PAD_Init(); WPAD_Init();
-    printf("\x1b[2;0HBRAWL ONLINE   /   WII CHECK   %u\n",Build);
-    puts("Sarahkittyy  /  Wii development by Seimy\n");
-    puts("Rollback timing test only. No online matches.\n");
     bool sd=fatInitDefault() && chdir(root)==0;
-    puts(sd && access("sd:/Project+/RSBE01.GCT",F_OK)==0?
-         "Project+ Wii code file detected.":"Project+ Wii code file not detected.");
     auto* fixture=new bench::Fixture;
-    if(!fixture) { puts("Not enough memory for timing test."); return 1; }
-    puts("Checking 120 corrections...");
+    if(!fixture) { ui::draw("Low memory. Restart your Wii.",true); return 1; }
+    ui::draw("Testing rollback timing...");
     auto m=fixture->run([](){ return uint32_t(gettime()); });
     delete fixture;
-    printf("Restored %u/120   Errors %u\n",m.count,m.failures);
-    printf("Peak save %u us   Restore %u us\n",unsigned(ticks_to_microsecs(m.savePeak)),
-           unsigned(ticks_to_microsecs(m.loadPeak)));
+    snprintf(ui::diag,sizeof ui::diag,"%u/120 restored    %u errors    %u us peak restore",
+        m.count,m.failures,unsigned(ticks_to_microsecs(m.loadPeak)));
     if(sd) {
         FILE* f=fopen("last.txt","w");
         if(f) {
@@ -151,11 +154,17 @@ int main() {
             fclose(f);
         }
         syncLab(m);
-        if(exists("pair.bin")) syncLab(m,true);
+        if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
+        else if(exists("pair.bin")) syncLab(m,true);
+        else ui::note(true,"Pair this card first.");
         chdir("sd:/");
         fatUnmount("sd:");
-    } else puts("No paired SD installation. Offline test only.");
-    puts("\nPress HOME or START to exit.");
+    } else {
+        ui::note(false,"No Wii Check folder on the SD card.");
+        ui::note(true,"Offline only.");
+    }
+    ui::draw(ui::restart?"Exit and open Wii Check again.":
+        !strncmp(ui::game,"Game ",5)?"Exit and open Project+ Launcher.":"Check the steps above before launching.",true);
     for(;;) {
         WPAD_ScanPads(); PAD_ScanPads();
         if((WPAD_ButtonsDown(0)&WPAD_BUTTON_HOME) || (PAD_ButtonsDown(0)&PAD_BUTTON_START)) break;

@@ -1,0 +1,16 @@
+[
+  {
+    "case": "upgrade",
+    "sha256": "ce90542843f91100c4eac49bffcdc303b5288d4f7dca580b923d75f25309b6cc",
+    "paired": true,
+    "report": true,
+    "metrics": "check=3 count=120 saveTicks=629141 restoreTicks=639511 failures=0"
+  },
+  {
+    "case": "restart",
+    "sha256": "ce90542843f91100c4eac49bffcdc303b5288d4f7dca580b923d75f25309b6cc",
+    "paired": true,
+    "report": true,
+    "metrics": "check=4 count=120 saveTicks=629140 restoreTicks=639469 failures=0"
+  }
+]
