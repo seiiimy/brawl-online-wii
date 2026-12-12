@@ -92,7 +92,16 @@ def main():
     parser.add_argument("--regions",action="store_true",help="Validate the full gp-v29 byte ranges offline")
     parser.add_argument("--countdown",type=Path,
                         help="Load a private staging countdown.sav with its installed desktop plugin")
+    parser.add_argument("--offline-replay",type=int,choices=range(2,8))
+    parser.add_argument("--second-port",action="store_true")
+    variants=parser.add_mutually_exclusive_group()
+    variants.add_argument("--attack",action="store_true")
+    variants.add_argument("--sweep",action="store_true")
     args = parser.parse_args()
+    if (args.attack or args.sweep or args.second_port) and not args.offline_replay:
+        parser.error("attack and sweep require --offline-replay")
+    if args.offline_replay and (args.regions or args.countdown):
+        parser.error("replay requires a fresh offline game")
     if args.countdown and not args.regions:
         parser.error("--countdown requires --regions")
     if args.regions and (args.samples>32 or args.chunk!=64):
@@ -140,7 +149,7 @@ def main():
             argv[position:position+2] = ["-b"]
             child = subprocess.Popen(["powershell.exe","-NoProfile","-File",
                 Path(__file__).with_name("scene_hidden.ps1"),"-Exe",exe,
-                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","480" if args.regions else "210",
+                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","480" if args.regions or args.sweep else "210",
                 "-ShotDir",tmp,"-ShotEvery","30","-StopFile",stop])
             c = HarnessClient.connect_with_retry(inst.port,total_timeout=45,
                 is_alive=lambda:child.poll() is None, timeout=15)
@@ -157,6 +166,13 @@ def main():
                     if time.monotonic()>deadline:
                         raise RuntimeError("match start timeout")
                     time.sleep(.1)
+                if args.offline_replay:
+                    import offline_replay
+                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port))
+                    args.output.write_text(json.dumps(result,indent=2)+"\n")
+                    if not result["matched"]:
+                        raise RuntimeError("corrected branch differed from clean play")
+                    return
                 for port in (0,1):
                     c.pad_script(port,[{"buttons":["A"],"hold":4},{"hold":7},
                                        {"buttons":["X"],"hold":2},{"hold":6}]*20)

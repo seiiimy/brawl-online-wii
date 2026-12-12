@@ -35,6 +35,46 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 10:42 Phoenix
+
+Host-assisted offline correction now works for 24 controlled branches of
+Fox versus Samus on Battlefield. The two final sweeps in
+offline-replay-results.json cover both ports, walking in the wrong
+direction and substituting attack for jump, at depths two through seven.
+The initial field of input latency makes a single wrong tick insufficient
+to demonstrate a fighter divergence in this fixture. No depth-one claim.
+Each case starts with two matching clean controls, then requires the
+wrong branch to actually change the selected fighter. Across these cases
+84 wrong ticks differed. All 300 replayed ticks (depth plus eight per
+case) matched both fighters' sampled fields, RNG and game counters.
+
+From game-code/PPOnline using the snapshot_pressure.py environment run
+`py -3.12 tests/snapshot_pressure.py --offline-replay 7 --sweep first.json`
+and repeat with --second-port and a new output. Use only a fresh offline
+instance. A temporary private emulator state establishes identical starts.
+Within each correction the host runs the same WordUndo code as staging,
+compares the reversed image with the initial capture, writes changed
+pages to the paused guest, verifies every selected byte and replays
+correct inputs through normal emulation. It never reloads a Dolphin
+state to correct a wrong branch. No memory contents go into the report.
+
+Earlier diagnostic branches froze after restoring the two fighter
+instance heaps. The clock and controller-only controls kept running.
+Including fighter resources stopped the freeze, but attack correction
+entered status 124 for one tick. Restoring System too fixed that case.
+Effect heap experiments could stall. This selection is incomplete for
+general play. It does not establish sound, effects, rendering, alternate
+characters, asynchronous loads, network replay or real-time behavior.
+
+Each host mirror used 14,603,200 bytes plus transient oracle copies.
+The largest undo log used 612,056 bytes. The union of changed 64-byte
+blocks peaked at 102,080 bytes. These blocks are known retrospectively.
+Their combined 714,136 bytes exclude indexes and capture overhead.
+Never treat an observed set of writes as sufficient for an unseen move.
+Next work is bounded capture before writes and replay on the native game
+loop without re-presenting output. The staging network client continues
+to wait on confirmed inputs. Console sign-in and deployment remain open.
+
 ### December 12 at 10:21 Phoenix
 
 Full-round timing evidence is in round-timing-results.json. Reproduce

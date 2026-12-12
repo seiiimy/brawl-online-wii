@@ -5831,6 +5831,163 @@ index 0000000..cbaba4f
 +        any(a[1]>b[1] or a[2]>b[2] for a,b in zip(rows,rows[1:])) or rows[-1][1]==0):
 +        raise ValueError("missing or inconsistent fighter journal observations")
 +    return dict(windows=rows[-1][0],blocks=rows[-1][1],peakTicks=rows[-1][2])
+diff --git a/game-code/PPOnline/tests/offline_replay.py b/game-code/PPOnline/tests/offline_replay.py
+new file mode 100644
+index 0000000..3fa3236
+--- /dev/null
++++ b/game-code/PPOnline/tests/offline_replay.py
+@@ -0,0 +1,151 @@
++"""Offline only. Compare a corrected input branch with a clean emulated match."""
++from pathlib import Path
++import re
++import subprocess
++
++
++def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0):
++    c.pause()
++    for p in range(2):
++        c.pad_set(p)
++    c.frame_advance(12)
++    state=Path(tmp)/"private.sav"
++    c.save_state(state)
++
++    # Upstream spelling of the P+ 3.2.1 heap names.
++    selected={"System","Fighter1Resoruce","Fighter2Resoruce","Fighter1Resoruce2",
++              "Fighter2Resoruce2","FighterTechqniq","FighterEffect"}
++
++    def spans():
++        items=[(h.start,h.size) for h in brawl.read_heap_table(c.read_mem)
++               if h.name in ("Fighter1Instance","Fighter2Instance")]
++        if len(items)!=2 or any(n!=335872 or not brawl.is_mem_addr(a,n) for a,n in items):
++            raise RuntimeError("unexpected fighter layout")
++        src=(Path(__file__).resolve().parents[1]/"include/wii/static_regions.h").read_text()
++        static=[(int(a,16),int(n,16)) for a,n in re.findall(r"\{(0x\w+),(0x\w+)\}",src)]
++        # Leave the code-embedded P+ variable alone.
++        static.remove((0x807824d4,4))
++        if len(static)!=45 or any(a<0x80494000 or a+n>0x805bd000 for a,n in static):
++            raise RuntimeError("unexpected static layout")
++        pad=c.read_u32(brawl.PAD_SYSTEM_PTR)
++        if pad!=0x805bacc0:
++            raise RuntimeError(f"unexpected pad base {pad:x}")
++        others={h.name:(h.start,h.size) for h in brawl.read_heap_table(c.read_mem)
++                if h.name in selected and h.size>0 and brawl.is_mem_addr(h.start,h.size)}
++        if set(others)!=selected:
++            raise RuntimeError("missing game state")
++        regions=sorted(items+static+[(brawl.GAME_FRAME,0x18),(pad+0x40,0x200)]+list(others.values()))
++        if any(a+n>x for (a,n),(x,_) in zip(regions,regions[1:])):
++            raise RuntimeError("overlapping regions")
++        return regions
++
++    def observe():
++        players=brawl.read_players(c.read_mem)
++        if len(players)!=2 or any(p.x is None or p.action is None for p in players):
++            raise RuntimeError("expected two active fighters")
++        row={f"p{i}.{k}":v for i,p in enumerate(players) for k,v in vars(p).items()}
++        counters=brawl.read_frame_counters(c.read_mem)
++        for k in ("game_frame","persistent"):
++            row[k]=counters[k]
++        row["rng"]=tuple(c.read_u32(a) for a in (0x805a00bc,0x805a0424,0x8059ff58,0x8059c668))
++        return row
++
++    def advance(correct,count,capture=None):
++        if action:
++            c.pad_set(port,buttons=["X" if correct else "A"],main=(250 if correct else 8,128))
++        else:
++            c.pad_set(port,main=(185 if correct else 71,128))
++        c.pad_set(1-port)
++        rows=[]
++        for i in range(count):
++            if not correct and count>=5 and i==count-2:
++                c.pad_set(port)
++            counters=brawl.read_frame_counters(c.read_mem)
++            prior=counters["game_frame"]
++            for _ in range(20):
++                c.frame_advance()
++                if brawl.read_frame_counters(c.read_mem)["game_frame"]!=prior:
++                    break
++            rows.append(observe())
++            if capture is not None:
++                capture.append(snapshot())
++            if rows[-1]["game_frame"]!=prior+1:
++                print("counters",counters,brawl.read_frame_counters(c.read_mem),flush=True)
++                raise RuntimeError(f"nonadjacent game ticks at {i}: {prior} to {rows[-1]['game_frame']}")
++        return rows
++
++    def compare(a,b):
++        return [sorted(k for k in x if x[k]!=y[k]) for x,y in zip(a,b)]
++
++    before=observe()
++    ranges=spans()
++    size=sum(n for _,n in ranges)
++    aligned=(size+63)&~63
++    if aligned>0x1400000:
++        raise ValueError("unexpected rollback size")
++
++    def snapshot():
++        data=b"".join(c.read_mem(a+j,min(n-j,0x100000))
++                      for a,n in ranges for j in range(0,n,0x100000))
++        return data+bytes(aligned-size)
++
++    def reset():
++        c.load_state(state)
++        if before!=observe() or spans()!=ranges:
++            raise RuntimeError("fixture reload failed")
++
++    exe=Path(tmp)/"replay.exe"
++    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",
++                    Path(__file__).with_name("replay_undo.cpp"),"-o",exe],check=True)
++    def attempt():
++        reset()
++        clean=advance(True,depth+8)
++        reset()
++        control=advance(True,len(clean))
++        if clean!=control:
++            raise RuntimeError(f"fixture nondeterminism {compare(clean,control)}")
++        reset()
++        captures=[snapshot()]
++        wrong=advance(False,depth,captures)
++        changes=compare(clean,wrong)
++        if not any(k.startswith(f"p{port}.") for fields in changes for k in fields):
++            raise RuntimeError("wrong pad did not change the observed fighter state")
++        if spans()!=ranges:
++            raise RuntimeError("game allocations changed")
++        output=subprocess.run([exe,str(aligned),str(depth)],input=b"".join(captures),
++                              stdout=subprocess.PIPE,check=True,timeout=30).stdout
++        metadata,restored=output.split(b"\n",1)
++        undo,blocks,unique=map(int,metadata.split())
++        if restored!=captures[0]:
++            raise RuntimeError("journal failed byte verification")
++
++        # The emulator stays on the wrong branch. Restore only the changed
++        # pages from WordUndo. No savestate load occurs during correction.
++        offset=pages=written=0
++        for addr,n in ranges:
++            for j in range(0,n,4096):
++                i=offset+j
++                end=i+min(n-j,4096)
++                if captures[-1][i:end]!=restored[i:end]:
++                    c.write_mem(addr+j,restored[i:end])
++                    pages+=1
++                    written+=end-i
++            offset+=n
++        if snapshot()!=restored:
++            raise RuntimeError("game restore failed byte verification")
++        initial=compare([before],[observe()])[0]
++        replay=advance(True,len(clean))
++        differences=compare(clean,replay)
++        result=dict(port=port,depth=depth,action=action,frames=len(clean),mirrorBytes=aligned,
++                    uniqueBlockBytes=unique*64,undoBytes=undo,changedBlocks=blocks,writes=pages,writtenBytes=written,
++                    wrongTicks=sum(bool(d) for d in changes),initial=initial,
++                    different=[dict(tick=i+1,fields=d) for i,d in enumerate(differences) if d],
++                    matched=not initial and not any(differences))
++        print(result,flush=True)
++        return result
++
++    cases=[]
++    for action in ((False,True) if sweep else (attack,)):
++        for depth in (range(2,max_depth+1) if sweep else (max_depth,)):
++            cases.append(attempt())
++    return dict(cases=cases,matched=all(case["matched"] for case in cases))
 diff --git a/game-code/PPOnline/tests/prepare_dolphin_wii.py b/game-code/PPOnline/tests/prepare_dolphin_wii.py
 new file mode 100644
 index 0000000..fda2d75
@@ -6367,6 +6524,58 @@ index 0000000..ce272b8
 +                        help="Sample repeated move history in a local 3.2.1 replay")
 +    args=parser.parse_args()
 +    sys.exit(int(not run(args.folder,args.flat,args.raw,args.disable_staling,args.trace_moves)))
+diff --git a/game-code/PPOnline/tests/replay_undo.cpp b/game-code/PPOnline/tests/replay_undo.cpp
+new file mode 100644
+index 0000000..280e873
+--- /dev/null
++++ b/game-code/PPOnline/tests/replay_undo.cpp
+@@ -0,0 +1,46 @@
++// Offline host bridge. Keep guest memory off disk. The Python caller
++// compares the entire rewind against its independent initial capture.
++#include "wii/word_undo.h"
++#include <cstdio>
++#include <cstdlib>
++#include <vector>
++#ifdef _WIN32
++#include <fcntl.h>
++#include <io.h>
++#endif
++
++int main(int argc,char** argv) {
++#ifdef _WIN32
++    _setmode(_fileno(stdin),_O_BINARY);
++    _setmode(_fileno(stdout),_O_BINARY);
++#endif
++    if(argc!=3) return 1;
++    unsigned bytes=std::strtoul(argv[1],nullptr,10);
++    unsigned depth=std::strtoul(argv[2],nullptr,10);
++    if(!bytes || bytes%64 || bytes>0x1400000 || !depth || depth>7) return 2;
++    unsigned words=bytes/4;
++    std::vector<unsigned> mirror(words),live(words),pool(1024*1024);
++    wii::WordUndo undo{};
++    if(std::fread(mirror.data(),4,words,stdin)!=words ||
++       !undo.init(mirror.data(),words,pool.data(),pool.size())) return 3;
++    unsigned blocks=0,unique=0;
++    std::vector<unsigned char> seen(bytes/64);
++    for(unsigned i=0;i<depth;++i) {
++        if(std::fread(live.data(),4,words,stdin)!=words ||
++           !undo.begin(i)) return 4;
++        // An after-the-fact lower bound, never used to pick pages for replay.
++        for(unsigned j=0;j<words;++j) {
++            if(live[j]!=mirror[j] && !seen[j/16]) {
++                ++unique;
++                seen[j/16]=1;
++            }
++        }
++        if(!undo.scan(live.data(),words) ||
++           !undo.finish() || live!=mirror) return 4;
++        blocks+=undo.frames[i].blocks;
++    }
++    unsigned bytesUsed=undo.used*4;
++    if(std::getchar()!=EOF || !undo.restore(0) || undo.used) return 5;
++    std::printf("%u %u %u\n",bytesUsed,blocks,unique);
++    return std::fwrite(mirror.data(),4,words,stdout)==words ? 0 : 6;
++}
 diff --git a/game-code/PPOnline/tests/rollback_capture.cpp b/game-code/PPOnline/tests/rollback_capture.cpp
 new file mode 100644
 index 0000000..eab8850
@@ -6612,10 +6821,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/snapshot_pressure.py b/game-code/PPOnline/tests/snapshot_pressure.py
 new file mode 100644
-index 0000000..2862dee
+index 0000000..cfd1143
 --- /dev/null
 +++ b/game-code/PPOnline/tests/snapshot_pressure.py
-@@ -0,0 +1,186 @@
+@@ -0,0 +1,202 @@
 +"""Measure changes across adjacent emulated fields in a private offline P+ match.
 +
 +Sarahkittyy's gameplay region configuration guides this estimate. The result
@@ -6710,7 +6919,16 @@ index 0000000..2862dee
 +    parser.add_argument("--regions",action="store_true",help="Validate the full gp-v29 byte ranges offline")
 +    parser.add_argument("--countdown",type=Path,
 +                        help="Load a private staging countdown.sav with its installed desktop plugin")
++    parser.add_argument("--offline-replay",type=int,choices=range(2,8))
++    parser.add_argument("--second-port",action="store_true")
++    variants=parser.add_mutually_exclusive_group()
++    variants.add_argument("--attack",action="store_true")
++    variants.add_argument("--sweep",action="store_true")
 +    args = parser.parse_args()
++    if (args.attack or args.sweep or args.second_port) and not args.offline_replay:
++        parser.error("attack and sweep require --offline-replay")
++    if args.offline_replay and (args.regions or args.countdown):
++        parser.error("replay requires a fresh offline game")
 +    if args.countdown and not args.regions:
 +        parser.error("--countdown requires --regions")
 +    if args.regions and (args.samples>32 or args.chunk!=64):
@@ -6758,7 +6976,7 @@ index 0000000..2862dee
 +            argv[position:position+2] = ["-b"]
 +            child = subprocess.Popen(["powershell.exe","-NoProfile","-File",
 +                Path(__file__).with_name("scene_hidden.ps1"),"-Exe",exe,
-+                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","480" if args.regions else "210",
++                "-Args",subprocess.list2cmdline(argv[1:]),"-Seconds","480" if args.regions or args.sweep else "210",
 +                "-ShotDir",tmp,"-ShotEvery","30","-StopFile",stop])
 +            c = HarnessClient.connect_with_retry(inst.port,total_timeout=45,
 +                is_alive=lambda:child.poll() is None, timeout=15)
@@ -6775,6 +6993,13 @@ index 0000000..2862dee
 +                    if time.monotonic()>deadline:
 +                        raise RuntimeError("match start timeout")
 +                    time.sleep(.1)
++                if args.offline_replay:
++                    import offline_replay
++                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port))
++                    args.output.write_text(json.dumps(result,indent=2)+"\n")
++                    if not result["matched"]:
++                        raise RuntimeError("corrected branch differed from clean play")
++                    return
 +                for port in (0,1):
 +                    c.pad_script(port,[{"buttons":["A"],"hold":4},{"hold":7},
 +                                       {"buttons":["X"],"hold":2},{"hold":6}]*20)
