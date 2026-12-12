@@ -238,13 +238,16 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
-            subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
+            process=subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
                             "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-                            "-StopFile",stop,"-Seconds","360" if game or rematch else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out,*(["-Rematch"] if rematch else [])],check=True)
+                            "-StopFile",stop,"-Seconds","360" if game or rematch else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out,*(["-Rematch"] if rematch else [])],check=False)
             if desktop and not i and stop.is_file():
                 (evidence/"native-stopped").touch()
             time.sleep(2)  # Allow the stopped process to release shader files.
             log=(user/"Logs/dolphin.log").read_text(errors="replace")
+            from guest_fault import capture
+            capture(log,out)
+            process.check_returncode()
             if game or (desktop and "--full-set" in sys.argv):
                 found=re.findall(r"\[BO-Result\] id=([^\s]{1,127}) port=([12])",log)
                 if len(found)==(2 if rematch else 1) and len(set(found))==1:

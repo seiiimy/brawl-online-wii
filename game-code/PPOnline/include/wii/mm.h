@@ -3,6 +3,8 @@ namespace wii {
 struct Identity {
     const char *uid, *playKey, *connectCode, *displayName;
     const char *version, *engineVersion, *game;
+    // Optional lower-case hex Ed25519 public key. Never include the private seed.
+    const char *chatKey = nullptr;
 };
 enum Request { Hello, Unranked, Direct };
 // Encode a normalized ASCII connect code into caller-owned bytes. Zero on failure.

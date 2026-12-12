@@ -17,6 +17,23 @@ def boot_matches(stock,game):
     return not any(k in text for text in (stock,game) for k in
                    ("Invalid read","Invalid write","Unhandled Exception"))
 
+def samples(row, classic):
+    trace=row.get("trace",{})
+    pads=row.get("pads",{})
+    timing=row.get("timing",{})
+    return (trace.get("fighterChecks",0)>0 and trace.get("missingFrames")==0
+            and trace.get("differences")==0 and trace.get("rngDifferences")==0
+            and pads.get("compared",0)>=360 and pads.get("firstMismatch",False) is None
+            and timing.get("early")==int(classic)
+            and (not classic or (timing.get("earlyTaken",0)>0 and timing.get("earlyQueued",0)>0)))
+
+def corrections(row):
+    if not row.get("predictionRequested") and "liveCorrections" not in row:
+        return True
+    stats=row.get("liveCorrections") or {}
+    return (0 < stats.get("replayed",0) <= stats.get("predicted",0)
+            and stats.get("peakTicks",0)>0 and stats.get("port") in (0,1))
+
 def check(path,baseline):
     stock=baseline.read_text(errors="replace")
     matrix=json.loads((path/"matrix.json").read_text())
@@ -41,7 +58,8 @@ def check(path,baseline):
               and "PASS verified "+expected+" stock result" in raw
               and "PASS both companion history views" in raw
               and "PASS both sessions retained" in raw
-              and all(g.get("timing",{}).get("early")==int("--classic" in flags) for g in r["games"]))
+              and corrections(r)
+              and all(samples(g,"--classic" in flags) for g in r["games"]))
         checks.append(dict(mode=expected,rounds=count,companionSignIn=login,
                            stockBootWarningsOnly=ready,matched=complete,
                            accountThroughResults=login and ready and complete,

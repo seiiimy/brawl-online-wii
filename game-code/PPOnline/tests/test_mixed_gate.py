@@ -7,6 +7,18 @@ import mixed_matrix as matrix
 
 
 class MixedGate(unittest.TestCase):
+    def test_disc_requires_actual_samples(self):
+        from disc_evidence import samples,corrections
+        game=dict(trace=dict(fighterChecks=740,missingFrames=0,differences=0,rngDifferences=0),
+                  pads=dict(compared=370,firstMismatch=None),
+                  timing=dict(early=1,earlyTaken=300,earlyQueued=301))
+        self.assertTrue(samples(game,True))
+        for section,key in (("trace","differences"),("pads","firstMismatch"),("timing","earlyTaken")):
+            self.assertFalse(samples({**game,section:{**game[section],key:0 if section=="timing" else 1}},True))
+        self.assertFalse(corrections(dict(predictionRequested=True)))
+        self.assertFalse(corrections(dict(liveCorrections=dict(replayed=0,predicted=10,peakTicks=20,port=0))))
+        self.assertTrue(corrections(dict(liveCorrections=dict(replayed=2,predicted=10,peakTicks=20,port=0))))
+
     def test_late_correction(self):
         log=("[BO-Wii] speculative tick=244 received=244 port=1\n"
              "[BO-Wii] resolved tick=244 replay=1 ticks=2387\n"

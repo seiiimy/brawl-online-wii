@@ -70,6 +70,18 @@ unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
     w.raw(R"(,"playKey":)"); w.quote(id.playKey);
     if (kind == Hello) {
         w.raw(R"(},"gameAlive":true)");
+        if(id.chatKey) {
+            for(unsigned i=0;i<64;++i) {
+                const char c=id.chatKey[i];
+                if(!((c>='0' && c<='9') || (c>='a' && c<='f'))) {
+                    *out=0;
+                    return 0;
+                }
+            }
+            if(id.chatKey[64]) { *out=0; return 0; }
+            w.raw(R"(,"chatKey":)");
+            w.quote(id.chatKey);
+        }
     } else {
         w.raw(R"(,"connectCode":)"); w.quote(id.connectCode);
         w.raw(R"(,"displayName":)"); w.quote(id.displayName);

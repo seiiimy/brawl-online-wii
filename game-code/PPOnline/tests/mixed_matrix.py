@@ -369,7 +369,7 @@ def main():
         row = summarize(proc.returncode, proc.stdout, args.sparse_audit, args.sparse_stress, args.correction_test, args.predict_test)
         if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
             raise RuntimeError("Unexpected desktop test build")
-        row.update(stage=stage, flags=flags)
+        row.update(stage=stage, flags=flags, predictionRequested=args.predict_test)
         if (not row["construction"] or any(game[0]!=stage for game in row["construction"])
                 or len(row["games"])!=(2 if args.rematch else 1)):
             row["passed"] = False

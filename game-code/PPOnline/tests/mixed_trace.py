@@ -61,6 +61,7 @@ def audit(evidence, *, replay_rows=None):
     if last<360:
         raise ValueError("insufficient mixed simulation evidence")
     mismatches=[]
+    detail={}
     random=[]
     missing=[]
     checks=0
@@ -83,11 +84,19 @@ def audit(evidence, *, replay_rows=None):
                 missing.append(frame)
                 continue
             checks+=1
-            if (pc[2],pc[1],*pc[3:6])!=fighters[key]+poses[key]:
+            expected=(pc[2],pc[1],*pc[3:6])
+            actual=fighters[key]+poses[key]
+            if expected!=actual:
+                if not mismatches:
+                    fields=("stocks","damageBits","xBits","yBits","action")
+                    detail={name:dict(desktop=d,wii=w)
+                            for name,d,w in zip(fields,expected,actual) if d!=w}
                 mismatches.append(key)
     trace=dict(first=first,last=last,fighterChecks=checks,missingFrames=len(set(missing)),
                 differences=len(mismatches),firstDifference=mismatches[:1],
                 rngDifferences=len(random),firstRngDifference=random[:1])
+    if detail:
+        trace["firstDifferenceFields"]=detail
     if deciding:
         trace["decidingFrames"]=deciding
     if conflict:
