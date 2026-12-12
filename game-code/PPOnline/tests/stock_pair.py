@@ -98,6 +98,17 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         red,blue=sorted((red,blue),key=lambda p:hashlib.sha256(uuid.UUID(p["uid"]).bytes).digest(),
                         reverse="--pc-host" in forced)
     if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
+    stages=[arg[8:] for arg in sys.argv if arg.startswith("--stage-")]
+    fixed=0
+    if stages:
+        value,=stages
+        fixed=int(value)
+        if fixed not in (1,2,3,4,5,6,9,12,13,28,31,33,35,45,46):
+            raise ValueError("not a legal Project+ fixture stage")
+    sixth="--variant-6" in sys.argv
+    if sixth and (fixed!=33 or "--wii-host" not in forced): raise ValueError("variant 6 requires stage 33")
+    if fixed and (not desktop or not forced):
+        raise ValueError("stage fixture requires an assigned host")
     mixed_classic=desktop and classic
     if mixed_classic:
         if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
@@ -158,7 +169,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
                         encoding="utf8")
             if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64s2x",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode()),"/Project+/pf/plugins/bo-test.bin")])
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -226,6 +237,10 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     if desktop:
         if "--desktop-menu" in sys.argv:
             log=(evidence/"0/network.log").read_text()
+            if fixed and f"desktop setup stage={fixed} " not in log:
+                raise ValueError("fixture stage was not selected")
+            if sixth and "construct stage=33 variant=6 " not in log:
+                raise ValueError("requested variant did not load")
             from desktop_peer import compare_setup
             size=compare_setup(log,(evidence/"desktop-key").read_text())
             hashes=set(re.findall(r"setup hash=([0-9a-f]{16})",log))

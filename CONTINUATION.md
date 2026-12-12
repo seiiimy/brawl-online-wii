@@ -35,6 +35,30 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 06:58 Phoenix
+
+Mirror Sarahkittyy's second seed at stMelee construction (REL 27,
+.text +0x238bdc). No serial reset there. Added selectable legal stages
+with --stage-33 etc. The stock test checks the stage actually played.
+The host-only --variant-6 test requires --wii-host --stage-33.
+Fixed fixture fields use the two bytes of existing tail padding.
+
+Smashville runs 54 and 55, Wii hosting, matched on variants 0 and 6.
+Run 56 with a desktop host in Direct at variant 6 matched with 213
+scheduler nodes and passed the short test. Run 57 used --pc-host
+--stage-33 --classic --jitter --stream --both-pads --full-set
+--check-companion. Both ended 4-0 after 238 relay drops. All 2,958
+fighter observations, RNGs and input records matched. Both UI history
+views showed one Wii badge. The three additional desktop menu warnings
+still failed the check. Repeat the actual Unranked desktop random pick
+from 52 when possible. Keep task validation strict.
+
+Run py -3.12 tests/mixed_matrix.py <new output folder> for a serial
+sweep. Each run has fresh local accounts. Keep raw logs outside Git.
+Use --desktop-host for Direct and --stages 1 33 to limit the selection.
+The separate WII_NATIVE=1 WII_STAGING=0 build linked successfully at
+403,360 bytes. It excludes staging gameplay and cannot be released.
+
 ### December 12 at 06:51 Phoenix
 
 The Windows source preview now has Account. See companion/README.md.

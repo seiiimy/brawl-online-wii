@@ -25,6 +25,7 @@ struct Fixture {
     unsigned version;
     unsigned seat;
     char uid[64],key[256],selfCode[9],peerCode[9],gameKey[64];
+    unsigned char stage,variant; // zero selects the original fixture default
 };
 Fixture cfg;
 Transport* udp;
@@ -75,7 +76,7 @@ void publish(PPOM::Session& shadow) {
 void desktopSetup() {
     if(room.state!=BothLocked) return;
     if(!room.agreed.configured) {
-        if(room.match.host) room.configure(0xfedcba98u,1,0);
+        if(room.match.host) room.configure(0xfedcba98u,cfg.stage,0);
         return;
     }
     static PPOM::Session shadow;
@@ -162,6 +163,13 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
+    if(cfg.stage) {
+        const unsigned char legal[]={1,2,3,4,5,6,9,12,13,28,31,33,35,45,46};
+        bool found=false;
+        for(auto stage:legal) if(stage==cfg.stage) found=true;
+        if(!found || cfg.version<19) return false;
+    } else cfg.stage=1;
+    if(cfg.variant && (cfg.stage!=33 || cfg.variant!=6)) return false;
     return ok && (cfg.version>=1 && cfg.version<=26) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
            !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
            !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
@@ -260,7 +268,7 @@ static EarlyPass early;
 static unsigned earlyQueued,earlyTaken;
 static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
 static bool usingClassic() {
-    return cfg.version>=25 || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
+    return (cfg.version>=25 && cfg.version<=26) || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
 }
 extern "C" void boRestorePads() {
     if(!activePads) return;
@@ -505,6 +513,19 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
     }
 }
 bool traceDesktop() { return cfg.version>=19; }
+// Mirror Sarahkittyy's second seed at stMelee construction. Earlier
+// scene setup can consume different draws before the stage is created.
+void stagingStage(unsigned char* init) {
+    if(cfg.version<19 || !menu.inRoom || !room.agreed.configured ||
+       !init || init[18] || init[19]!=room.agreed.setup.stage) return;
+    *(volatile unsigned*)0x805a00bc=room.seeds[0];
+    *(volatile unsigned*)0x805a0424=room.seeds[1];
+    *(volatile unsigned*)0x8059ff58=room.seeds[2];
+    const volatile unsigned char* file=(volatile unsigned char*)0x8053f000;
+    OSReport("[BO-Wii] construct stage=%u variant=%u STEX=%08x flags=%04x op=%u range=%u picked=%u\n",
+        init[19],init[20],*(volatile unsigned*)file,*(volatile unsigned short*)(file+0x14),
+        file[0x16],file[0x17],file[-0x7e]);
+}
 void stagingInit(unsigned char* init) {
     if(cfg.version<19 || !menu.inRoom) return;
     // Seed before scene creation as well as taking the validated host
@@ -514,6 +535,7 @@ void stagingInit(unsigned char* init) {
     *(volatile unsigned*)0x8059ff58=room.seeds[2];
     *(volatile unsigned*)0x8059c668=0x10000;
     if(room.match.host) {
+        if(cfg.variant==6 && init[18]==0 && init[19]==33) init[20]=6;
         memcpy(room.init,init,sizeof room.init);
         room.haveInit=true;
     } else {
@@ -734,7 +756,7 @@ void stagingTick(unsigned ms) {
         id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
             "0.1.0","dev",cfg.gameKey};
         const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-        attached=menu.attach(*udp,id,(cfg.version>=23 || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
+        attached=menu.attach(*udp,id,((cfg.version>=23 && cfg.version<=26) || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
         startTime=ms;
         OSReport("[BO-Wii] attached=%d\n",attached);
     }
@@ -751,7 +773,7 @@ void stagingTick(unsigned ms) {
     if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
         room.inputs.hint=hint;
         Pick p={};
-        p.ready=true; p.game=1; p.stage=1; p.kind=p.css=3; p.costume=2;
+        p.ready=true; p.game=1; p.stage=cfg.stage; p.kind=p.css=3; p.costume=2;
         if(usingClassic()) p.controls[59]=PPOM::PV_WII;
         room.select(p);
         OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);

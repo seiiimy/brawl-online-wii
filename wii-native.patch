@@ -985,7 +985,7 @@ index 132efa7..df860de 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..ebf31b0 100644
+index 63937a7..a0915d6 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -994,7 +994,7 @@ index 63937a7..ebf31b0 100644
  
 +#ifdef WII_STAGING
 +#include <OS/OSError.h>
-+namespace wii { bool traceDesktop(); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
++namespace wii { bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 +#endif
  namespace OnlineMatch {
  
@@ -1072,6 +1072,28 @@ index 63937a7..ebf31b0 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
+@@ -1855,8 +1911,21 @@ namespace OnlineMatch {
+     // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
+     PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
+ 
++#ifdef WII_STAGING
++    static void* (*s_stageConstructor)(void*,const char*,unsigned);
++    static void* constructStage(void* self,const char* name,unsigned kind)
++    {
++        u8* mm=gg(0x08);
++        if(mm && g_onlineCss && g_onlineMatchGame) wii::stagingStage(mm+8);
++        return s_stageConstructor(self,name,kind);
++    }
++#endif
+     void install(CoreApi* api)
+     {
++#ifdef WII_STAGING
++        api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
++                             (void**)&s_stageConstructor,27);
++#endif
+         api->syReplaceFuncRel(0x002466C0, reinterpret_cast<void*>(hkReadyGoProcess),
+                               (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
+         RedFlash::install(api);
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
 index 1710937..b446099 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
@@ -2726,10 +2748,10 @@ index 0000000..fbdc10c
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..df4bbfd
+index 0000000..24cc444
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,782 @@
+@@ -0,0 +1,804 @@
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/menu_key.h"
@@ -2757,6 +2779,7 @@ index 0000000..df4bbfd
 +    unsigned version;
 +    unsigned seat;
 +    char uid[64],key[256],selfCode[9],peerCode[9],gameKey[64];
++    unsigned char stage,variant; // zero selects the original fixture default
 +};
 +Fixture cfg;
 +Transport* udp;
@@ -2807,7 +2830,7 @@ index 0000000..df4bbfd
 +void desktopSetup() {
 +    if(room.state!=BothLocked) return;
 +    if(!room.agreed.configured) {
-+        if(room.match.host) room.configure(0xfedcba98u,1,0);
++        if(room.match.host) room.configure(0xfedcba98u,cfg.stage,0);
 +        return;
 +    }
 +    static PPOM::Session shadow;
@@ -2894,6 +2917,13 @@ index 0000000..df4bbfd
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
++    if(cfg.stage) {
++        const unsigned char legal[]={1,2,3,4,5,6,9,12,13,28,31,33,35,45,46};
++        bool found=false;
++        for(auto stage:legal) if(stage==cfg.stage) found=true;
++        if(!found || cfg.version<19) return false;
++    } else cfg.stage=1;
++    if(cfg.variant && (cfg.stage!=33 || cfg.variant!=6)) return false;
 +    return ok && (cfg.version>=1 && cfg.version<=26) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
 +           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
 +           !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
@@ -2992,7 +3022,7 @@ index 0000000..df4bbfd
 +static unsigned earlyQueued,earlyTaken;
 +static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
 +static bool usingClassic() {
-+    return cfg.version>=25 || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
++    return (cfg.version>=25 && cfg.version<=26) || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
 +}
 +extern "C" void boRestorePads() {
 +    if(!activePads) return;
@@ -3237,6 +3267,19 @@ index 0000000..df4bbfd
 +    }
 +}
 +bool traceDesktop() { return cfg.version>=19; }
++// Mirror Sarahkittyy's second seed at stMelee construction. Earlier
++// scene setup can consume different draws before the stage is created.
++void stagingStage(unsigned char* init) {
++    if(cfg.version<19 || !menu.inRoom || !room.agreed.configured ||
++       !init || init[18] || init[19]!=room.agreed.setup.stage) return;
++    *(volatile unsigned*)0x805a00bc=room.seeds[0];
++    *(volatile unsigned*)0x805a0424=room.seeds[1];
++    *(volatile unsigned*)0x8059ff58=room.seeds[2];
++    const volatile unsigned char* file=(volatile unsigned char*)0x8053f000;
++    OSReport("[BO-Wii] construct stage=%u variant=%u STEX=%08x flags=%04x op=%u range=%u picked=%u\n",
++        init[19],init[20],*(volatile unsigned*)file,*(volatile unsigned short*)(file+0x14),
++        file[0x16],file[0x17],file[-0x7e]);
++}
 +void stagingInit(unsigned char* init) {
 +    if(cfg.version<19 || !menu.inRoom) return;
 +    // Seed before scene creation as well as taking the validated host
@@ -3246,6 +3289,7 @@ index 0000000..df4bbfd
 +    *(volatile unsigned*)0x8059ff58=room.seeds[2];
 +    *(volatile unsigned*)0x8059c668=0x10000;
 +    if(room.match.host) {
++        if(cfg.variant==6 && init[18]==0 && init[19]==33) init[20]=6;
 +        memcpy(room.init,init,sizeof room.init);
 +        room.haveInit=true;
 +    } else {
@@ -3466,7 +3510,7 @@ index 0000000..df4bbfd
 +        id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
 +            "0.1.0","dev",cfg.gameKey};
 +        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-+        attached=menu.attach(*udp,id,(cfg.version>=23 || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        attached=menu.attach(*udp,id,((cfg.version>=23 && cfg.version<=26) || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
 +        startTime=ms;
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
@@ -3483,7 +3527,7 @@ index 0000000..df4bbfd
 +    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
 +        room.inputs.hint=hint;
 +        Pick p={};
-+        p.ready=true; p.game=1; p.stage=1; p.kind=p.css=3; p.costume=2;
++        p.ready=true; p.game=1; p.stage=cfg.stage; p.kind=p.css=3; p.costume=2;
 +        if(usingClassic()) p.controls[59]=PPOM::PV_WII;
 +        room.select(p);
 +        OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
@@ -4312,6 +4356,105 @@ index 0000000..188fa6e
 +        }
 +    }
 +}
+diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
+new file mode 100644
+index 0000000..2420b93
+--- /dev/null
++++ b/game-code/PPOnline/tests/mixed_matrix.py
+@@ -0,0 +1,93 @@
++"""Serial mixed-game tests using disposable accounts and controlled opponents.
++
++From PPOnline, after building the native staging REL and loopback services.
++Set the same environment as test_wii_staging.py. Keep raw evidence local.
++"""
++import argparse
++from hashlib import sha256
++import json
++import os
++from pathlib import Path
++import re
++import subprocess
++import sys
++from mixed_trace import audit, pad_checks
++
++STAGES = (1, 2, 3, 4, 5, 6, 9, 12, 13, 28, 31, 33, 35, 45, 46)
++
++
++def summarize(code, raw):
++    rec = dict(exitCode=code, passed=False)
++    found = re.search(r"^Evidence (.+)$", raw, re.M)
++    if not found:
++        raise RuntimeError("Staging failed before launching a pair. Inspect the local log.")
++    ev = Path(found[1])
++    log = (ev / "0/network.log").read_text()
++    rec["desktopWarningPCs"] = sorted(set(re.findall(
++        r"PC = (0x[0-9a-fA-F]{8})", "\n".join(x for x in raw.splitlines() if x.startswith("Desktop memory ")))))
++    rec["nativeFault"] = any(x in log for x in ("Unhandled Exception", "Invalid read", "Invalid write")) or "Wii memory fault" in raw
++    rec["taskMismatch"] = "task mismatch" in log
++    rec["gameSet"] = "Desktop end " in raw and "final frame=" in log
++    rec["history"] = "four histories" in raw
++    rec["sessions"] = "PC survives game logout" in raw
++    rec["classic"] = "Classic tick, early used and queued" in raw
++    rec["construction"] = [list(map(int,x)) for x in re.findall(r"construct stage=(\d+) variant=(\d+)", log)]
++    rec["relay"] = [list(map(int,x)) for x in re.findall(
++        r"Relay packets to each side and dropped \[(\d+), (\d+), (\d+)\]", raw)]
++    rec["waits"] = [list(map(int,x)) for x in re.findall(
++        r"control tick=(\d+) .*?waited=(\d+) totalMs=(\d+) peakMs=(\d+)", log)]
++    try:
++        trace = rec["trace"] = audit(ev)
++        pads = rec["pads"] = pad_checks(ev)
++        rec["sampleAgreement"] = (not any(trace[k] for k in ("differences", "missingFrames", "rngDifferences"))
++                                  and pads["firstMismatch"] is None and pads["compared"] >= 360)
++    except (ValueError, KeyError, IndexError, OSError):
++        rec["sampleAgreement"] = False
++    rec["passed"] = bool(code == 0 and rec["sampleAgreement"] and rec["sessions"]
++                          and not rec["nativeFault"] and "PASS desktop barrier" in raw)
++    return rec
++
++
++def main():
++    parser = argparse.ArgumentParser()
++    parser.add_argument("out", type=Path)
++    parser.add_argument("--stages", nargs="+", type=int, choices=STAGES, default=STAGES)
++    parser.add_argument("--full-set", action="store_true")
++    parser.add_argument("--desktop-host", action="store_true", help="Use Direct for desktop host picks")
++    args = parser.parse_args()
++    args.out.mkdir(parents=True, exist_ok=False)
++    rel = Path(os.environ["PPHARNESS_PLUGIN"])
++    digest = sha256(rel.read_bytes()).hexdigest()
++    results = []
++    for i, stage in enumerate(args.stages):
++        if sha256(rel.read_bytes()).hexdigest() != digest:
++            raise RuntimeError("Staging build changed during the matrix")
++        flags = ["--stock", "--new-accounts", "--desktop", "--desktop-menu", "--stream",
++                 "--both-pads", f"--stage-{stage}"]
++        flags.extend(["--pc-host"] if args.desktop_host else ["--wii-host", "--unranked"])
++        if i & 1:
++            flags.append("--classic")
++        if i & 2:
++            flags.append("--jitter")
++        if args.full_set:
++            flags.append("--full-set")
++        print(f"Starting stage {stage}", flush=True)
++        proc = subprocess.run([sys.executable, "-u", "tests/test_wii_staging.py", *flags],
++                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
++                              encoding="utf8", errors="replace", env=dict(os.environ, PYTHONUTF8="1"))
++        (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
++        row = summarize(proc.returncode, proc.stdout)
++        row.update(stage=stage, flags=flags)
++        if not row["construction"] or row["construction"][0][0] != stage:
++            row["passed"] = False
++        results.append(row)
++        path = args.out / "matrix.json"
++        path.with_suffix(".tmp").write_text(json.dumps(dict(rel=digest, results=results), indent=2)+"\n")
++        path.with_suffix(".tmp").replace(path)
++        print(stage, "pass", row["passed"], "samples agree", row["sampleAgreement"],
++              "native fault", row["nativeFault"], "scheduler mismatch", row["taskMismatch"], flush=True)
++    return int(not all(x["passed"] for x in results))
++
++
++if __name__ == "__main__":
++    sys.exit(main())
 diff --git a/game-code/PPOnline/tests/mixed_trace.py b/game-code/PPOnline/tests/mixed_trace.py
 new file mode 100644
 index 0000000..94d5353
@@ -4775,10 +4918,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..619630d
+index 0000000..9e591e4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,279 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -4879,6 +5022,17 @@ index 0000000..619630d
 +        red,blue=sorted((red,blue),key=lambda p:hashlib.sha256(uuid.UUID(p["uid"]).bytes).digest(),
 +                        reverse="--pc-host" in forced)
 +    if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
++    stages=[arg[8:] for arg in sys.argv if arg.startswith("--stage-")]
++    fixed=0
++    if stages:
++        value,=stages
++        fixed=int(value)
++        if fixed not in (1,2,3,4,5,6,9,12,13,28,31,33,35,45,46):
++            raise ValueError("not a legal Project+ fixture stage")
++    sixth="--variant-6" in sys.argv
++    if sixth and (fixed!=33 or "--wii-host" not in forced): raise ValueError("variant 6 requires stage 33")
++    if fixed and (not desktop or not forced):
++        raise ValueError("stage fixture requires an assigned host")
 +    mixed_classic=desktop and classic
 +    if mixed_classic:
 +        if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
@@ -4939,7 +5093,7 @@ index 0000000..619630d
 +                        "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
 +                        encoding="utf8")
 +            if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64s2x",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode()),"/Project+/pf/plugins/bo-test.bin")])
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
@@ -5007,6 +5161,10 @@ index 0000000..619630d
 +    if desktop:
 +        if "--desktop-menu" in sys.argv:
 +            log=(evidence/"0/network.log").read_text()
++            if fixed and f"desktop setup stage={fixed} " not in log:
++                raise ValueError("fixture stage was not selected")
++            if sixth and "construct stage=33 variant=6 " not in log:
++                raise ValueError("requested variant did not load")
 +            from desktop_peer import compare_setup
 +            size=compare_setup(log,(evidence/"desktop-key").read_text())
 +            hashes=set(re.findall(r"setup hash=([0-9a-f]{16})",log))

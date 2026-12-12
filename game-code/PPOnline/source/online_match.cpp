@@ -49,7 +49,7 @@ extern "C" {
 
 #ifdef WII_STAGING
 #include <OS/OSError.h>
-namespace wii { bool traceDesktop(); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
+namespace wii { bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
 
@@ -1911,8 +1911,21 @@ namespace OnlineMatch {
     // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
     PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
 
+#ifdef WII_STAGING
+    static void* (*s_stageConstructor)(void*,const char*,unsigned);
+    static void* constructStage(void* self,const char* name,unsigned kind)
+    {
+        u8* mm=gg(0x08);
+        if(mm && g_onlineCss && g_onlineMatchGame) wii::stagingStage(mm+8);
+        return s_stageConstructor(self,name,kind);
+    }
+#endif
     void install(CoreApi* api)
     {
+#ifdef WII_STAGING
+        api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
+                             (void**)&s_stageConstructor,27);
+#endif
         api->syReplaceFuncRel(0x002466C0, reinterpret_cast<void*>(hkReadyGoProcess),
                               (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
         RedFlash::install(api);
