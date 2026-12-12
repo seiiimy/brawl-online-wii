@@ -17,7 +17,7 @@ import threading
 from contextlib import contextmanager
 
 @contextmanager
-def relay(enabled):
+def relay(enabled,mixed=False):
     """Private loopback only. Delay, reorder and discard short bursts."""
     if not enabled:
         yield
@@ -26,7 +26,7 @@ def relay(enabled):
     stats=[0,0,0]
     rng=random.Random(3107)
     ip="127.0.0.1"
-    clients=[(ip,43321),(ip,43322)]
+    clients=[(ip,43321),None if mixed else (ip,43322)]
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
         pair=[a,b]
         for i,sock in enumerate(pair):
@@ -44,7 +44,9 @@ def relay(enabled):
                         data,source=sock.recvfrom(2048)
                     except ConnectionResetError:
                         continue
-                    if source!=clients[1-i]:
+                    if mixed and i==0 and clients[1] is None and source[0]==ip and source[1]>=1024:
+                        clients[1]=source
+                    if clients[i] is None or source!=clients[1-i]:
                         continue
                     stats[i]+=1
                     if stats[i]%101 in (75,76):
@@ -95,7 +97,12 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         import uuid,hashlib
         red,blue=sorted((red,blue),key=lambda p:hashlib.sha256(uuid.UUID(p["uid"]).bytes).digest(),
                         reverse="--pc-host" in forced)
-    if desktop and (classic or game or scene or controllers or jitter): raise ValueError("desktop lobby only")
+    if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
+    mixed_classic=desktop and classic
+    if mixed_classic:
+        if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
+            raise ValueError("Classic mixed mode needs active streaming")
+        classic=False
     controllers=controllers or classic
     if controllers and not game: raise ValueError("controller sampling requires --game")
     scene=scene or game
@@ -110,7 +117,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
     identities=[None,None]
     stop=evidence/"finished"
     control="--desktop-control" in sys.argv
-    if control and (not desktop or "--desktop-menu" not in sys.argv or forced):
+    if control and (not desktop or "--desktop-menu" not in sys.argv or forced or jitter):
         raise ValueError("desktop control requires two automatic desktop seats")
     def seat(i):
         if control:
@@ -145,13 +152,13 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 (user/"Config/GCPadNew.ini").write_text(
                     "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
                     f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
-                if classic and i:
+                if mixed_classic or (classic and i):
                     (user/"Config/WiimoteNew.ini").write_text(
                         "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
                         "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
                         encoding="utf8")
             if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64s2x",(19 if desktop else 1)+int(unranked)+2*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode()),"/Project+/pf/plugins/bo-test.bin")])
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64s2x",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode()),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -168,13 +175,13 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                      ("[BO-Wii]","[PPOnline]","SO_BIND","SO_SOCKET","SO_SENDTO","Invalid","invalid","Exception","Access","Warning")) and auth["playKey"] not in l]
             (out/"network.log").write_text("\n".join([l for l in relevant if "[BO-Wii]" in l or "[PPOnline]" in l or "Exception" in l or "Warning" in l]),encoding="utf8")
             print(i,[l for l in relevant if "[BO-Wii]" in l][:20],flush=True)
-            if controllers:
+            if controllers or mixed_classic:
                 from check_match import validate_control
                 if "control tick=600 " not in log: raise ValueError("missing controlled prediction data")
                 validate_control(log)
-                if classic and i and "device tick=600 type=1 error=0" not in log:
+                if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in log:
                     raise ValueError("Classic Controller not connected")
-                if classic and i:
+                if mixed_classic or (classic and i):
                     commits=re.findall(r"early tick=(\d+) used=(\d+) queued=(\d+)",log)
                     if not commits or min(map(int,commits[-1]))<1:
                         raise ValueError("no early Classic Controller input confirmed")
@@ -205,7 +212,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 return False
             # An on-time peer can consume every pad without a correction.
             return any("verified=600" in l and " hints=0" not in l for l in relevant)
-    with relay(jitter), ThreadPoolExecutor(2) as pool:
+    with relay(jitter,desktop), ThreadPoolExecutor(2) as pool:
         ok=list(pool.map(seat,(0,1)))
     if control:
         if not all(ok):
@@ -231,6 +238,10 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 print("Desktop fighter comparison",trace,flush=True)
                 pads=pad_checks(evidence)
                 print("Desktop controller comparison",pads,flush=True)
+                if "--full-set" in sys.argv:
+                    deciding=int((evidence/"desktop-set").read_text())
+                    if deciding<360 or pads["compared"]<=deciding:
+                        raise ValueError("missing deciding frame inputs")
                 if pads["compared"]<360 or pads["firstMismatch"] is not None:
                     raise ValueError("controller parity failed")
                 if trace["missingFrames"] or trace["differences"] or trace["rngDifferences"]:

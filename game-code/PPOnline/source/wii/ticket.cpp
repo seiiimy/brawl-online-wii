@@ -15,6 +15,9 @@ unsigned clockMs, since, length;
 TicketState state;
 char request[2048], account[128];
 Match result;
+#ifdef WII_STAGING
+bool mixedRelay;
+#endif
 void copyBytes(void* dst, const void* src, unsigned n) {
     for(unsigned i=0;i<n;++i) ((unsigned char*)dst)[i]=((const unsigned char*)src)[i];
 }
@@ -120,6 +123,14 @@ TicketState beginTicket(Transport& net,unsigned now,const Identity& user,Request
     clockMs=since=now;
     if(net.state()!=Searching || (mode!=Direct && mode!=Unranked)) return finish(IoError);
     transport=&net;
+#ifdef WII_STAGING
+    {
+    const char* fixture="127.0.0.1:43331";
+    unsigned i=0;
+    if(lan) while(fixture[i] && lan[i]==fixture[i]) ++i;
+    mixedRelay=lan && !fixture[i] && !lan[i];
+    }
+#endif
     length=encode(request,sizeof(request),user,mode,lan,code,count);
     if(!length) return finish(IoError);
     unsigned i=0;
@@ -224,6 +235,14 @@ TicketState pollTicket(unsigned now) {
             if(next==Matched) {
                 enet_host_flush(host);
                 finish(Draining);
+#ifdef WII_STAGING
+                // Only the disposable loopback relay fixture advertises
+                // port 43331 from a local port 43321. Keep production and
+                // non-loopback peer addresses untouched.
+                if(transport->server.same({0x7f000001,43314}) &&
+                   transport->port==43321 && mixedRelay && result.opponent.ip==0x7f000001)
+                    result.opponent.port=43332;
+#endif
                 if(!transport->handoff(result.opponent)) state=IoError;
                 return state;
             }

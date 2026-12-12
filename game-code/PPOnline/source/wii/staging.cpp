@@ -162,7 +162,7 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
-    return ok && (cfg.version>=1 && cfg.version<=20) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
+    return ok && (cfg.version>=1 && cfg.version<=26) && cfg.seat<2 && cfg.uid[0] && cfg.key[0] &&
            !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
            !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
 }
@@ -259,18 +259,21 @@ static unsigned passSent;
 static EarlyPass early;
 static unsigned earlyQueued,earlyTaken;
 static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
+static bool usingClassic() {
+    return cfg.version>=25 || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
+}
 extern "C" void boRestorePads() {
     if(!activePads) return;
     if(cfg.version>=11) {
         unsigned n=published+1;
         Sample& s=samples[n&1];
         asm volatile("mftb %0":"=r"(s.at));
-        memcpy(s.pad.data,(void*)(cfg.version>=15 && cfg.seat?0x805bae00:0x805bad00),64);
+        memcpy(s.pad.data,(void*)(usingClassic()?0x805bae00:0x805bad00),64);
         asm volatile("sync" ::: "memory");
         published=n;
         unsigned committed;
-        if(cfg.version>=15 && cfg.seat && early.capture(s.at,fieldTicks,s.pad,committed)) {
-            if(udp->queueEarly(link1v1.peer,committed,early.candidate.data))
+        if(usingClassic() && early.capture(s.at,fieldTicks,s.pad,committed)) {
+            if(udp->queueEarly(link1v1.peer,committed,early.candidate[committed&1].data))
                 __atomic_store_n(&earlyQueued,earlyQueued+1,__ATOMIC_RELEASE);
         }
         unsigned target=__atomic_load_n(&hintTarget,__ATOMIC_ACQUIRE);
@@ -422,6 +425,18 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
         memcpy(key+34+4*i,p+4,2);
     }
     memcpy(key+48,pads,48);
+    // Match Sarahkittyy's SetupKey. Fold the active Wii layout into the
+    // corresponding unused GC slot, preserving the fixed 48-byte key.
+    for(unsigned pad=0;pad<4;++pad) {
+        for(unsigned slot=0;slot<4;++slot) {
+            if(pads[0xb5+slot]!=pad+4) continue;
+            auto digest=XXH3_128bits(pads+0x30+pad*0x21,0x21);
+            unsigned char* dest=key+48+12*pad;
+            for(unsigned k=0;k<8;++k) dest[k]=digest.high64>>(56-8*k);
+            for(unsigned k=0;k<4;++k) dest[8+k]=digest.low64>>(56-8*k);
+            break;
+        }
+    }
     memcpy(key+96,pads+0xb5,4);
     memcpy(key+100,rules,16);
     key[112]=0;
@@ -581,7 +596,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     Link::Pad earlyPad;
     unsigned due;
     asm volatile("mftb %0":"=r"(due));
-    bool classic=cfg.version>=15 && cfg.seat;
+    bool classic=usingClassic();
     bool taken=classic && early.take(target+2,earlyPad);
     if(taken) ++earlyTaken;
     if(live) {
@@ -605,7 +620,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         unsigned f=stream.submitted-first;
         // A and jump pulses with press and release edges. Keep the pads
         // neutral during the countdown. Stick direction alternates.
-        if(cfg.version>=15 && cfg.seat) p.data[63]=1;
+        if(usingClassic()) p.data[63]=1;
         if(live && f>=120) {
             p=taken?earlyPad:latest.pad;
             p.data[0x39]=p.data[0x3a]=p.data[0x3b]=0;
@@ -719,7 +734,7 @@ void stagingTick(unsigned ms) {
         id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
             "0.1.0","dev",cfg.gameKey};
         const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-        attached=menu.attach(*udp,id,(cfg.version==3 || cfg.version==4 || (cfg.version>=7 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
+        attached=menu.attach(*udp,id,(cfg.version>=23 || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
         startTime=ms;
         OSReport("[BO-Wii] attached=%d\n",attached);
     }
@@ -737,6 +752,7 @@ void stagingTick(unsigned ms) {
         room.inputs.hint=hint;
         Pick p={};
         p.ready=true; p.game=1; p.stage=1; p.kind=p.css=3; p.costume=2;
+        if(usingClassic()) p.controls[59]=PPOM::PV_WII;
         room.select(p);
         OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
     }

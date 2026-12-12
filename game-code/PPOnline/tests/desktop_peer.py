@@ -60,6 +60,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         shots.mkdir()
         env=os.environ.copy()
         if "--stream" in sys.argv:
+            env["PPR_GPRB_RNG_LOG"]="1"
             env["PPR_GPRB_PASS_LOG"]=str(evidence/"pc-passes.bin")
         child=subprocess.Popen(["powershell.exe","-NoProfile","-File",runner,"-Exe",args[0],
                     "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","180","-ShotDir",shots,"-ShotEvery","8",
@@ -126,7 +127,10 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                     if phase=="running" and phase not in phases and "--both-pads" in sys.argv:
                         # Use the isolated harness controller. Keep the desktop
                         # fighter on stage while the Wii pad crosses the arena.
-                        c.pad_script(0,([{"buttons":["A"],"hold":3},{"hold":17},
+                        if "--desktop-control" in sys.argv and evidence.name=="desktop-0":
+                            c.pad_script(0,[{"main":[240,128],"hold":90},{"hold":10}]*42)
+                        else:
+                            c.pad_script(0,([{"buttons":["A"],"hold":3},{"hold":17},
                                          {"buttons":["X"],"hold":2},{"hold":15},
                                          {"buttons":["A"],"hold":2},{"hold":35}]*50))
                     if status.get("desynced") or status.get("session_desyncs"):
@@ -146,6 +150,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                     if full and "running" in phases and phase!="running":
                         trace=c.call("frame_trace",since=120)["rows"]
                         if trace: (evidence/"frames.json").write_text(json.dumps(trace))
+                        (evidence/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
                         print("Desktop end",phase,last_game,status.get("end_reason"),status.get("game_set_frame"),status.get("end_game_frame"),flush=True)
                         time.sleep(3)
                         return (phase in ("ended","connected") and last_game>=360 and
@@ -190,6 +195,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         log=user/"Logs/dolphin.log"
         if log.exists():
             lines=log.read_text(errors="replace").splitlines()
+            rng=[x.split("gprb rng: ")[1] for x in lines if "gprb rng: frame " in x]
+            if rng: (evidence/"desktop-rng").write_text("\n".join(rng))
             for x in lines:
                 if any(key in x for key in ("init block differs","waiting for the host","at the barrier","setup from the host")):
                     print("Desktop setup",x[:128])

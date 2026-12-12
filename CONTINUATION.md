@@ -35,6 +35,48 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 06:43 Phoenix
+
+Use --classic --stream --both-pads with the desktop fixture for Wii
+Classic Controller input. The setup key now incorporates the active Wii
+layout as in Sarahkittyy's desktop SetupKey. The staging pad hook can
+commit either of two consecutive early reads. The next iteration carries
+the second read and forbids a replacement. Tests include 10,000
+two-window cases. The fixture assumes nominal field timing and two
+effective Gekko delay frames. Dynamic pacing and native rollback remain
+open. A queue publication does not establish on-time delivery.
+
+Run 48 finished PC-hosted Direct with a Classic Controller. The desktop
+reported the same winner and stage, history and logout checks passed.
+By tick 1200 the Wii had consumed 1,081 early pads. Suggestions helped
+101 of 102 repeat-last errors and introduced none. The independent audit
+now begins at frame 121 instead of 180, and checks the desktop's deciding
+frame plus the 120-frame countdown against the native Game Set frame.
+Run 49 used --jitter with --wii-host --unranked --classic. Its local
+UDP relay introduced 15 to 45 ms delay, reordering and 112 drops. The
+clients agreed on 724 input frames. The Wii still waited on 220 ticks
+by tick 600. No WAN or physical wireless link has been tested.
+
+Run 51 repeated the impaired Classic test through Game Set, 0-4.
+The clients agreed on all 3,354 fighter samples, 1,677 RNG triples
+and 1,679 pad records after 284 UDP drops. Histories, badges and
+independent logout passed. Waits occurred on 771 ticks by tick 1200
+with a 61 ms peak. The desktop warning gate still failed.
+
+Control run 50 used --desktop-control --unranked --full-set --stream
+--both-pads with two installed desktop clients. Both ended at 930.
+Both raised all three additional return-to-menu warnings from 37, 44
+and 48. Keep these visible for upstream investigation. No exemption is
+made for them. The extra Direct warning 0x806bf3b8 remains unexplained.
+
+Run py -3.12 tests/replay_captures.py <evidence directories> from PPOnline
+with g++ on PATH. It verifies the corrected controller records against
+native hashes, then exercises the rollback module with a checksum state
+for deterministic comparisons. Runs 37, 44, 48 and 49 each passed 512
+variations of arrival time, temporary loss, hint accuracy and local player
+assignment, including corrections seven frames deep. These are input
+replays. They do not run the game's fighters or establish Wii rollback.
+
 ### December 12 at 06:34 Phoenix
 
 Both hosts now reach gameplay. Replace --pc-host with --wii-host to

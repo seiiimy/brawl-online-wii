@@ -120,6 +120,22 @@ int main() {
         early.arm(f,t);
         assert(!early.take(f,booked) && !early.capture(t+1,field,sample,accepted));
     }
+    for(unsigned f=3;f<20003;f+=2) {
+        unsigned t=rng(),accepted=0;
+        const unsigned field=1013513;
+        early.arm(f,t);
+        sample.data[48]=1;
+        assert(!early.capture(t+field+1,field,sample,accepted));
+        assert(early.capture(t+field,field,sample,accepted) && accepted==f);
+        sample.data[48]=2;
+        assert(early.capture(t+2*field,field,sample,accepted) && accepted==f+1);
+        assert(!early.capture(t+2*field,field,sample,accepted));
+        assert(early.take(f,booked) && booked.data[48]==1);
+        early.arm(f+1,t+field);
+        assert(!early.capture(t+field+1,field,sample,accepted));
+        assert(early.take(f+1,booked) && booked.data[48]==2);
+        assert(!early.take(f+1,booked));
+    }
     unsigned frameUnsigned=0;
     early.arm(12,0);
     sample.data[56]=255;
@@ -145,4 +161,4 @@ int main() {
     subprocess.run(["g++","-std=c++17","-O2","-Iinclude",cpp,"source/wii/inputs.cpp",
                     "source/wii/udp.cpp","source/wii/link.cpp","-o",exe],check=True)
     subprocess.run([exe],check=True)
-    print("PASS 100000 Dolphin wire round trips, 10000 early commits, queue reserve, malformed inputs and early timing boundaries")
+    print("PASS 100000 Dolphin wire round trips, 10000 early commits, 10000 two-field carry tests, queue reserve, malformed inputs and early timing boundaries")

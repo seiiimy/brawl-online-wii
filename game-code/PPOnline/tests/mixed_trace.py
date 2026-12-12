@@ -23,6 +23,9 @@ def audit(evidence):
     if results:
         (f,stage,a,b,da,db),=results
         final=int(f)
+        marker=evidence/"desktop-set"
+        if marker.exists() and int(marker.read_text())+120!=final:
+            raise ValueError("different deciding frames")
         pc=desktop[final][11]
         if (pc[2],pc[8],pc[1],pc[7])!=(int(a),int(b),int(da,16),int(db,16)):
             raise ValueError("different Game Set outcomes")
@@ -34,7 +37,7 @@ def audit(evidence):
         r"state frame=(\d+) rng=([a-f0-9]+),([a-f0-9]+),([a-f0-9]+)",log))
     # boLoopTick captures the RNG at entry to F (desktop end of F-1).
     # tickMatch captures fighters after simulation of F (desktop end of F).
-    first=180
+    first=121
     last=min(max(desktop),max(seeds))
     if final is not None:
         if last<final: raise ValueError("incomplete Game Set trace")
@@ -70,7 +73,7 @@ def audit(evidence):
                 differences=len(mismatches),firstDifference=mismatches[:1],
                 rngDifferences=len(random),firstRngDifference=random[:1])
 
-def pad_checks(evidence):
+def pad_checks(evidence,export=None):
     import struct
     path,=evidence.glob("pc-passes.bin*")
     data=path.read_bytes()
@@ -99,4 +102,6 @@ def pad_checks(evidence):
             hash_=((hash_^x)*16777619)&0xffffffff
         if hash_!=native[i]:
             return dict(compared=i+1,firstMismatch=i,resimulated=corrections)
+    if export is not None:
+        export.write_bytes(b"".join(confirmed[i] for i in range(count)))
     return dict(compared=count,firstMismatch=None,resimulated=corrections)
