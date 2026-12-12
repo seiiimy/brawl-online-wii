@@ -2,6 +2,7 @@
 #include "wii/ticket.h"
 #include "wii/setup.h"
 #include "wii/inputs.h"
+#include "wii/delay.h"
 
 namespace wii {
 // Ordinary 1v1 only. Numbered games share one connection.
@@ -40,6 +41,7 @@ struct Lobby {
     bool agrees(const Setup&) const;
     RoomState state;
     unsigned heard,sent,pingAt,rtt,pongs;
+    InputDelay timing;
     bool seen,inputsActive;
     bool connectInputs(unsigned magic,unsigned now);
     struct Probe { unsigned when; bool pending; unsigned char bytes[9]; } probes[8];

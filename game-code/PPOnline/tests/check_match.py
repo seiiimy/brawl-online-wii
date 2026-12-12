@@ -2,6 +2,26 @@
 from pathlib import Path
 import re
 
+def validate_substage(log, index):
+    loads=list(re.finditer(r"file stage=(\d+) substage=(\d+) index=(\d+)",log))
+    stage=re.search(r"construct stage=(\d+) variant=(\d+) STEX=53544558 flags=([0-9a-fA-F]+) op=(\d+) range=(\d+) picked=(\d+)",log)
+    if not stage:
+        if loads or "desktop setup stage=5 " in log:
+            raise ValueError("missing STEX construction evidence")
+        return
+    kind,variant,flags,operation,count,picked=stage.groups()
+    random_pick=not (int(flags,16)&0x28) and int(operation) not in (0,255) and int(count)>0
+    if not random_pick:
+        if loads:
+            raise ValueError("unexpected substage override")
+        return
+    if not loads or any(m.groups()!=(kind,variant,str(index)) or m.start()>stage.start() for m in loads):
+        raise ValueError("missing or inconsistent file selection before stage construction")
+    if variant!=picked or int(picked)>=int(count):
+        raise ValueError("constructed substage disagrees with the selected file")
+    print("Verified file stage",kind,"variant",variant,"index",index,flush=True)
+
+
 def validate_control(log):
     controls=re.findall(r"control tick=(\d+) repeat=(\d+) helped=(\d+) hurt=(\d+) waited=(\d+) totalMs=(\d+) peakMs=(\d+)",log)
     samples=re.findall(r"samples tick=(\d+) reads=(\d+) changes=(\d+) hints=(\d+) misses=(\d+) sent=(\d+)",log)

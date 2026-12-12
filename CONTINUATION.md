@@ -35,6 +35,54 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 08:59 Phoenix
+
+See input-timing-results.json. The first filtered build exposed the
+Mushroomy Kingdom startup failure from Sarahkittyy's issue 252. Run 89
+Unranked and run 90 Direct rematch disagreed only at byte 20 of 457
+setup bytes, in opposite directions. The PC host sent the right variant
+both times, then P+ chose a different file on the Wii.
+
+The new WII_STAGING hook runs at sora_melee .text +0x23f208 before the
+P+ file branch, using Sarahkittyy's seed and match index rule. Preserve
+fixed, dual-load and keep settings. Construction respects already loaded
+worlds. test_wii_inputs.py checks 65,536 flag and operation combinations,
+255 ranges and mismatch handling. validate_substage checks the file log
+against construction and the rematch index. No relaxation to the setup key.
+Staging request 515,940 bytes. Run 91 used the flags for run 83 with
+--stage-5. Both rounds loaded world index 1. All 6,154 fighter checks,
+3,081 inputs, RNG and history matched. Desktop warnings failed the run.
+Only desktop resimulated. The Wii waited for confirmed inputs.
+
+### December 12 at 08:50 Phoenix
+
+The staging game now chooses delay at each start from Sarahkittyy's
+GameplaySession.h profiles. Use --wii-delay=-1 for Aggressive, -2 Smooth,
+-3 zero, 0 Normal (default), or 1..9 fixed with a mixed pair. This is
+a harness setting only. Like desktop, each player chooses independently.
+The native Classic Controller uses its pad pass one frame early. A zero
+setting stays at zero. GameCube takes the full profile delay. Early
+bookings, fallback submits and midpoint hints all use the selected lead.
+No live delay changes or on-console UI are implemented.
+
+Run 87 repeated run 83 with Normal. 71 and 78 ms measured control RTT
+selected 1 and 2 frames, so the early Classic input leads were 0 and 1.
+All 6,764 fighter checks and 3,386 inputs matched. Run 88 removed
+--classic and added --wii-delay=-2. The GameCube pad used the full
+three frames in both games. All 6,716 fighter checks and 3,362 inputs
+matched. Both runs passed history and logout and failed desktop warnings.
+These runs used exponential smoothing before the burst filter was added.
+The first attempt at run 86 stopped at link time in the Windows no-CRT
+DLL. The test wrapper now supplies the required floating point marker.
+
+The newer filter uses the previous sample, excluding both neighbors of a
+gap under 50 ms and discarding RTT over 5 seconds. test_wii_inputs.py
+compiled the upstream filter and delay profile functions as the reference.
+100,000 ping samples and 130,013 setting cases passed, including clock
+wrap, two fields, timing boundaries and all fixed levels. The filtered
+staging REL requested 515,332 bytes, non-staging 433,156. The filter
+does not implement native fighter rollback or remove the need to wait.
+
 ### December 12 at 08:42 Phoenix
 
 Code aad5457. The latest six games used the same staging REL in stock

@@ -20,6 +20,8 @@ p=Path(temp.name)
                          "typedef unsigned long long u64; typedef long long s64; typedef double f64;")
 wrapper=p/"driver.cpp"
 wrapper.write_text(r"""
+// No CRT in the standalone Windows test DLL.
+extern "C" { int _fltused = 0; }
 #include "wii/menu.h"
 #include "wii/play.h"
 #include "wii/link.h"

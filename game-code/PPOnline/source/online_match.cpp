@@ -1942,6 +1942,22 @@ namespace OnlineMatch {
     PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
 
 #ifdef WII_STAGING
+    // Immediately after the call at 0x80949c18 the volatile registers
+    // are dead. Replay the displaced load and continue into the original
+    // P+ branch at 0x80949c20. The caller saves LR in its prologue.
+    __attribute__((naked)) void stageFileHook() {
+        asm volatile(
+            "lwz 3, 0x40(30)\n\t"
+            "lis 12, pponline_pinFile@ha\n\t"
+            "addi 12, 12, pponline_pinFile@l\n\t"
+            "mtctr 12\n\t"
+            "bctrl\n\t"
+            "lwz 3, 0x40(30)\n\t"
+            "lis 12, 0x8094\n\t"
+            "ori 12, 12, 0x9c20\n\t"
+            "mtctr 12\n\t"
+            "bctr\n\t");
+    }
     static void* (*s_stageConstructor)(void*,const char*,unsigned);
     static void* constructStage(void* self,const char* name,unsigned kind)
     {
@@ -1953,6 +1969,7 @@ namespace OnlineMatch {
     void install(CoreApi* api)
     {
 #ifdef WII_STAGING
+        api->sySimpleHookRel(0x0023f208,reinterpret_cast<void*>(stageFileHook),27);
         api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
                              (void**)&s_stageConstructor,27);
 #endif

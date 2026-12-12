@@ -1,3 +1,4 @@
+#include "wii/substage.h"
 #ifdef WII_STAGING
 #include "wii/menu.h"
 #include "wii/journal.h"
@@ -29,6 +30,7 @@ struct Fixture {
     unsigned char stage,variant; // zero selects the original fixture default
 };
 Fixture cfg;
+int delaySetting;
 bool rematch;
 Transport* udp;
 bool initialized,attached,requested;
@@ -170,6 +172,12 @@ bool loadFixture() {
     if(ok) memcpy(&cfg,p,sizeof(cfg));
     if(p) free(p);
     h.release();
+    if(ok) {
+        unsigned option=cfg.version>>16;
+        if(option>12) return false;
+        delaySetting=option>9?9-int(option):int(option);
+        cfg.version&=0xffff;
+    }
     if(ok && cfg.version>=275 && cfg.version<=282) {
         rematch=true;
         cfg.version-=256;
@@ -586,14 +594,21 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
     }
 }
 bool traceDesktop() { return cfg.version>=19; }
-// Mirror Sarahkittyy's second seed at stMelee construction. Earlier
-// scene setup can consume different draws before the stage is created.
+// Keep P+'s file selection in sync even before construction reseeds the RNG.
+extern "C" void pponline_pinFile(unsigned char* mm) {
+    if(cfg.version<19 || !menu.inRoom || !room.agreed.configured || !mm ||
+       mm[26] || mm[27]!=room.agreed.setup.stage) return;
+    if(pinSubstage((volatile unsigned char*)0x8053ef80,mm+8,room.seeds[0],true))
+        OSReport("[BO-Wii] file stage=%u substage=%u index=%u\n",mm[27],mm[28],room.index);
+}
+// Mirror Sarahkittyy's second seed at stMelee construction.
 void stagingStage(unsigned char* init) {
     if(cfg.version<19 || !menu.inRoom || !room.agreed.configured ||
        !init || init[18] || init[19]!=room.agreed.setup.stage) return;
     *(volatile unsigned*)0x805a00bc=room.seeds[0];
     *(volatile unsigned*)0x805a0424=room.seeds[1];
     *(volatile unsigned*)0x8059ff58=room.seeds[2];
+    pinSubstage((volatile unsigned char*)0x8053ef80,init,room.seeds[0],false);
     const volatile unsigned char* file=(volatile unsigned char*)0x8053f000;
     OSReport("[BO-Wii] construct stage=%u variant=%u STEX=%08x flags=%04x op=%u range=%u picked=%u\n",
         init[19],init[20],*(volatile unsigned*)file,*(volatile unsigned short*)(file+0x14),
@@ -705,7 +720,16 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     unsigned due;
     asm volatile("mftb %0":"=r"(due));
     bool classic=usingClassic();
-    bool taken=classic && early.take(target+2,earlyPad);
+    static unsigned lead,profile;
+    if(!tick) {
+        // Stock-to-stock fixtures keep their original two-frame delay.
+        profile=desktop?room.timing.frames(delaySetting):(classic?3:2);
+        lead=desktop?room.timing.lead(delaySetting,classic):2;
+        OSReport("[BO-Wii] delay setting=%d ping=%u frames=%u lead=%u early=%u\n",
+                 delaySetting,unsigned(room.timing.controlMs),profile,lead,unsigned(classic));
+    }
+    unsigned submission=target+lead;
+    bool taken=classic && early.take(submission,earlyPad);
     if(taken) ++earlyTaken;
     if(live) {
         if(tick==0) {
@@ -715,7 +739,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             passHints.clearGone=true;
         }
         // A pass after this snapshot belongs to the next submission.
-        __atomic_store_n(&hintTarget,tick>=119 && room.inputs.peerAccepts ? target+3 : 0u,__ATOMIC_RELEASE);
+        __atomic_store_n(&hintTarget,submission>=119 && room.inputs.peerAccepts ? submission+1 : 0u,__ATOMIC_RELEASE);
         Sample fresh;
         if(sampleLatest(fresh) && fresh.at!=latest.at) {
             if(fresh.pad.data[0x30]!=latest.pad.data[0x30] ||
@@ -723,7 +747,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             latest=fresh;
         }
     }
-    while(stream.submitted<=target+2) {
+    while(stream.submitted<=submission) {
         Link::Pad p={};
         unsigned f=stream.submitted-first;
         // A and jump pulses with press and release edges. Keep the pads
@@ -750,7 +774,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
         }
     }
-    if(classic && tick>=119) early.arm(target+3,due-fieldTicks/2);
+    if(classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
     unsigned start;
     asm volatile("mftb %0":"=r"(start));
     Link::Pad slots[2];

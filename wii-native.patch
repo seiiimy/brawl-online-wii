@@ -142,6 +142,67 @@ index 0000000..d7d60a7
 +#include <stdlib.h>
 +void* memcpy(void*, const void*, size_t);
 +void* memset(void*, int, size_t);
+diff --git a/game-code/PPOnline/include/wii/delay.h b/game-code/PPOnline/include/wii/delay.h
+new file mode 100644
+index 0000000..b5465e6
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/delay.h
+@@ -0,0 +1,55 @@
++#pragma once
++
++namespace wii {
++// Sarahkittyy's GameplaySession.h profile on the Wii pad thread.
++// Settings match the launcher: -3 zero, -2 Smooth, -1 Aggressive,
++// 0 Normal, 1..9 fixed. Each peer chooses its own delay before play.
++struct InputDelay {
++    double controlMs;
++    bool measured;
++    bool pending,burst;
++    unsigned lastAt,previous,held;
++    // PeerData::PongFilter excludes both neighbors of a short gap.
++    // Unsigned differences keep the filter valid across clock wrap.
++    bool pong(unsigned ms,unsigned at) {
++        if(ms>5000) return false;
++        bool close=pending && at-lastAt<50;
++        if(pending) {
++            if(close || burst) ++held;
++            else observe(previous);
++        }
++        pending=true;
++        previous=ms;
++        lastAt=at;
++        burst=close;
++        return true;
++    }
++    void observe(unsigned ms) {
++        controlMs=measured ? controlMs*0.8+double(ms)*0.2 : double(ms);
++        measured=true;
++    }
++    static unsigned depth(double ping,unsigned leave) {
++        double x=ping/(2*1000.0*1001.0/60000.0)-0.5-leave;
++        if(x>=9) return 9;
++        if(x<=1) return 1;
++        unsigned whole=unsigned(x);
++        return whole+(x>whole);
++    }
++    unsigned frames(int setting) const {
++        if(setting==-3) return 0;
++        if(setting>0 && setting<=9) return setting;
++        if(!measured) return 2;
++        double ping=controlMs+1000.0*1001.0/60000.0;
++        unsigned aggressive=depth(ping,3);
++        if(setting==-1) return aggressive;
++        unsigned normal=ping<90?1:ping<140?2:ping<190?3:4;
++        if(aggressive>normal) normal=aggressive;
++        if(setting==-2 && normal<depth(ping,0)) ++normal;
++        return normal;
++    }
++    unsigned lead(int setting,bool early) const {
++        unsigned delay=frames(setting);
++        return early && delay ? delay-1 : delay;
++    }
++};
++}
 diff --git a/game-code/PPOnline/include/wii/dol.inc b/game-code/PPOnline/include/wii/dol.inc
 new file mode 100644
 index 0000000..d2236e6
@@ -163,10 +224,10 @@ index 0000000..d2236e6
 +DOL(__dt__14gfFileIOHandleFv)
 diff --git a/game-code/PPOnline/include/wii/early.h b/game-code/PPOnline/include/wii/early.h
 new file mode 100644
-index 0000000..0c9e21e
+index 0000000..f64ba17
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/early.h
-@@ -0,0 +1,44 @@
+@@ -0,0 +1,48 @@
 +#pragma once
 +#include "wii/inputs.h"
 +#include "wii/link.h"
@@ -176,10 +237,12 @@ index 0000000..0c9e21e
 +// second field too. A delayed producer cannot publish after take().
 +struct EarlyPass {
 +    enum : unsigned { First=0x80000000u, Second=0x40000000u, Mask=0x3fffffffu };
-+    unsigned armed,window,carry;
++    unsigned armed,window,carry,delay;
 +    Link::Pad candidate[2];
-+    void arm(unsigned frame,unsigned start) {
-+        unsigned state=frame>=3 && frame<Mask?frame:0;
++    void arm(unsigned frame,unsigned start,unsigned profile=3) {
++        unsigned span=profile?profile:1;
++        unsigned state=profile<=9 && frame>=span && frame<Mask?frame:0;
++        __atomic_store_n(&delay,profile,__ATOMIC_RELAXED);
 +        if(state && state==carry) state|=First;
 +        carry=0;
 +        __atomic_store_n(&window,start,__ATOMIC_RELAXED);
@@ -190,9 +253,11 @@ index 0000000..0c9e21e
 +        unsigned first=state&Mask;
 +        if(!first || (state&Second) || pad.data[56] || pad.data[63]!=1) return false;
 +        int elapsed=int(at-__atomic_load_n(&window,__ATOMIC_RELAXED));
-+        // The fixture uses two Gekko delay frames (3 before early input).
++        unsigned profile=__atomic_load_n(&delay,__ATOMIC_RELAXED);
++        unsigned span=profile?profile:1;
++        if(first<span) return false;
 +        unsigned target=first+((state&First)?1:0);
-+        if(earlyTarget(first-3,target-1,3,elapsed,field)!=int(target)) return false;
++        if(earlyTarget(first-span,target-1,profile,elapsed,field)!=int(target)) return false;
 +        auto& out=candidate[target&1];
 +        out=pad;
 +        out.data[57]=out.data[58]=out.data[59]=0;
@@ -376,14 +441,15 @@ index 0000000..acf2aa9
 +}
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..b0bd60a
+index 0000000..033c360
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
-@@ -0,0 +1,60 @@
+@@ -0,0 +1,62 @@
 +#pragma once
 +#include "wii/ticket.h"
 +#include "wii/setup.h"
 +#include "wii/inputs.h"
++#include "wii/delay.h"
 +
 +namespace wii {
 +// Ordinary 1v1 only. Numbered games share one connection.
@@ -422,6 +488,7 @@ index 0000000..b0bd60a
 +    bool agrees(const Setup&) const;
 +    RoomState state;
 +    unsigned heard,sent,pingAt,rtt,pongs;
++    InputDelay timing;
 +    bool seen,inputsActive;
 +    bool connectInputs(unsigned magic,unsigned now);
 +    struct Probe { unsigned when; bool pending; unsigned char bytes[9]; } probes[8];
@@ -688,6 +755,30 @@ index 0000000..44e26b9
 +// number is private, only the controller family crosses the network.
 +bool selectFromGame(Lobby&,const PPOM::Local&,unsigned& seen);
 +bool stageSession(const Lobby& lobby, PPOM::Session& session);
++}
+diff --git a/game-code/PPOnline/include/wii/substage.h b/game-code/PPOnline/include/wii/substage.h
+new file mode 100644
+index 0000000..85e06d1
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/substage.h
+@@ -0,0 +1,18 @@
++#pragma once
++
++namespace wii {
++// Sarahkittyy's GameplaySession.cpp AgreedSubstage / PinSubstage.
++// Table begins 0x80 bytes before STEX. Preserve a world already loaded
++// so the barrier can detect a mismatch instead of relabeling its file.
++inline bool pinSubstage(volatile unsigned char* table, unsigned char* init,
++                        unsigned firstSeed, bool loading) {
++    const volatile unsigned char* file = table + 0x80;
++    if (file[0]!='S' || file[1]!='T' || file[2]!='E' || file[3]!='X' ||
++        table[0]!=init[18] || table[1]!=init[19] || (file[0x15]&0x28) ||
++        !file[0x16] || file[0x16]==0xff || !file[0x17]) return false;
++    unsigned char agreed = (firstSeed >> 8) % file[0x17];
++    if (loading || table[2]==0xff) table[2]=agreed;
++    init[20]=table[2];
++    return true;
++}
 +}
 diff --git a/game-code/PPOnline/include/wii/task_order.h b/game-code/PPOnline/include/wii/task_order.h
 new file mode 100644
@@ -1067,7 +1158,7 @@ index 132efa7..c2a22bc 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..ccf5888 100644
+index 63937a7..5b17895 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -1184,11 +1275,27 @@ index 63937a7..ccf5888 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1855,8 +1941,21 @@ namespace OnlineMatch {
+@@ -1855,8 +1941,38 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
 +#ifdef WII_STAGING
++    // Immediately after the call at 0x80949c18 the volatile registers
++    // are dead. Replay the displaced load and continue into the original
++    // P+ branch at 0x80949c20. The caller saves LR in its prologue.
++    __attribute__((naked)) void stageFileHook() {
++        asm volatile(
++            "lwz 3, 0x40(30)\n\t"
++            "lis 12, pponline_pinFile@ha\n\t"
++            "addi 12, 12, pponline_pinFile@l\n\t"
++            "mtctr 12\n\t"
++            "bctrl\n\t"
++            "lwz 3, 0x40(30)\n\t"
++            "lis 12, 0x8094\n\t"
++            "ori 12, 12, 0x9c20\n\t"
++            "mtctr 12\n\t"
++            "bctr\n\t");
++    }
 +    static void* (*s_stageConstructor)(void*,const char*,unsigned);
 +    static void* constructStage(void* self,const char* name,unsigned kind)
 +    {
@@ -1200,6 +1307,7 @@ index 63937a7..ccf5888 100644
      void install(CoreApi* api)
      {
 +#ifdef WII_STAGING
++        api->sySimpleHookRel(0x0023f208,reinterpret_cast<void*>(stageFileHook),27);
 +        api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
 +                             (void**)&s_stageConstructor,27);
 +#endif
@@ -1532,10 +1640,10 @@ index 0000000..2483376
 +}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..f3ffcde
+index 0000000..cecd5ec
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,380 @@
+@@ -0,0 +1,384 @@
 +#include "wii/lobby.h"
 +#include "wii/link.h"
 +namespace wii {
@@ -1735,6 +1843,7 @@ index 0000000..f3ffcde
 +    inputsActive=false; seen=false; cursor=0;
 +    for(auto& probe:probes) probe.pending=false;
 +    parts.mask=pongs=rtt=0;
++    timing=InputDelay{};
 +    heard=now; sent=now-50; pingAt=now-200;
 +    return true;
 +}
@@ -1839,9 +1948,12 @@ index 0000000..f3ffcde
 +                bool same=true;
 +                for(unsigned j=1;j<9;++j) if(probe.bytes[j]!=b[j]) same=false;
 +                if(same) {
-+                    rtt=now-probe.when;
-+                    ++pongs;
 +                    probe.pending=false;
++                    unsigned sample=now-probe.when;
++                    if(timing.pong(sample,now)) {
++                        rtt=timing.measured?unsigned(timing.controlMs):sample;
++                        ++pongs;
++                    }
 +                    break;
 +                }
 +            }
@@ -2906,10 +3018,11 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..9efa5a6
+index 0000000..8df0073
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,930 @@
+@@ -0,0 +1,954 @@
++#include "wii/substage.h"
 +#ifdef WII_STAGING
 +#include "wii/menu.h"
 +#include "wii/journal.h"
@@ -2941,6 +3054,7 @@ index 0000000..9efa5a6
 +    unsigned char stage,variant; // zero selects the original fixture default
 +};
 +Fixture cfg;
++int delaySetting;
 +bool rematch;
 +Transport* udp;
 +bool initialized,attached,requested;
@@ -3082,6 +3196,12 @@ index 0000000..9efa5a6
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
 +    if(p) free(p);
 +    h.release();
++    if(ok) {
++        unsigned option=cfg.version>>16;
++        if(option>12) return false;
++        delaySetting=option>9?9-int(option):int(option);
++        cfg.version&=0xffff;
++    }
 +    if(ok && cfg.version>=275 && cfg.version<=282) {
 +        rematch=true;
 +        cfg.version-=256;
@@ -3498,14 +3618,21 @@ index 0000000..9efa5a6
 +    }
 +}
 +bool traceDesktop() { return cfg.version>=19; }
-+// Mirror Sarahkittyy's second seed at stMelee construction. Earlier
-+// scene setup can consume different draws before the stage is created.
++// Keep P+'s file selection in sync even before construction reseeds the RNG.
++extern "C" void pponline_pinFile(unsigned char* mm) {
++    if(cfg.version<19 || !menu.inRoom || !room.agreed.configured || !mm ||
++       mm[26] || mm[27]!=room.agreed.setup.stage) return;
++    if(pinSubstage((volatile unsigned char*)0x8053ef80,mm+8,room.seeds[0],true))
++        OSReport("[BO-Wii] file stage=%u substage=%u index=%u\n",mm[27],mm[28],room.index);
++}
++// Mirror Sarahkittyy's second seed at stMelee construction.
 +void stagingStage(unsigned char* init) {
 +    if(cfg.version<19 || !menu.inRoom || !room.agreed.configured ||
 +       !init || init[18] || init[19]!=room.agreed.setup.stage) return;
 +    *(volatile unsigned*)0x805a00bc=room.seeds[0];
 +    *(volatile unsigned*)0x805a0424=room.seeds[1];
 +    *(volatile unsigned*)0x8059ff58=room.seeds[2];
++    pinSubstage((volatile unsigned char*)0x8053ef80,init,room.seeds[0],false);
 +    const volatile unsigned char* file=(volatile unsigned char*)0x8053f000;
 +    OSReport("[BO-Wii] construct stage=%u variant=%u STEX=%08x flags=%04x op=%u range=%u picked=%u\n",
 +        init[19],init[20],*(volatile unsigned*)file,*(volatile unsigned short*)(file+0x14),
@@ -3617,7 +3744,16 @@ index 0000000..9efa5a6
 +    unsigned due;
 +    asm volatile("mftb %0":"=r"(due));
 +    bool classic=usingClassic();
-+    bool taken=classic && early.take(target+2,earlyPad);
++    static unsigned lead,profile;
++    if(!tick) {
++        // Stock-to-stock fixtures keep their original two-frame delay.
++        profile=desktop?room.timing.frames(delaySetting):(classic?3:2);
++        lead=desktop?room.timing.lead(delaySetting,classic):2;
++        OSReport("[BO-Wii] delay setting=%d ping=%u frames=%u lead=%u early=%u\n",
++                 delaySetting,unsigned(room.timing.controlMs),profile,lead,unsigned(classic));
++    }
++    unsigned submission=target+lead;
++    bool taken=classic && early.take(submission,earlyPad);
 +    if(taken) ++earlyTaken;
 +    if(live) {
 +        if(tick==0) {
@@ -3627,7 +3763,7 @@ index 0000000..9efa5a6
 +            passHints.clearGone=true;
 +        }
 +        // A pass after this snapshot belongs to the next submission.
-+        __atomic_store_n(&hintTarget,tick>=119 && room.inputs.peerAccepts ? target+3 : 0u,__ATOMIC_RELEASE);
++        __atomic_store_n(&hintTarget,submission>=119 && room.inputs.peerAccepts ? submission+1 : 0u,__ATOMIC_RELEASE);
 +        Sample fresh;
 +        if(sampleLatest(fresh) && fresh.at!=latest.at) {
 +            if(fresh.pad.data[0x30]!=latest.pad.data[0x30] ||
@@ -3635,7 +3771,7 @@ index 0000000..9efa5a6
 +            latest=fresh;
 +        }
 +    }
-+    while(stream.submitted<=target+2) {
++    while(stream.submitted<=submission) {
 +        Link::Pad p={};
 +        unsigned f=stream.submitted-first;
 +        // A and jump pulses with press and release edges. Keep the pads
@@ -3662,7 +3798,7 @@ index 0000000..9efa5a6
 +            failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
 +        }
 +    }
-+    if(classic && tick>=119) early.arm(target+3,due-fieldTicks/2);
++    if(classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
 +    unsigned start;
 +    asm volatile("mftb %0":"=r"(start));
 +    Link::Pad slots[2];
@@ -4153,13 +4289,33 @@ index 0000000..0801b49
 +}
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..5fa6083
+index 0000000..fd8bccb
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
-@@ -0,0 +1,78 @@
+@@ -0,0 +1,98 @@
 +"""Compare in-game evidence without distributing profiles or game data."""
 +from pathlib import Path
 +import re
++
++def validate_substage(log, index):
++    loads=list(re.finditer(r"file stage=(\d+) substage=(\d+) index=(\d+)",log))
++    stage=re.search(r"construct stage=(\d+) variant=(\d+) STEX=53544558 flags=([0-9a-fA-F]+) op=(\d+) range=(\d+) picked=(\d+)",log)
++    if not stage:
++        if loads or "desktop setup stage=5 " in log:
++            raise ValueError("missing STEX construction evidence")
++        return
++    kind,variant,flags,operation,count,picked=stage.groups()
++    random_pick=not (int(flags,16)&0x28) and int(operation) not in (0,255) and int(count)>0
++    if not random_pick:
++        if loads:
++            raise ValueError("unexpected substage override")
++        return
++    if not loads or any(m.groups()!=(kind,variant,str(index)) or m.start()>stage.start() for m in loads):
++        raise ValueError("missing or inconsistent file selection before stage construction")
++    if variant!=picked or int(picked)>=int(count):
++        raise ValueError("constructed substage disagrees with the selected file")
++    print("Verified file stage",kind,"variant",variant,"index",index,flush=True)
++
 +
 +def validate_control(log):
 +    controls=re.findall(r"control tick=(\d+) repeat=(\d+) helped=(\d+) hurt=(\d+) waited=(\d+) totalMs=(\d+) peakMs=(\d+)",log)
@@ -5779,10 +5935,10 @@ index 0000000..36efad7
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..1aea211
+index 0000000..413772a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,355 @@
+@@ -0,0 +1,362 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -5932,6 +6088,11 @@ index 0000000..1aea211
 +            raise ValueError("handshake loss requires disposable mixed relay accounts")
 +        if "--block-sync" in sys.argv and ("--lose-sync" in sys.argv or rematch):
 +            raise ValueError("use block only with one game")
++    delays=[int(x.split("=",1)[1]) for x in sys.argv if x.startswith("--wii-delay=")]
++    if delays and (not desktop or len(delays)!=1 or not -3<=delays[0]<=9):
++        raise ValueError("one Wii delay setting required in range -3..9 for desktop pairs")
++    setting=delays[0] if delays else 0
++    delay_tag=(setting if setting>=0 else 9-setting)<<16
 +    mixed_classic=desktop and classic
 +    if mixed_classic:
 +        if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
@@ -5992,7 +6153,7 @@ index 0000000..1aea211
 +                        "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
 +                        encoding="utf8")
 +            if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch)+delay_tag,i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
@@ -6023,11 +6184,13 @@ index 0000000..1aea211
 +            if "[BO-Wii] journal mismatch" in log:
 +                raise ValueError("PowerPC undo journal mismatch")
 +            if controllers or mixed_classic:
-+                from check_match import validate_control
++                from check_match import validate_control, validate_substage
 +                rounds=log.split("[BO-Wii] rematch game=2")
 +                if len(rounds)!=(2 if rematch else 1):
 +                    raise ValueError("unexpected game count")
-+                for part in rounds:
++                for index,part in enumerate(rounds):
++                    if desktop:
++                        validate_substage(part,index)
 +                    if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
 +                    validate_control(part)
 +                    if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:
@@ -6284,10 +6447,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..0a67301
+index 0000000..e35ead7
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,72 @@
+@@ -0,0 +1,86 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -6295,7 +6458,7 @@ index 0000000..0a67301
 +from pathlib import Path
 +import tempfile
 +import unittest
-+from check_match import compare,validate_control
++from check_match import compare,validate_control,validate_substage
 +
 +class Evidence(unittest.TestCase):
 +    def setUp(self):
@@ -6309,6 +6472,20 @@ index 0000000..0a67301
 +                seat.mkdir()
 +                (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
 +            compare(Path(temp))
++
++    def test_file_choice(self):
++        load="file stage=5 substage=1 index=1\n"
++        stage="construct stage=5 variant=1 STEX=53544558 flags=0000 op=1 range=2 picked=1"
++        validate_substage(load+stage,1)
++        validate_substage(stage.replace("flags=0000","flags=0020"),1)
++        for bad in (stage,load,stage+load,load.replace("index=1","index=0")+stage,
++                    load+stage.replace("variant=1","variant=0"),
++                    load+stage.replace("picked=1","picked=0"),
++                    load+stage.replace("range=2","range=1"),
++                    load+stage.replace("op=1","op=0"),
++                    load+stage.replace("flags=0000","flags=0008")):
++            with self.assertRaises(ValueError):
++                validate_substage(bad,1)
 +
 +    def test_fixed(self):
 +        self.replay(self.good)
@@ -6584,10 +6761,10 @@ index 0000000..92f0745
 +    subprocess.run([exe,"256" if matrix else "1"],check=True,timeout=600 if matrix else 20)
 diff --git a/game-code/PPOnline/tests/test_wii_inputs.py b/game-code/PPOnline/tests/test_wii_inputs.py
 new file mode 100644
-index 0000000..0700c31
+index 0000000..63625de
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_inputs.py
-@@ -0,0 +1,164 @@
+@@ -0,0 +1,254 @@
 +"""Compare the Wii wire format with the pinned Dolphin implementation."""
 +from pathlib import Path
 +import subprocess
@@ -6597,10 +6774,22 @@ index 0000000..0700c31
 +def function(signature):
 +    start=src.index(signature)
 +    return src[start:src.index("\n}",start)+2]
++session=Path("../../core/include/BrawlOnline/Rollback/GameplaySession.h").read_text(encoding="utf8")
++peer=Path("../../core/include/BrawlOnline/Rollback/PeerData.h").read_text(encoding="utf8")
++pong=peer[peer.index("constexpr double MAX_RTT_MS"):peer.index("};",peer.index("class PongFilter"))+2]
++profiles=session[session.index("constexpr int DEFAULT_INPUT_DELAY"):session.index("static_assert(ProfileInputDelay")]
 +with tempfile.TemporaryDirectory() as tmp:
 +    cpp=Path(tmp)/"check.cpp"
 +    cpp.write_text("""
 +#include <cstring>
++#include <algorithm>
++#include <optional>
++#include "wii/delay.h"
++#include "wii/substage.h"
++namespace desktop {
++using u32=unsigned;
++""" + profiles + pong + """
++}
 +#include <cassert>
 +#include <random>
 +#include "wii/inputs.h"
@@ -6622,7 +6811,84 @@ index 0000000..0700c31
 +    ++count;
 +}
 +int main() {
++    u8 table[0x98]={0,5,255}, init[21]={};
++    init[19]=5;
++    auto f=table+0x80;
++    memcpy(f,"STEX",4);
++    f[0x16]=1;
++    f[0x17]=2;
++    for(unsigned i=0;i<65536;i++){
++        f[0x15]=i>>8;
++        f[0x16]=i&255;
++        table[2]=0xff;
++        init[20]=9;
++        bool random=!(i&0x2800) && (i&255) && (i&255)!=255;
++        assert(wii::pinSubstage(table,init,i,true)==random);
++        assert(init[20]==(random?((i>>8)%2):9));
++        assert(table[2]==(random?init[20]:255));
++    }
++    f[0x15]=0; f[0x16]=1;
++    for(unsigned range=1;range<256;++range){
++        f[0x17]=range;
++        unsigned seed=range*65537u+12345678u;
++        assert(wii::pinSubstage(table,init,seed,true));
++        assert(init[20]==(seed>>8)%range);
++    }
++    f[0x17]=2; table[2]=1;
++    assert(wii::pinSubstage(table,init,0,false) && init[20]==1);
++    assert(wii::pinSubstage(table,init,0,true) && init[20]==0);
++    table[2]=255;
++    assert(wii::pinSubstage(table,init,256,false) && init[20]==1);
++    for(int j:{0,1,128,129,130,131,151}) {
++        u8 saved=table[j]; table[j]=saved?0:1;
++        assert(!wii::pinSubstage(table,init,0,true) && init[20]==1 && table[2]==1);
++        table[j]=saved;
++    }
 +    std::mt19937 rng(77);
++    desktop::PongFilter reference;
++    wii::InputDelay filtered{};
++    double mean=-1;
++    unsigned long long wall=0xfffffff0ull;
++    for(int i=0;i<100000;++i) {
++        wall+=i%4==0?49:i%4==1?50:rng()%500;
++        unsigned ms=i%17==0?5001:rng()%1000;
++        assert(filtered.pong(ms,unsigned(wall))==(ms<=desktop::MAX_RTT_MS));
++        if(ms<=desktop::MAX_RTT_MS) {
++            auto good=reference.Add(ms,double(wall));
++            if(good) mean=mean<0?*good:mean*0.8+*good*0.2;
++        }
++        assert(filtered.held==reference.Held());
++        assert(filtered.measured==(mean>=0));
++        if(filtered.measured) assert(filtered.controlMs==mean);
++    }
++    wii::InputDelay timing{};
++    double expected=-1;
++    for(int n=-1;n<10000;++n) {
++        if(n>=0) {
++            unsigned ms=n<1000?n:rng()%500;
++            if(n<1000) { timing={}; expected=-1; }
++            timing.observe(ms);
++            expected=expected<0?ms:0.8*expected+0.2*ms;
++        }
++        for(int setting=-3;setting<=9;++setting) {
++            unsigned frames=desktop::DelayFramesFromSetting(setting).value_or(
++                desktop::ProfileInputDelay(desktop::DelayLevel(setting),desktop::GameRoundTrip(expected)));
++            assert(timing.lead(setting,false)==frames);
++            unsigned lead=frames?frames-1:0;
++            assert(timing.lead(setting,true)==lead);
++            wii::EarlyPass window{};
++            wii::Link::Pad sample{},out{};
++            sample.data[63]=1;
++            unsigned now=rng(),frame=0,first=120+lead;
++            window.arm(first,now,frames);
++            assert(window.capture(now+30,30,sample,frame) && frame==first);
++            sample.data[2]=4;
++            assert(window.capture(now+60,30,sample,frame) && frame==first+1);
++            assert(window.take(first,out) && out.data[2]==0);
++            window.arm(first+1,now+30,frames);
++            assert(window.take(first+1,out) && out.data[2]==4);
++        }
++    }
 +    wii::InputLink link{};
 +    net.set(wii::Playing);
 +    assert(!link.send(net,0,pad));
@@ -6751,6 +7017,7 @@ index 0000000..0700c31
 +    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",cpp,"source/wii/inputs.cpp",
 +                    "source/wii/udp.cpp","source/wii/link.cpp","-o",exe],check=True)
 +    subprocess.run([exe],check=True)
++    print("PASS 100000 filtered pongs and 130013 settings and RTT cases vs upstream profiles, both delay paths and two fields")
 +    print("PASS 100000 Dolphin wire round trips, 10000 early commits, 10000 two-field carry tests, queue reserve, malformed inputs and early timing boundaries")
 diff --git a/game-code/PPOnline/tests/test_wii_menu_key.py b/game-code/PPOnline/tests/test_wii_menu_key.py
 new file mode 100644
@@ -7320,10 +7587,10 @@ index 0000000..660264c
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..d68beb7
+index 0000000..4457074
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,564 @@
+@@ -0,0 +1,566 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -7346,6 +7613,8 @@ index 0000000..d68beb7
 +                         "typedef unsigned long long u64; typedef long long s64; typedef double f64;")
 +wrapper=p/"driver.cpp"
 +wrapper.write_text(r"""
++// No CRT in the standalone Windows test DLL.
++extern "C" { int _fltused = 0; }
 +#include "wii/menu.h"
 +#include "wii/play.h"
 +#include "wii/link.h"

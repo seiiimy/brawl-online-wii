@@ -197,6 +197,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     inputsActive=false; seen=false; cursor=0;
     for(auto& probe:probes) probe.pending=false;
     parts.mask=pongs=rtt=0;
+    timing=InputDelay{};
     heard=now; sent=now-50; pingAt=now-200;
     return true;
 }
@@ -301,9 +302,12 @@ RoomState Lobby::step(unsigned now) {
                 bool same=true;
                 for(unsigned j=1;j<9;++j) if(probe.bytes[j]!=b[j]) same=false;
                 if(same) {
-                    rtt=now-probe.when;
-                    ++pongs;
                     probe.pending=false;
+                    unsigned sample=now-probe.when;
+                    if(timing.pong(sample,now)) {
+                        rtt=timing.measured?unsigned(timing.controlMs):sample;
+                        ++pongs;
+                    }
                     break;
                 }
             }

@@ -5,7 +5,7 @@ import json
 from pathlib import Path
 import tempfile
 import unittest
-from check_match import compare,validate_control
+from check_match import compare,validate_control,validate_substage
 
 class Evidence(unittest.TestCase):
     def setUp(self):
@@ -19,6 +19,20 @@ class Evidence(unittest.TestCase):
                 seat.mkdir()
                 (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
             compare(Path(temp))
+
+    def test_file_choice(self):
+        load="file stage=5 substage=1 index=1\n"
+        stage="construct stage=5 variant=1 STEX=53544558 flags=0000 op=1 range=2 picked=1"
+        validate_substage(load+stage,1)
+        validate_substage(stage.replace("flags=0000","flags=0020"),1)
+        for bad in (stage,load,stage+load,load.replace("index=1","index=0")+stage,
+                    load+stage.replace("variant=1","variant=0"),
+                    load+stage.replace("picked=1","picked=0"),
+                    load+stage.replace("range=2","range=1"),
+                    load+stage.replace("op=1","op=0"),
+                    load+stage.replace("flags=0000","flags=0008")):
+            with self.assertRaises(ValueError):
+                validate_substage(bad,1)
 
     def test_fixed(self):
         self.replay(self.good)

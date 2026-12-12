@@ -147,6 +147,11 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             raise ValueError("handshake loss requires disposable mixed relay accounts")
         if "--block-sync" in sys.argv and ("--lose-sync" in sys.argv or rematch):
             raise ValueError("use block only with one game")
+    delays=[int(x.split("=",1)[1]) for x in sys.argv if x.startswith("--wii-delay=")]
+    if delays and (not desktop or len(delays)!=1 or not -3<=delays[0]<=9):
+        raise ValueError("one Wii delay setting required in range -3..9 for desktop pairs")
+    setting=delays[0] if delays else 0
+    delay_tag=(setting if setting>=0 else 9-setting)<<16
     mixed_classic=desktop and classic
     if mixed_classic:
         if "--stream" not in sys.argv or "--pc-pad-only" in sys.argv:
@@ -207,7 +212,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
                         encoding="utf8")
             if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch),i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch)+delay_tag,i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -238,11 +243,13 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             if "[BO-Wii] journal mismatch" in log:
                 raise ValueError("PowerPC undo journal mismatch")
             if controllers or mixed_classic:
-                from check_match import validate_control
+                from check_match import validate_control, validate_substage
                 rounds=log.split("[BO-Wii] rematch game=2")
                 if len(rounds)!=(2 if rematch else 1):
                     raise ValueError("unexpected game count")
-                for part in rounds:
+                for index,part in enumerate(rounds):
+                    if desktop:
+                        validate_substage(part,index)
                     if "control tick=600 " not in part: raise ValueError("missing controlled prediction data")
                     validate_control(part)
                     if (mixed_classic or (classic and i)) and "device tick=600 type=1 error=0" not in part:
