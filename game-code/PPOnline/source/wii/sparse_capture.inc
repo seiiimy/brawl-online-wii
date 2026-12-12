@@ -1,6 +1,7 @@
-// Read-only mixed-game experiment. Included by staging.cpp only.
-// The only mutable storage is a private Network allocation. No restore
-// or scatter into the game is allowed while a peer is connected.
+// Mixed-game emulator experiment. Included by staging.cpp only.
+// Capture reads the guest and writes a private Network allocation.
+// Only the separate correction fixture calls cancelEndpoint and scatters
+// the recovered frame into an isolated emulated game.
 struct MatchCapture {
     using U=unsigned;
     using Span=SparseLayout::Span;
@@ -8,8 +9,16 @@ struct MatchCapture {
     SparseUndo undo;
     SparseLayout layout;
     Span spans[SparseLayout::MaxSpans];
-    StaticRegion tracked[9];
+#ifdef WII_CORRECTION_TEST
+    enum { HeapCount=11 };
+#else
+    enum { HeapCount=9 };
+#endif
+    StaticRegion tracked[HeapCount];
     U used,words,peak,scan,build,init,high;
+#ifdef WII_CORRECTION_TEST
+    U app,appFrame;
+#endif
     U tail[256];
 
     U* workspace() { return (U*)(this+1); }
@@ -27,9 +36,15 @@ struct MatchCapture {
         return true;
     }
     bool stable(bool first) {
-        static const unsigned char ids[]={2,0x1b,0x1c,0x12,0x13,0x16,0x17,0x1a,0x1f};
+#ifdef WII_CORRECTION_TEST
+        U a=*(volatile U*)0x8059ffac;
+        if(!validRange(a,0x104)) return false;
+        if(first) app=a;
+        else if(app!=a) return false;
+#endif
+        static const unsigned char ids[]={2,0x1b,0x1c,0x12,0x13,0x16,0x17,0x1a,0x1f,0xf,0x3};
         auto table=(volatile U*)0x80494958;
-        for(U i=0;i<9;++i) {
+        for(U i=0;i<HeapCount;++i) {
             U a=table[ids[i]*4+1],n=table[ids[i]*4+2];
             if(!n || (n&31) || n>0x800000 || !validRange(a,n)) return false;
             if(first) tracked[i]={a,n};
@@ -54,11 +69,12 @@ struct MatchCapture {
     // Reuse hash storage for change flags before allocating the journal.
     void scanPart(U phase) {
         U index=0;
-        for(U i=3;i<9;++i) {
+        for(U i=3;i<HeapCount;++i) {
             U addr=tracked[i].address,n=tracked[i].bytes;
-            for(U j=0;j<n;j+=Chunk,++index) {
+            U stride=i>=9?1024:Chunk;
+            for(U j=0;j<n;j+=stride,++index) {
                 if(index%4!=(phase/4)*2+phase%2) continue;
-                U bytes=n-j<Chunk?n-j:Chunk;
+                U bytes=n-j<stride?n-j:stride;
                 U v=SparseUndo::hash((const U*)(addr+j),bytes/4);
                 U& old=workspace()[index];
                 old=(phase&2)?U(old!=v):v;
@@ -67,15 +83,17 @@ struct MatchCapture {
     }
     bool resources() {
         U index=0;
-        for(U i=3;i<9;++i) {
+        for(U i=3;i<HeapCount;++i) {
             U addr=tracked[i].address,n=tracked[i].bytes;
+            U stride=i>=9?1024:Chunk;
             U begin=0,end=0;
-            for(U j=0;j<n;j+=Chunk) {
+            for(U j=0;j<n;j+=stride) {
                 if(workspace()[index++]) {
-                    U lo=j>4*Chunk?j-4*Chunk:0;
+                    U lo=i>=9?j:j>4*Chunk?j-4*Chunk:0;
                     if(lo>end && end && !add(addr+begin,end-begin)) return false;
                     if(!end || lo>end) begin=lo;
-                    end=j+5*Chunk<n?j+5*Chunk:n;
+                    U stop=j+(i>=9?stride:5*Chunk);
+                    end=stop<n?stop:n;
                 }
             }
             if(end && !add(addr+begin,end-begin)) return false;
@@ -84,8 +102,17 @@ struct MatchCapture {
     }
     bool prepare() {
         used=words=peak=high=0;
-        for(auto r:auditRegions)
+        for(auto r:auditRegions) {
+#ifdef WII_CORRECTION_TEST
+            // gp-v29 keeps the activity lists together. Replace the two
+            // partial ranges and stop before the draw strategy globals.
+            if(r.address==0x8049ede0 || r.address==0x804a3de0) continue;
+#endif
             if(r.address!=0x807824d4 && !add(r.address,r.bytes)) return false;
+        }
+#ifdef WII_CORRECTION_TEST
+        if(!add(0x8049edd8,0x5068)) return false;
+#endif
         for(U i=0;i<3;++i)
             if(!add(tracked[i].address,tracked[i].bytes)) return false;
         if(!add(0x80b84dc0,36072) || !add(0x901812a0,24) ||
@@ -101,7 +128,10 @@ struct MatchCapture {
         }
         U* pool=workspace();
         U left=(Budget-sizeof(*this))/4;
-        if(!layout.build(spans,used,words,pool,left)) return false;
+        if(!layout.build(spans,used,words,pool,left)) {
+            OSReport("[BO-Wii] layout rejected bytes=%u spans=%u\n",words*4,used);
+            return false;
+        }
         undo.mapped=layout.pages;
         layout.transfer(false);
         return undo.warm(layout.pages[0],words,pool,left);
@@ -135,7 +165,15 @@ static bool auditFighters(unsigned tick) {
         else {
             p->layout.transfer(false);
             auto src=p->layout.pages[0];
-            ok=step==10?p->undo.start(src):p->undo.capture(src);
+#ifdef WII_CORRECTION_TEST
+            p->appFrame=*(volatile unsigned*)(p->app+0x100);
+#endif
+            if(step==10) ok=p->undo.start(src);
+#ifdef WII_CORRECTION_TEST
+            else ok=p->undo.checkpoint(src);
+#else
+            else ok=p->undo.capture(src);
+#endif
         }
     }
     unsigned end;
@@ -156,7 +194,11 @@ static bool auditFighters(unsigned tick) {
             if(bytes>p->high) p->high=bytes;
         }
         if(step==17 || step==14 || step==16 || (step>17 && (step-10)%8==0)) {
-            OSReport("[BO-Wii] sparse tick=%u depth=%u image=%u hot=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
+#ifdef WII_CORRECTION_TEST
+            OSReport("[BO-Wii] endpoint tick=%u depth=%u image=%u hot512=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
+#else
+            OSReport("[BO-Wii] sparse tick=%u depth=%u image=%u hot512=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
+#endif
                 tick,p->undo.next,p->words*4,p->undo.hot,p->high,
                 p->peak,p->scan,p->build,p->init);
         }

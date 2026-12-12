@@ -1,0 +1,137 @@
+"""Optional local link to the standalone Brawl Wii timing checker."""
+from pathlib import Path
+import sys, os, socket, socketserver, struct, threading, secrets, tempfile
+import ipaddress, hmac, json, hashlib
+from volumes import verify_volume
+
+VERSION = 2
+PORT = 43281
+APP = "brawl-wii-check"
+BASE = Path(os.environ.get("LOCALAPPDATA",Path.home()))/"BrawlWii"/"check"
+ASSETS = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"console"/"build"
+META = b"""<?xml version="1.0" encoding="UTF-8"?>
+<app version="1"><name>Brawl Online Wii Check</name>
+<coder>Sarahkittyy / Wii development by Seimy</coder>
+<version>2</version><short_description>Rollback timing test</short_description>
+<long_description>Tests memory recovery on a synthetic image. This app does not launch online games. HOME or START exits.</long_description></app>
+"""
+
+def address():
+    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
+        s.connect(("192.0.2.1",9))  # route lookup only, sends no packet
+        return s.getsockname()[0]
+
+def local(ip):
+    addr=ipaddress.IPv4Address(ip)
+    return any(addr in ipaddress.ip_network(net) for net in
+               ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16"))
+
+def atomic(path,data):
+    with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as f:
+        tmp=Path(f.name)
+        f.write(data)
+        f.flush()
+        os.fsync(f.fileno())
+    try:
+        if tmp.read_bytes()!=data:
+            raise OSError("Card verification failed")
+        os.replace(tmp,path)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+def key_for(base):
+    base.mkdir(parents=True,exist_ok=True)
+    path=base/"pair.key"
+    if not path.exists():
+        with path.open("xb") as f:
+            f.write(secrets.token_bytes(32))
+    key=path.read_bytes()
+    if len(key)!=32:
+        raise ValueError("Invalid pairing file on this PC")
+    return key
+
+def executable(assets):
+    binary=(assets/"boot.dol").read_bytes()
+    if not 256<=len(binary)<=1048576-64:
+        raise ValueError("Invalid Wii Check build")
+    if getattr(sys,"frozen",False):
+        signature=(assets/"boot.sig").read_bytes()
+        if (len(signature)!=64 or hashlib.sha256(signature+binary).hexdigest()!=
+                "8c2bb2c9d59356d2ccbb3fc7f7187a5d72c7c87005652be8d1977da40fa73b82"):
+            raise ValueError("Bundled Wii Check verification failed")
+    return binary
+
+def install(root,expected,ip,key,logs,assets=ASSETS):
+    root=Path(root).resolve(strict=True)
+    verify_volume(root,expected)
+    if not local(ip) or len(key)!=32:
+        raise ValueError("Connect to a private home network first.")
+    if root.name.lower() in ("apps","private","project+") or (root/"Project+/NETPLAY.GCT").exists():
+        raise ValueError("Select the root of a separate Wii SD card")
+    folder=root/"apps"/APP
+    for p in (root/"apps",folder):
+        if p.is_symlink() or p.is_junction() or not p.resolve().is_relative_to(root):
+            raise ValueError("Unsafe installation path")
+    binary=executable(assets)
+    license_text=(assets/"mbedtls-LICENSE.txt").read_bytes()
+    if not 256<=len(binary)<=1048576:
+        raise ValueError("Invalid Wii Check build")
+    folder.mkdir(parents=True,exist_ok=True)
+    boot=folder/"boot.dol"
+    if boot.exists() and b"<name>Brawl Online Wii Check</name>" not in (folder/"meta.xml").read_bytes():
+        raise ValueError("Existing app does not match Wii Check")
+    cfg=b"BWP1"+socket.inet_aton(ip)+key+struct.pack(">I",int(logs))
+    for name,data in [("meta.xml",META),("mbedtls-LICENSE.txt",license_text),("pair.bin",cfg),("boot.dol",binary)]:
+        verify_volume(root,expected)
+        dest=folder/name
+        if dest.is_symlink():
+            raise ValueError("Linked card file")
+        if dest==boot and boot.exists() and boot.read_bytes()!=binary:
+            atomic(folder/"previous.dol",boot.read_bytes())
+        atomic(dest,data)
+    return folder
+
+def response(packet,key,dol,save):
+    if len(packet)!=64 or not hmac.compare_digest(packet[32:],hmac.digest(key,packet[:32],"sha256")):
+        raise ValueError("Unpaired request")
+    kind,version,nonce,count,capture,restore,errors=struct.unpack(">4sI8s4I",packet[:32])
+    if kind not in (b"BWL1",b"BWU1") or not 1<=version<=0x7fffffff:
+        raise ValueError("Unsupported client")
+    if kind==b"BWL1":
+        if count>120 or errors>1:
+            raise ValueError("Invalid metrics")
+        save(dict(build=version,count=count,saveTicks=capture,restoreTicks=restore,failures=errors))
+    payload=dol if version<VERSION else b""
+    if len(payload)>1048576:
+        raise ValueError("Build too large")
+    result=struct.pack(">4sI8sI",b"BWR1",VERSION,nonce,len(payload))+payload
+    return result+hmac.digest(key,result,"sha256")
+
+class Handler(socketserver.StreamRequestHandler):
+    timeout=6
+    def handle(self):
+        if not local(self.client_address[0]):
+            return
+        try:
+            def save(data):
+                atomic(self.server.base/"latest.json",(json.dumps(data)+"\n").encode())
+                self.server.report(data)
+            self.wfile.write(response(self.rfile.read(64),self.server.key,self.server.binary,save))
+        except (OSError,ValueError):
+            return
+
+def serve(ip,report,base=BASE,assets=ASSETS):
+    if not local(ip):
+        raise ValueError("Connect to a private home network first.")
+    key=key_for(base)
+    binary=executable(assets)
+    signature=(assets/"boot.sig").read_bytes()
+    if len(signature)!=64 or not 256<=len(binary)<=1048576-64:
+        raise ValueError("Invalid signed build")
+    server=socketserver.TCPServer((ip,PORT),Handler)
+    server.key=key
+    server.binary=signature+binary
+    server.base=base
+    server.report=report
+    threading.Thread(target=server.serve_forever,daemon=True).start()
+    return server

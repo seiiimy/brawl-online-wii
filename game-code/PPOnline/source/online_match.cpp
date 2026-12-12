@@ -49,7 +49,7 @@ extern "C" {
 
 #ifdef WII_STAGING
 #include <OS/OSError.h>
-namespace wii { bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
+namespace wii { bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
 
@@ -909,6 +909,25 @@ namespace OnlineMatch {
     //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
     // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
     // fighter tables before this one builds its own is never read as "out".
+#ifdef WII_CORRECTION_TEST
+    extern "C" void boTrialSample(u32 frame) {
+        u32 entries=*(u32*)FT_ENTRIES,n=*(u32*)(FT_ENTRIES+4);
+        if(!isPtr(entries) || n>9) return;
+        for(u32 k=0;k<n;++k) {
+            u8* e=(u8*)(entries+k*0x244);
+            u32 p=*(u32*)(e+0x58);
+            if(p>1) continue;
+            u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
+            u32 acc=isPtr(fighter)?*(u32*)(fighter+0x60):0;
+            u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
+            u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
+            u32 status=isPtr(modules)?*(u32*)(modules+0x70):0;
+            if(isPtr(pose) && isPtr(status))
+                OSReport("[BO-Wii] trial sample game=%u port=%u x=%08x y=%08x lr=%08x action=%u\n",frame,p,
+                    *(u32*)(pose+0xc),*(u32*)(pose+0x10),*(u32*)(pose+0x40),*(u32*)(status+0x34));
+        }
+    }
+#endif
     static void tickPlayers()
     {
         typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
@@ -943,6 +962,9 @@ namespace OnlineMatch {
             if (p > 3 || !isPtr(data)) continue;
             s32* stocks = (s32*)(data + 0x34);
 #ifdef WII_STAGING
+#ifdef WII_CORRECTION_TEST
+            if(wii::trialRunning()) continue;
+#endif
             if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
                 OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
                 // P+ 3.2.1 repeated move history. Only log changed

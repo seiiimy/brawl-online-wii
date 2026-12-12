@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..42b7f89 100644
+index 3b0d43e..7e9964f 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -37,7 +37,7 @@ index 3b0d43e..42b7f89 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +55,27 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,33 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
@@ -47,6 +47,12 @@ index 3b0d43e..42b7f89 100644
 +CXXFLAGS += -DWII_STAGING=1
 +ifeq ($(WII_SPARSE_AUDIT),1)
 +CXXFLAGS += -DWII_SPARSE_AUDIT=1
++ifeq ($(WII_CORRECTION_TEST),1)
++CXXFLAGS += -DWII_CORRECTION_TEST=1
++ifeq ($(WII_PREDICT_TEST),1)
++CXXFLAGS += -DWII_PREDICT_TEST=1
++endif
++endif
 +ifeq ($(WII_SPARSE_STRESS),1)
 +CXXFLAGS += -DWII_SPARSE_STRESS=1
 +endif
@@ -65,7 +71,7 @@ index 3b0d43e..42b7f89 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -67,7 +106,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +112,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -74,7 +80,7 @@ index 3b0d43e..42b7f89 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +116,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +122,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -83,7 +89,7 @@ index 3b0d43e..42b7f89 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +173,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +179,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -771,10 +777,10 @@ index 0000000..3a1cb72
 +}
 diff --git a/game-code/PPOnline/include/wii/sparse_layout.h b/game-code/PPOnline/include/wii/sparse_layout.h
 new file mode 100644
-index 0000000..b78fb73
+index 0000000..efc15ab
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/sparse_layout.h
-@@ -0,0 +1,54 @@
+@@ -0,0 +1,58 @@
 +#pragma once
 +
 +namespace wii {
@@ -782,7 +788,11 @@ index 0000000..b78fb73
 +// spans need scratch. The final span includes any zero tail.
 +struct SparseLayout {
 +    using U=unsigned;
++#ifdef WII_CORRECTION_TEST
++    enum { Page=256, MaxPages=2048, MaxSpans=192 };
++#else
 +    enum { Page=256, MaxPages=1536, MaxSpans=72 };
++#endif
 +    struct Span { U* data; U words; };
 +    struct Edge { U* live; U* scratch; U words; };
 +    U* pages[MaxPages];
@@ -831,10 +841,10 @@ index 0000000..b78fb73
 +}
 diff --git a/game-code/PPOnline/include/wii/sparse_undo.h b/game-code/PPOnline/include/wii/sparse_undo.h
 new file mode 100644
-index 0000000..01dae07
+index 0000000..dc6536a
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/sparse_undo.h
-@@ -0,0 +1,544 @@
+@@ -0,0 +1,611 @@
 +#pragma once
 +#include "wii/prediction.h"
 +
@@ -844,24 +854,24 @@ index 0000000..01dae07
 +// On capture, subtract the new image. A bucket containing one changed page
 +// gives its XOR delta, which also cancels that page from the other buckets.
 +// Insufficient capacity or an undecodable group invalidates the window.
-+// Restore only into disposable buffers, never into a running match.
++// Correction is experimental. Use disposable buffers or isolated emulator fixtures.
 +struct SparseUndo {
 +    using U=unsigned;
 +    using Byte=unsigned char;
 +    // Small-memory probes trade a second scan and fewer parity buckets
 +    // for room to retain high-change frames. Never accept an ambiguous set.
 +#if defined(WII_SPARSE_AUDIT)
-+    enum { Banks=4, Width=16, FastPages=2048 };
++    enum { Banks=3, Width=48, FastPages=4096, Page=128 };
 +#elif defined(BO_SPARSE_SMALL)
-+    enum { Banks=3, Width=22, FastPages=0 };
++    enum { Page=256, Banks=3, Width=22, FastPages=0 };
 +#else
-+    enum { Banks=3, Width=32, FastPages=2048 };
++    enum { Page=256, Banks=3, Width=32, FastPages=2048 };
 +#endif
-+    enum { Page=256, Buckets=Banks*Width, Slots=Prediction::Window };
++    enum { Buckets=Banks*Width, Slots=Prediction::Window };
 +    static_assert(sizeof(U)==4,"32 bit words required");
 +    struct Bucket { U count,index; };
 +#ifdef WII_SPARSE_AUDIT
-+    enum { Wide=24*Banks };
++    enum { Wide=64*Banks };
 +    U active=Buckets;
 +    U unresolved=0,reason=0;
 +    Bucket buckets[Wide];
@@ -894,13 +904,16 @@ index 0000000..01dae07
 +    }
 +    static U bucket(U page,U bank) {
 +#ifdef WII_SPARSE_AUDIT
-+        // Permute 15 bits and spread them over four hexadecimal digits.
-+        // Page IDs are unique within the guest's 1536-page layout.
++        // Map distinct page IDs into three base-48 digits. Both
++        // odd multiplies and the xor shifts permute the low 16 bits.
 +        U x=page&32767;
 +        x=((x^(x>>7))*4051)&65535;
 +        x=((x^(x>>5))*7133)&65535;
 +        x^=x>>8;
-+        return bank*Width+((x>>(4*bank))&15);
++        // 65536 codes fit inside 48^3. Spread the high digit too.
++        x=(x*4051)%(Width*Width*Width);
++        U digit=bank==0?x:bank==1?x/Width:x/(Width*Width);
++        return bank*Width+digit%Width;
 +#else
 +        U z=page+0x9e3779b9u*(1+bank);
 +        z=(z^(z>>16))*0x7feb352du;
@@ -912,7 +925,9 @@ index 0000000..01dae07
 +    // valid and unchanged from warmup through the last restore.
 +    U* const* mapped=nullptr;
 +    template<class T> T* pageAt(T* src,U p) const {
-+        return mapped?mapped[p]:src+p*Page;
++        // The scatter layout always exposes 1 KiB logical units.
++        constexpr U per=256/Page;
++        return mapped?mapped[p/per]+(p%per)*Page:src+p*Page;
 +    }
 +    U digest(const U* src,U pages) const {
 +        U v=2166136261u;
@@ -926,8 +941,7 @@ index 0000000..01dae07
 +            x=((x^(x>>7))*4051)&262143;
 +            x=((x^(x>>5))*7133)&262143;
 +            x^=x>>8;
-+            U digit=bank==0?x:bank==1?x/24:bank==2?x/576:x/13824;
-+            return bank*24+digit%24;
++            return bank*64+((x>>(6*bank))&63);
 +        }
 +#endif
 +        return bucket(p,bank);
@@ -936,9 +950,6 @@ index 0000000..01dae07
 +        U* __restrict a=bank+position(p,0)*Page;
 +        U* __restrict b=bank+position(p,1)*Page;
 +        U* __restrict c=bank+position(p,2)*Page;
-+#ifdef WII_SPARSE_AUDIT
-+        U* __restrict d=bank+position(p,3)*Page;
-+#endif
 +        U v=2166136261u;
 +        for(U i=0;i<Page;i+=8) {
 +#if defined(WII_SPARSE_AUDIT) && defined(__clang__)
@@ -950,9 +961,6 @@ index 0000000..01dae07
 +                a[i+k]^=x;
 +                b[i+k]^=x;
 +                c[i+k]^=x;
-+#ifdef WII_SPARSE_AUDIT
-+                d[i+k]^=x;
-+#endif
 +            }
 +            v*=16777619u;
 +        }
@@ -1013,7 +1021,7 @@ index 0000000..01dae07
 +#ifdef WII_SPARSE_AUDIT
 +        // A quiet warmup leaves more unmirrored pages that can start
 +        // changing together. Spend spare copy space on wider parity banks.
-+        if(pages>1024 && hot<135 && capacity>(hot+2*Wide-Buckets)*Page) {
++        if(pages>2048 && hot<216 && capacity>(hot+2*Wide-Buckets)*Page) {
 +            U extra=(Wide-Buckets)*Page;
 +            copies+=extra;
 +            capacity-=extra;
@@ -1161,7 +1169,7 @@ index 0000000..01dae07
 +    }
 +    // Normal captures record cold deltas. A pending correction can
 +    // undo them directly on a disposable image before it is committed.
-+    bool peel(U pending,U* image) {
++    bool peel(U pending,U* image,U* verified=nullptr) {
 +#ifdef WII_SPARSE_AUDIT
 +        reason=1;
 +        unresolved=pending;
@@ -1176,6 +1184,7 @@ index 0000000..01dae07
 +                if(image) {
 +                    U* out=pageAt(image,p);
 +                    for(U j=0;j<Page;++j) out[j]^=delta[j];
++                    if(verified) verified[p]=hash(out,Page);
 +                } else if(!record(p,delta)) return false;
 +                for(U bank=0;bank<Banks;++bank) {
 +                    U other=position(p,bank);
@@ -1210,6 +1219,49 @@ index 0000000..01dae07
 +    // Failure invalidates both journal and scratch image.
 +    bool restorePending(U* image,U target) {
 +        if(failed || !image || target>next || next-target>=Slots) return false;
++        if(!cancelStep(image)) return false;
++        if(target==next) return true;
++        failed=true;
++        return rewindChecked(image,target);
++    }
++    // A failed cancellation leaves the image unusable. Stop the fixture.
++    // With no historical records, reuse the empty log for page hashes.
++    // Keep the endpoint parity intact in its own bank. Only recovered
++    // pages require a second hash, even when several share buckets.
++    bool cancelEndpoint(U* image) {
++        if(failed || !image || used) return false;
++        if(!fresh || capacity/4<pages) return cancelStep(image);
++        failed=true;
++        U* verified=(U*)log;
++        for(U i=0;i<active*Page;++i) fresh[i]=parity[i];
++        U* saved=parity;
++        parity=fresh;
++        U pending=0;
++        for(auto& b:buckets) b={0,0};
++        for(U p=0;p<pages;++p) {
++            U* in=pageAt(image,p);
++            if(isHot(p)) {
++                const U* old=copies+checks[p]*Page;
++                for(U j=0;j<Page;++j) in[j]=old[j];
++                verified[p]=hash(in,Page);
++            } else {
++                verified[p]=addPage(parity,p,in);
++                if(mark(verified[p])!=checks[p]) {
++                    toggle(p,true);
++                    ++pending;
++                }
++            }
++        }
++        bool ok=peel(pending,image,verified);
++        parity=saved;
++        if(!ok) return false;
++        U v=2166136261u;
++        for(U p=0;p<pages;++p) v=(v^verified[p])*16777619u;
++        failed=v!=current;
++        return !failed;
++    }
++    bool cancelStep(U* image) {
++        if(failed || !image) return false;
 +        failed=true;
 +        U pending=0;
 +        for(auto& b:buckets) b={0,0};
@@ -1233,8 +1285,33 @@ index 0000000..01dae07
 +            v=(v^value)*16777619u;
 +        }
 +        if(v!=current) return false;
-+        if(target==next) { failed=false; return true; }
-+        return rewindChecked(image,target);
++        failed=false;
++        return true;
++    }
++    // Replace a confirmed endpoint without retaining already settled
++    // frames. The caller must never advance over unconfirmed input.
++    // This is independent of the seven-slot historical capture path.
++    bool checkpoint(const U* src) {
++        if(!src || failed || next>=0x40000000u || used) return false;
++        for(U i=0;i<active*Page;++i) parity[i]=0;
++        U sum=2166136261u;
++        for(U p=0;p<pages;++p) {
++            const U* in=pageAt(src,p);
++            U v;
++            if(isHot(p)) {
++                U* dest=copies+checks[p]*Page;
++                for(U j=0;j<Page;++j) dest[j]=in[j];
++                v=hash(in,Page);
++            } else {
++                v=addPage(parity,p,in);
++                checks[p]=mark(v);
++            }
++            sum=(sum^v)*16777619u;
++        }
++        for(U i=0;i<Slots;++i) ids[i]=~0u;
++        current=sum;
++        ++next;
++        return true;
 +    }
 +    bool capture(const U* src) {
 +        if(!src || failed || next>=0x40000000u) return false;
@@ -1957,7 +2034,7 @@ index 132efa7..c2a22bc 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 63937a7..5b17895 100644
+index 63937a7..b922f3a 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -1966,7 +2043,7 @@ index 63937a7..5b17895 100644
  
 +#ifdef WII_STAGING
 +#include <OS/OSError.h>
-+namespace wii { bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
++namespace wii { bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 +#endif
  namespace OnlineMatch {
  
@@ -1981,11 +2058,40 @@ index 63937a7..5b17895 100644
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -935,6 +942,50 @@ namespace OnlineMatch {
+@@ -902,6 +909,25 @@ namespace OnlineMatch {
+     //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
+     // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
+     // fighter tables before this one builds its own is never read as "out".
++#ifdef WII_CORRECTION_TEST
++    extern "C" void boTrialSample(u32 frame) {
++        u32 entries=*(u32*)FT_ENTRIES,n=*(u32*)(FT_ENTRIES+4);
++        if(!isPtr(entries) || n>9) return;
++        for(u32 k=0;k<n;++k) {
++            u8* e=(u8*)(entries+k*0x244);
++            u32 p=*(u32*)(e+0x58);
++            if(p>1) continue;
++            u32 fighter=*(u32*)(e+0x34+8*(e[0xa]&3));
++            u32 acc=isPtr(fighter)?*(u32*)(fighter+0x60):0;
++            u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
++            u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
++            u32 status=isPtr(modules)?*(u32*)(modules+0x70):0;
++            if(isPtr(pose) && isPtr(status))
++                OSReport("[BO-Wii] trial sample game=%u port=%u x=%08x y=%08x lr=%08x action=%u\n",frame,p,
++                    *(u32*)(pose+0xc),*(u32*)(pose+0x10),*(u32*)(pose+0x40),*(u32*)(status+0x34));
++        }
++    }
++#endif
+     static void tickPlayers()
+     {
+         typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
+@@ -935,6 +961,53 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
 +#ifdef WII_STAGING
++#ifdef WII_CORRECTION_TEST
++            if(wii::trialRunning()) continue;
++#endif
 +            if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
 +                OSReport("[BO-Wii] fighter port=%u stocks=%d gameframe=%u damage=%08x\n",p,*stocks,frame,*(u32*)(data+0x24));
 +                // P+ 3.2.1 repeated move history. Only log changed
@@ -2032,7 +2138,7 @@ index 63937a7..5b17895 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1120,6 +1171,41 @@ namespace OnlineMatch {
+@@ -1120,6 +1193,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2074,7 +2180,7 @@ index 63937a7..5b17895 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1855,8 +1941,38 @@ namespace OnlineMatch {
+@@ -1855,8 +1963,38 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -2293,10 +2399,10 @@ index 0000000..d85f118
 +}
 diff --git a/game-code/PPOnline/source/wii/link.cpp b/game-code/PPOnline/source/wii/link.cpp
 new file mode 100644
-index 0000000..10d30d4
+index 0000000..456e62f
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/link.cpp
-@@ -0,0 +1,150 @@
+@@ -0,0 +1,157 @@
 +#include "wii/link.h"
 +namespace wii {
 +Link link1v1;
@@ -2362,7 +2468,9 @@ index 0000000..10d30d4
 +        return true;
 +    }
 +    if(type==3 && variant==1 && n==10) {
-+        unsigned end=read32(p)+1;
++        unsigned last=read32(p);
++        if(last>=0x40000000u) return false;
++        unsigned end=last+1;
 +        if(end>submitted) {
 +            // The peer may already have consumed the next one or two
 +            // early commits. Its cumulative ACK covers our entire submitted
@@ -2377,7 +2485,12 @@ index 0000000..10d30d4
 +    }
 +    if(type!=1 || variant!=0 || n<18) return false;
 +    unsigned frame=read32(p),count=read16(p+4),bytes=read16(p+6);
-+    if(!count || count>16 || bytes!=n-18 || bytes!=read32(p+9) || p[8]>1 ||
++    // The session accepts controller bytes only. Validate the entire
++    // envelope before expanding any runs or updating the receive ring.
++    constexpr unsigned padBytes=sizeof(Pad);
++    static_assert(padBytes==64 && sizeof(scratch)==16*padBytes,"wire layout");
++    if(!count || count>sizeof(scratch)/padBytes || bytes!=n-18 ||
++       bytes!=read32(p+9) || p[8]>1 || frame>0x40000000u-count ||
 +       frame>next+Window-count) return false;
 +    const Byte* raw=p+13;
 +    if(p[8]) {
@@ -2385,7 +2498,7 @@ index 0000000..10d30d4
 +        unsigned used=0;
 +        for(unsigned i=0;i<bytes;i+=2) {
 +            unsigned run=raw[i];
-+            if(!run || used+run>count*64) return false;
++            if(!run || run>count*padBytes-used) return false;
 +            while(run--) {
 +                scratch[used]=raw[i+1]^(used>=64?scratch[used-64]:0);
 +                ++used;
@@ -3771,13 +3884,14 @@ index 0000000..c86a3e5
 +}
 diff --git a/game-code/PPOnline/source/wii/sparse_capture.inc b/game-code/PPOnline/source/wii/sparse_capture.inc
 new file mode 100644
-index 0000000..fc80ab6
+index 0000000..78768cc
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/sparse_capture.inc
-@@ -0,0 +1,166 @@
-+// Read-only mixed-game experiment. Included by staging.cpp only.
-+// The only mutable storage is a private Network allocation. No restore
-+// or scatter into the game is allowed while a peer is connected.
+@@ -0,0 +1,208 @@
++// Mixed-game emulator experiment. Included by staging.cpp only.
++// Capture reads the guest and writes a private Network allocation.
++// Only the separate correction fixture calls cancelEndpoint and scatters
++// the recovered frame into an isolated emulated game.
 +struct MatchCapture {
 +    using U=unsigned;
 +    using Span=SparseLayout::Span;
@@ -3785,8 +3899,16 @@ index 0000000..fc80ab6
 +    SparseUndo undo;
 +    SparseLayout layout;
 +    Span spans[SparseLayout::MaxSpans];
-+    StaticRegion tracked[9];
++#ifdef WII_CORRECTION_TEST
++    enum { HeapCount=11 };
++#else
++    enum { HeapCount=9 };
++#endif
++    StaticRegion tracked[HeapCount];
 +    U used,words,peak,scan,build,init,high;
++#ifdef WII_CORRECTION_TEST
++    U app,appFrame;
++#endif
 +    U tail[256];
 +
 +    U* workspace() { return (U*)(this+1); }
@@ -3804,9 +3926,15 @@ index 0000000..fc80ab6
 +        return true;
 +    }
 +    bool stable(bool first) {
-+        static const unsigned char ids[]={2,0x1b,0x1c,0x12,0x13,0x16,0x17,0x1a,0x1f};
++#ifdef WII_CORRECTION_TEST
++        U a=*(volatile U*)0x8059ffac;
++        if(!validRange(a,0x104)) return false;
++        if(first) app=a;
++        else if(app!=a) return false;
++#endif
++        static const unsigned char ids[]={2,0x1b,0x1c,0x12,0x13,0x16,0x17,0x1a,0x1f,0xf,0x3};
 +        auto table=(volatile U*)0x80494958;
-+        for(U i=0;i<9;++i) {
++        for(U i=0;i<HeapCount;++i) {
 +            U a=table[ids[i]*4+1],n=table[ids[i]*4+2];
 +            if(!n || (n&31) || n>0x800000 || !validRange(a,n)) return false;
 +            if(first) tracked[i]={a,n};
@@ -3831,11 +3959,12 @@ index 0000000..fc80ab6
 +    // Reuse hash storage for change flags before allocating the journal.
 +    void scanPart(U phase) {
 +        U index=0;
-+        for(U i=3;i<9;++i) {
++        for(U i=3;i<HeapCount;++i) {
 +            U addr=tracked[i].address,n=tracked[i].bytes;
-+            for(U j=0;j<n;j+=Chunk,++index) {
++            U stride=i>=9?1024:Chunk;
++            for(U j=0;j<n;j+=stride,++index) {
 +                if(index%4!=(phase/4)*2+phase%2) continue;
-+                U bytes=n-j<Chunk?n-j:Chunk;
++                U bytes=n-j<stride?n-j:stride;
 +                U v=SparseUndo::hash((const U*)(addr+j),bytes/4);
 +                U& old=workspace()[index];
 +                old=(phase&2)?U(old!=v):v;
@@ -3844,15 +3973,17 @@ index 0000000..fc80ab6
 +    }
 +    bool resources() {
 +        U index=0;
-+        for(U i=3;i<9;++i) {
++        for(U i=3;i<HeapCount;++i) {
 +            U addr=tracked[i].address,n=tracked[i].bytes;
++            U stride=i>=9?1024:Chunk;
 +            U begin=0,end=0;
-+            for(U j=0;j<n;j+=Chunk) {
++            for(U j=0;j<n;j+=stride) {
 +                if(workspace()[index++]) {
-+                    U lo=j>4*Chunk?j-4*Chunk:0;
++                    U lo=i>=9?j:j>4*Chunk?j-4*Chunk:0;
 +                    if(lo>end && end && !add(addr+begin,end-begin)) return false;
 +                    if(!end || lo>end) begin=lo;
-+                    end=j+5*Chunk<n?j+5*Chunk:n;
++                    U stop=j+(i>=9?stride:5*Chunk);
++                    end=stop<n?stop:n;
 +                }
 +            }
 +            if(end && !add(addr+begin,end-begin)) return false;
@@ -3861,8 +3992,17 @@ index 0000000..fc80ab6
 +    }
 +    bool prepare() {
 +        used=words=peak=high=0;
-+        for(auto r:auditRegions)
++        for(auto r:auditRegions) {
++#ifdef WII_CORRECTION_TEST
++            // gp-v29 keeps the activity lists together. Replace the two
++            // partial ranges and stop before the draw strategy globals.
++            if(r.address==0x8049ede0 || r.address==0x804a3de0) continue;
++#endif
 +            if(r.address!=0x807824d4 && !add(r.address,r.bytes)) return false;
++        }
++#ifdef WII_CORRECTION_TEST
++        if(!add(0x8049edd8,0x5068)) return false;
++#endif
 +        for(U i=0;i<3;++i)
 +            if(!add(tracked[i].address,tracked[i].bytes)) return false;
 +        if(!add(0x80b84dc0,36072) || !add(0x901812a0,24) ||
@@ -3878,7 +4018,10 @@ index 0000000..fc80ab6
 +        }
 +        U* pool=workspace();
 +        U left=(Budget-sizeof(*this))/4;
-+        if(!layout.build(spans,used,words,pool,left)) return false;
++        if(!layout.build(spans,used,words,pool,left)) {
++            OSReport("[BO-Wii] layout rejected bytes=%u spans=%u\n",words*4,used);
++            return false;
++        }
 +        undo.mapped=layout.pages;
 +        layout.transfer(false);
 +        return undo.warm(layout.pages[0],words,pool,left);
@@ -3912,7 +4055,15 @@ index 0000000..fc80ab6
 +        else {
 +            p->layout.transfer(false);
 +            auto src=p->layout.pages[0];
-+            ok=step==10?p->undo.start(src):p->undo.capture(src);
++#ifdef WII_CORRECTION_TEST
++            p->appFrame=*(volatile unsigned*)(p->app+0x100);
++#endif
++            if(step==10) ok=p->undo.start(src);
++#ifdef WII_CORRECTION_TEST
++            else ok=p->undo.checkpoint(src);
++#else
++            else ok=p->undo.capture(src);
++#endif
 +        }
 +    }
 +    unsigned end;
@@ -3933,7 +4084,11 @@ index 0000000..fc80ab6
 +            if(bytes>p->high) p->high=bytes;
 +        }
 +        if(step==17 || step==14 || step==16 || (step>17 && (step-10)%8==0)) {
-+            OSReport("[BO-Wii] sparse tick=%u depth=%u image=%u hot=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
++#ifdef WII_CORRECTION_TEST
++            OSReport("[BO-Wii] endpoint tick=%u depth=%u image=%u hot512=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
++#else
++            OSReport("[BO-Wii] sparse tick=%u depth=%u image=%u hot512=%u bytes=%u peak=%u scan=%u build=%u init=%u\n",
++#endif
 +                tick,p->undo.next,p->words*4,p->undo.hot,p->high,
 +                p->peak,p->scan,p->build,p->init);
 +        }
@@ -3999,10 +4154,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..2c625be
+index 0000000..fff6c49
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1138 @@
+@@ -0,0 +1,1284 @@
 +#include "wii/substage.h"
 +#ifdef WII_STAGING
 +#ifdef WII_SPARSE_AUDIT
@@ -4255,8 +4410,8 @@ index 0000000..2c625be
 +// Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
 +// restore operations target the private mirror, never live game memory.
 +unsigned char* journalStorage(unsigned);
-+// Optional staging probe. Sample one window every 300 ticks. Never restore
-+// into either live fighter. No allocation survives a completed window.
++// Sample one window every 300 ticks. Only the dedicated correction
++// build can restore a frame. End the allocation with each window.
 +#ifdef WII_SPARSE_AUDIT
 +#include "sparse_capture.inc"
 +#else
@@ -4453,6 +4608,19 @@ index 0000000..2c625be
 +// Single-core Wii. Publish a completed pair in one aligned pointer store.
 +// The pad thread must never block, log or drive the network.
 +static Link::Pad confirmed[2][2];
++#ifdef WII_CORRECTION_TEST
++// One deliberately incorrect controller pass on the disposable mixed
++// fixture. No peer, packet or player setting can enable this build option.
++extern "C" void boTrialSample(unsigned frame);
++static Link::Pad trialSlots[2];
++#ifdef WII_PREDICT_TEST
++static bool pendingPad,replaying;
++bool trialRunning() { return replaying; }
++#else
++static Link::Pad* canonical;
++bool trialRunning() { return canonical!=nullptr; }
++#endif
++#endif
 +static Link::Pad* volatile activePads;
 +static volatile unsigned restored;
 +static void restoreSlots() {
@@ -4483,7 +4651,7 @@ index 0000000..2c625be
 +static EarlyPass early;
 +static unsigned earlyQueued,earlyTaken;
 +// Full round totals at Game Set, before the neutral end-banner pads.
-+// Hints affect pad prediction only. No fighter state is resimulated.
++// The controller estimator is independent of the forced replay fixture.
 +static void reportInputTotals() {
 +    OSReport("[BO-Wii] totals ticks=%u startup=%u peak=%u over16=%u over33=%u waited=%u ms=%u\n",
 +             playedTicks,firstWait,activePeak,overField,overTwo,waitFrames,waitMs);
@@ -4811,6 +4979,24 @@ index 0000000..2c625be
 +             link1v1.syncs,room.peerStatus.go,room.peerStatus.atStart);
 +    return false;
 +}
++static void logState(unsigned game) {
++        OSReport("[BO-Wii] state frame=%u rng=%08x,%08x,%08x serial=%08x\n",game,
++            *(volatile unsigned*)0x805a00bc,*(volatile unsigned*)0x805a0424,
++            *(volatile unsigned*)0x8059ff58,*(volatile unsigned*)0x8059c668);
++}
++#ifdef WII_PREDICT_TEST
++static bool cancelPrediction(unsigned game) {
++    activePads=nullptr;
++    asm volatile("sync" ::: "memory");
++    auto probe=(MatchCapture*)heapCopy;
++    if(!probe || !probe->stable(false) || *(volatile unsigned*)0x901812a4!=game) return false;
++    probe->layout.transfer(false);
++    if(!probe->undo.cancelEndpoint(probe->layout.pages[0])) return false;
++    probe->layout.transfer(true);
++    *(volatile unsigned*)(probe->app+0x100)=probe->appFrame;
++    return *(volatile unsigned*)0x901812a4==game-1 && probe->stable(false);
++}
++#endif
 +void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
 +    static unsigned tick,last=~0u,hash=2166136261u,waits;
 +    bool& failed=simulationFailed;
@@ -4835,7 +5021,16 @@ index 0000000..2c625be
 +        last=game;
 +        return;
 +    }
-+    if(cfg.version<7 || last==game || failed) return;
++#ifdef WII_PREDICT_TEST
++    const bool resuming=pendingPad;
++    if(resuming) {
++        if(game!=last+1 || game!=tick+121) { failed=true; return; }
++        --game;
++    }
++#else
++    constexpr bool resuming=false;
++#endif
++    if(cfg.version<7 || (last==game && !resuming) || failed) return;
 +    if(desktop && !boDriveGame) {
 +        if(game!=120 || !desktopStart()) { failed=true; return; }
 +        boDriveGame=1;
@@ -4880,9 +5075,9 @@ index 0000000..2c625be
 +                 delaySetting,unsigned(room.timing.controlMs),profile,lead,unsigned(classic));
 +    }
 +    unsigned submission=target+lead;
-+    bool taken=classic && early.take(submission,earlyPad);
++    bool taken=!resuming && classic && early.take(submission,earlyPad);
 +    if(taken) ++earlyTaken;
-+    if(live) {
++    if(live && !resuming) {
 +        if(tick==0) {
 +            gameplayPrediction.reset();
 +            passHints.peerAccepts=room.inputs.peerAccepts;
@@ -4939,23 +5134,56 @@ index 0000000..2c625be
 +            return;
 +        }
 +    }
-+    if(live) {
++    if(live && !resuming) {
 +
 +        if(!gameplayPrediction.predict(tick)) {
 +            failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
 +        }
 +    }
-+    if(classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
++    if(!resuming && classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
 +    unsigned start;
 +    asm volatile("mftb %0":"=r"(start));
 +    if(ackMs) start=due;
 +    Link::Pad slots[2];
 +    unsigned elapsed=ackMs;
++#ifdef WII_PREDICT_TEST
++    // Re-train on each new 300-tick epoch. Leave the final endpoint
++    // in each window for cleanup. Only one frame may await confirmation.
++    const bool eligible=desktop && tick>=240 && (tick-240)%300<64;
++    if(eligible && !resuming && (!auditJournal(tick) || !auditFighters(tick))) {
++        failed=true;
++        return;
++    }
++#else
++    constexpr bool eligible=false;
++#endif
 +    do {
 +        if(room.step(clockMs+elapsed)!=BothLocked || elapsed>4000) {
 +            failed=true; OSReport("[BO-Wii] play timeout %u room=%u elapsed=%u received=%u stopped=%u conflict=%u\n",tick,unsigned(room.state),elapsed,stream.received,stream.stopped,stream.conflict); return;
 +        }
 +        if(stream.consume(target,slots[port],slots[1-port])) break;
++#ifdef WII_PREDICT_TEST
++        if(eligible && !resuming && heapCopy && stream.ready() && target>=stream.received) {
++            const auto& mine=stream.own[target%Link::Window];
++            const auto* guess=gameplayPrediction.predict(tick);
++            if(!guess || mine.tag!=target+1 || *(volatile unsigned*)0x805a0040!=0x805bacc0) {
++                failed=true;
++                return;
++            }
++            trialSlots[port]=mine.pad;
++            memcpy(trialSlots[1-port].data,guess,64);
++            Link::sanitize(trialSlots[0]);
++            Link::sanitize(trialSlots[1]);
++            pendingPad=true;
++            asm volatile("sync" ::: "memory");
++            activePads=trialSlots;
++            *(volatile unsigned char*)0x805bacf4 &= ~8u;
++            restoreSlots();
++            logState(game);
++            OSReport("[BO-Wii] speculative tick=%u received=%u port=%u\n",tick,stream.received,1-port);
++            return;
++        }
++#endif
 +        if(!elapsed) ++waits;
 +        OSSleepTicks(60750);
 +        unsigned now;
@@ -5012,7 +5240,7 @@ index 0000000..2c625be
 +                     unsigned(*(volatile unsigned char*)(manager+0x6e)),
 +                     *(volatile unsigned*)(table+4));
 +    }
-+    if(desktop && (!auditJournal(tick) || !auditFighters(tick))) {
++    if(desktop && !eligible && (!auditJournal(tick) || !auditFighters(tick))) {
 +        OSReport("[BO-Wii] journal mismatch tick=%u\n",tick);
 +        failed=true;
 +        return;
@@ -5022,6 +5250,44 @@ index 0000000..2c625be
 +    auto next=confirmed[tick&1];
 +    memcpy(next,slots,sizeof(slots));
 +    asm volatile("sync" ::: "memory");
++#ifdef WII_PREDICT_TEST
++    if(resuming) {
++        // A correct prediction advances into the next poll in this same
++        // callback. Its clock must include the time spent awaiting the pad.
++        clockMs+=elapsed;
++        pendingPad=false;
++        for(unsigned i=0;i<64;++i) {
++            if(slots[port].data[i]!=trialSlots[port].data[i]) { failed=true; return; }
++            if(slots[1-port].data[i]!=trialSlots[1-port].data[i]) replaying=true;
++        }
++        unsigned dt=0;
++        if(replaying) {
++            unsigned t,end;
++            asm volatile("mftb %0":"=r"(t)::"memory");
++            if(!cancelPrediction(game)) {
++                OSReport("[BO-Wii] cancel failed tick=%u\n",tick);
++                failed=true;
++                return;
++            }
++            asm volatile("mftb %0":"=r"(end)::"memory");
++            dt=end-t;
++        }
++        OSReport("[BO-Wii] resolved tick=%u replay=%u ticks=%u\n",tick,unsigned(replaying),dt);
++    }
++#elif defined(WII_CORRECTION_TEST)
++    if(desktop && tick==244 && heapCopy) {
++        auto probe=(MatchCapture*)heapCopy;
++        if(probe->undo.next!=4 || probe->undo.failed) { failed=true; return; }
++        memcpy(trialSlots,next,sizeof(trialSlots));
++        auto raw=trialSlots[1-port].data;
++        raw[0x30]=raw[0x30]>0 && raw[0x30]<128?191:65;
++        raw[2]=raw[6]=raw[14]=raw[22]=1;
++        canonical=next;
++        asm volatile("sync" ::: "memory");
++        activePads=trialSlots;
++        OSReport("[BO-Wii] trial begin tick=%u game=%u port=%u\n",tick,game,1-port);
++    } else
++#endif
 +    activePads=next;
 +    // updateGame must read the confirmed slots instead of popping a
 +    // timing-dependent sample from the low-level controller queue.
@@ -5036,10 +5302,7 @@ index 0000000..2c625be
 +        auto p=slots[i].data;
 +        for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
 +    }
-+    if(desktop || tick%30==0)
-+        OSReport("[BO-Wii] state frame=%u rng=%08x,%08x,%08x serial=%08x\n",game,
-+            *(volatile unsigned*)0x805a00bc,*(volatile unsigned*)0x805a0424,
-+            *(volatile unsigned*)0x8059ff58,*(volatile unsigned*)0x8059c668);
++    if(!resuming && (desktop || tick%30==0)) logState(game);
 +    if(desktop) OSReport("[BO-Wii] confirmed frame=%u hash=%08x\n",tick,hash);
 +    if(++tick%120==0)
 +        OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
@@ -5049,6 +5312,44 @@ index 0000000..2c625be
 +       PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH || desktopFinished) return;
 +    unsigned game=*(volatile unsigned*)0x901812a4;
 +    if(game>=119 && !simulationFailed) {
++#ifdef WII_PREDICT_TEST
++        replaying=false;
++        if(pendingPad) {
++            stagingMatch(game+1,nullptr,nullptr);
++            if(replaying && !simulationFailed) return;
++        }
++        if(!simulationFailed)
++#elif defined(WII_CORRECTION_TEST)
++        if(canonical) {
++            boTrialSample(game);
++            activePads=nullptr;
++            asm volatile("sync" ::: "memory");
++            auto probe=(MatchCapture*)heapCopy;
++            unsigned begin,end;
++            asm volatile("mftb %0":"=r"(begin)::"memory");
++            bool ok=game==364 && probe && probe->stable(false) && probe->undo.next==4;
++            if(ok) {
++                probe->layout.transfer(false);
++                ok=probe->undo.cancelEndpoint(probe->layout.pages[0]);
++            }
++            if(ok) {
++                probe->layout.transfer(true);
++                *(volatile unsigned*)(probe->app+0x100)=probe->appFrame;
++                ok=*(volatile unsigned*)0x901812a4==363 && probe->stable(false);
++            }
++            asm volatile("mftb %0":"=r"(end)::"memory");
++            OSReport("[BO-Wii] trial return game=%u ok=%u ticks=%u\n",game,unsigned(ok),end-begin);
++            if(ok) {
++                activePads=canonical;
++                canonical=nullptr;
++                *(volatile unsigned char*)0x805bacf4 &= ~8u;
++                restoreSlots();
++                return;
++            }
++            canonical=nullptr;
++            simulationFailed=true;
++        } else
++#endif
 +        stagingMatch(game+1,nullptr,nullptr);
 +        if(simulationFailed) {
 +            releaseAudit();
@@ -5934,10 +6235,10 @@ index 0000000..75ff0e3
 +    return len(peer)
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
-index 0000000..b13f833
+index 0000000..b9ffda9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/gekko_main.cpp
-@@ -0,0 +1,251 @@
+@@ -0,0 +1,268 @@
 +#include "gekkonet.h"
 +#include "wii/link.h"
 +#include <cassert>
@@ -6078,6 +6379,23 @@ index 0000000..b13f833
 +    net.tx.pop();
 +    unsigned char packet[]={'G',1,12,0,0,1,0,0,0,1,0,2,0,1,2,0,0,0,64,7};
 +    for(unsigned n=0;n<sizeof packet;++n) assert(!trial.accept(packet,n,net));
++    for(unsigned channel=0;channel<256;++channel) {
++        if(channel=='G') continue;
++        packet[0]=channel;
++        assert(!trial.accept(packet,sizeof packet,net));
++    }
++    packet[0]='G';
++    for(unsigned variant=1;variant<256;++variant) {
++        packet[4]=variant;
++        assert(!trial.accept(packet,sizeof packet,net));
++    }
++    packet[4]=0;
++    for(unsigned count=17;count<256;++count) {
++        packet[9]=count;
++        assert(!trial.accept(packet,sizeof packet,net));
++    }
++    packet[9]=1;
++    assert(!trial.received && !trial.ackPending && !trial.conflict);
 +    packet[18]=65;
 +    assert(!trial.accept(packet,sizeof packet,net));
 +    packet[18]=64;
@@ -6246,10 +6564,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..8e0865f
+index 0000000..e28a4af
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,369 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -6306,18 +6624,24 @@ index 0000000..8e0865f
 +def sparse_windows(log, ticks, sustained=True, stress=False):
 +    """Check every scheduled milestone, including a partial last window."""
 +    rows=[]
++    page_bytes=None
 +    for line in log.splitlines():
 +        if "[BO-Wii] sparse " not in line:
 +            continue
-+        match=re.fullmatch(r"tick=(\d+) depth=(\d+) image=(\d+) hot=(\d+) bytes=(\d+) "
++        match=re.fullmatch(r"tick=(\d+) depth=(\d+) image=(\d+) hot(512)?=(\d+) bytes=(\d+) "
 +                           r"peak=(\d+) scan=(\d+) build=(\d+) init=(\d+)",
 +                           line.split("[BO-Wii] sparse ",1)[1].strip())
 +        if not match:
 +            raise ValueError("sparse capture failed or malformed")
-+        row=list(map(int,match.groups()))
++        fields=list(match.groups())
++        unit=int(fields.pop(3) or 1024)
++        if page_bytes is not None and unit!=page_bytes:
++            raise ValueError("changed sparse page size")
++        page_bytes=unit
++        row=list(map(int,fields))
 +        tick,depth,image,hot,size,peak,scan,build,init=row
-+        if not (0<image<=1536*1024 and image%1024==0 and hot*1024<size<=736*1024
-+                and hot<=image//1024 and min(peak,scan,build,init)>0):
++        if not (0<image<=2048*1024 and image%1024==0 and hot*unit<size<=736*1024
++                and hot<=image//unit and min(peak,scan,build,init)>0):
 +            raise ValueError("invalid sparse counters")
 +        if depth!=4 and rows:
 +            prev=rows[-1]
@@ -6331,7 +6655,65 @@ index 0000000..8e0865f
 +    return rows
 +
 +
-+def summarize(code, raw, sparse=False, stress=False):
++def correction_trial(log):
++    """One divergent tick, then a verified restore and a fresh confirmed simulation."""
++    marker=r"\[BO-Wii\] trial "
++    begin=list(re.finditer(marker+r"begin tick=244 game=364 port=([01])\b",log))
++    end=list(re.finditer(marker+r"return game=364 ok=1 ticks=(\d+)\b",log))
++    if len(begin)!=1 or len(end)!=1 or len(re.findall(marker,log))!=4:
++        raise ValueError("missing or duplicate correction record")
++    start,finish=begin[0],end[0]
++    if start.start()>=finish.start() or not int(finish[1]):
++        raise ValueError("invalid correction order")
++    pose=r" port=([01]) x=([a-f0-9]{8}) y=([a-f0-9]{8}) lr=([a-f0-9]{8}) action=(\d+)\b"
++    def samples(prefix,part):
++        rows=re.findall(prefix+pose,part)
++        if len(rows)!=2 or sorted(r[0] for r in rows)!=["0","1"]:
++            raise ValueError("incomplete correction samples")
++        return {r[0]:r[1:] for r in rows}
++    discarded=samples(marker+"sample game=364",log[start.end():finish.start()])
++    confirmed=samples(r"\[BO-Wii\] pose frame=364",log[finish.end():])
++    if re.search(r"\[BO-Wii\] pose frame=364 ",log[:finish.end()]):
++        raise ValueError("premature confirmed sample")
++    port=start[1]
++    if discarded[port]==confirmed[port]:
++        raise ValueError("incorrect input did not change the observed fighter")
++    return dict(frame=364,port=int(port),restoreTicks=int(finish[1]),
++                discarded=discarded[port],confirmed=confirmed[port])
++
++
++def live_corrections(log):
++    if "[BO-Wii] trial " in log:
++        raise ValueError("forced input in live test")
++    pending = port = resolved = None
++    last = -1
++    costs = []
++    for row in re.findall(r"\[BO-Wii\] ((?:speculative|resolved|confirmed) [^\r\n]*)",log):
++        if row.startswith("speculative "):
++            m=re.fullmatch(r"speculative tick=(\d+) received=(\d+) port=([01])",row.strip())
++            if not m or pending is not None:
++                raise ValueError("overlapping predictions")
++            pending,received,p=map(int,m.groups())
++            if pending<240 or (pending-240)%300>=64 or pending<=last or received>pending or port not in (None,p):
++                raise ValueError("unexpected prediction")
++            port=p
++        elif row.startswith("resolved "):
++            m=re.fullmatch(r"resolved tick=(\d+) replay=([01]) ticks=(\d+)",row.strip())
++            if not m or pending!=int(m[1]) or resolved is not None or bool(int(m[2]))!=bool(int(m[3])):
++                raise ValueError("inconsistent replay")
++            resolved=int(m[3])
++        elif pending is not None:
++            if resolved is None or not row.startswith(f"confirmed frame={pending} "):
++                raise ValueError("missing confirmation")
++            costs.append(resolved)
++            last=pending
++            pending=resolved=None
++    if pending is not None or not any(costs):
++        raise ValueError("no complete late correction")
++    return dict(predicted=len(costs),replayed=sum(bool(t) for t in costs),peakTicks=max(costs),port=port)
++
++
++def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False):
 +    rec = dict(exitCode=code, passed=False)
 +    found = re.search(r"^Evidence (.+)$", raw, re.M)
 +    if not found:
@@ -6407,11 +6789,28 @@ index 0000000..8e0865f
 +                segment["timing"]=round_totals(part)
 +                if pads["compared"]!=segment["timing"]["ticks"]:
 +                    raise ValueError("desktop trace ended before the last confirmed input")
-+            if sparse or stress or "[BO-Wii] sparse " in part:
++            endpoint="[BO-Wii] endpoint " in part
++            if endpoint or sparse or stress or "[BO-Wii] sparse " in part:
++                segment["sparsePageBytes"]=512 if " hot512=" in part else 1024
 +                try:
-+                    segment["sparse"]=sparse_windows(part,pads["compared"],stress=stress)
++                    if (trial or predict) and not endpoint:
++                        raise ValueError("no confirmed endpoints")
++                    segment["endpoints" if endpoint else "sparse"]=sparse_windows(
++                        part.replace("[BO-Wii] endpoint ","[BO-Wii] sparse "),pads["compared"],stress=stress)
 +                except ValueError as exc:
 +                    segment["captureError"]=str(exc)
++            if predict or "[BO-Wii] speculative " in part:
++                try:
++                    if trial or not endpoint:
++                        raise ValueError("missing live endpoint")
++                    segment["liveCorrections"]=live_corrections(part)
++                except ValueError as exc:
++                    segment["trialError"]=str(exc)
++            elif trial or endpoint or "[BO-Wii] trial " in part:
++                try:
++                    segment["trial"]=correction_trial(part)
++                except ValueError as exc:
++                    segment["trialError"]=str(exc)
 +            rec["games"].append(segment)
 +            if count==1:
 +                rec.update(segment)
@@ -6423,7 +6822,7 @@ index 0000000..8e0865f
 +    except (ValueError, KeyError, IndexError, OSError):
 +        pass
 +    rec["passed"]=bool(clean and code==0 and rec["sampleAgreement"] and rec["sessions"]
-+                        and not any("captureError" in g for g in rec["games"])
++                        and not any("captureError" in g or "trialError" in g for g in rec["games"])
 +                        and not rec["nativeFault"] and not rec["desktopWarningPCs"]
 +                        and not rec["failedStarts"] and not rec["aborted"]
 +                        and rec["starts"]==count and not rec["taskMismatch"]
@@ -6441,6 +6840,7 @@ index 0000000..8e0865f
 +                        help="Keep the failing row and end before launching another Dolphin pair")
 +    parser.add_argument("--classic", action="store_true", help="Use Classic on every stage instead of alternating")
 +    parser.add_argument("--jitter", action="store_true", help="Apply the controlled loss profile to every stage")
++    parser.add_argument("--correction-test",action="store_true",help="Require a divergent input and corrected replay at frame 364")
 +    parser.add_argument("--sparse-stress",action="store_true",help="Require 256 captures per full window")
 +    parser.add_argument("--sparse-audit", action="store_true",
 +                        help="Require native sparse capture evidence for each game")
@@ -6456,7 +6856,12 @@ index 0000000..8e0865f
 +    parser.add_argument("--check-companion", action="store_true")
 +    parser.add_argument("--friends", action="store_true")
 +    parser.add_argument("--lose-sync", action="store_true")
++    parser.add_argument("--predict-test",action="store_true")
 +    args = parser.parse_args()
++    if args.predict_test and (args.correction_test or args.sparse_stress):
++        parser.error("choose one correction experiment")
++    if args.correction_test or args.predict_test:
++        args.sparse_audit=True
 +    if (args.sparse_audit or args.sparse_stress) and args.heap_audit:
 +        parser.error("choose one capture experiment")
 +    if args.lose_sync and not args.jitter:
@@ -6502,7 +6907,7 @@ index 0000000..8e0865f
 +                              stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
 +                              encoding="utf8", errors="replace", env=env)
 +        (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
-+        row = summarize(proc.returncode, proc.stdout, args.sparse_audit, args.sparse_stress)
++        row = summarize(proc.returncode, proc.stdout, args.sparse_audit, args.sparse_stress, args.correction_test, args.predict_test)
 +        if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
 +            raise RuntimeError("Unexpected desktop test build")
 +        row.update(stage=stage, flags=flags)
@@ -6695,10 +7100,10 @@ index 0000000..cbaba4f
 +    return dict(windows=rows[-1][0],blocks=rows[-1][1],peakTicks=rows[-1][2])
 diff --git a/game-code/PPOnline/tests/offline_replay.py b/game-code/PPOnline/tests/offline_replay.py
 new file mode 100644
-index 0000000..7904630
+index 0000000..358f3c4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/offline_replay.py
-@@ -0,0 +1,349 @@
+@@ -0,0 +1,350 @@
 +"""Offline only. Compare a corrected input branch with a clean emulated match."""
 +from pathlib import Path
 +import re
@@ -7030,6 +7435,7 @@ index 0000000..7904630
 +                    matched=not initial and not any(differences))
 +        result["pendingCorrection"]=pending
 +        result["resourceGroups"]=4 if sliced else 1
++        result["pageBytes"]=512 if sliced else 1024
 +        if sliced:
 +            result["coverageChecks"]=2*depth
 +        result["injectedFrames"]=3*len(slots)+len(predicted)
@@ -7050,7 +7456,7 @@ index 0000000..7904630
 +    return dict(cases=cases,matched=all(case["matched"] for case in cases))
 diff --git a/game-code/PPOnline/tests/parity_pressure.py b/game-code/PPOnline/tests/parity_pressure.py
 new file mode 100644
-index 0000000..bab7a49
+index 0000000..df6763d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/parity_pressure.py
 @@ -0,0 +1,61 @@
@@ -7073,13 +7479,13 @@ index 0000000..bab7a49
 +using T=wii::SparseUndo;
 +int main(){
 +    std::mt19937 random(617);
-+    constexpr unsigned pages=1350;
++    constexpr unsigned pages=1350*256/T::Page;
 +    T u{};
-+    for(bool adjacent:{false,true}) for(unsigned n:{8,16,24,32,36,40,48,56,64,72,80}) {
++    for(bool adjacent:{false,true}) for(unsigned n:{8,16,24,32,36,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,176,192}) {
 +        unsigned failed[2]={};
 +        for(unsigned trial=0;trial<2000;++trial){
 +            bool seen[pages]={};
-+            unsigned ids[80]={};
++            unsigned ids[192]={};
 +            unsigned start=random()%(pages-n+1);
 +            for(unsigned i=0;i<n;++i){
 +                unsigned p=adjacent?start+i:random()%pages;
@@ -8239,10 +8645,10 @@ index 0000000..df199cd
 +}
 diff --git a/game-code/PPOnline/tests/sparse_timing.cpp b/game-code/PPOnline/tests/sparse_timing.cpp
 new file mode 100644
-index 0000000..0df44b5
+index 0000000..9ec0449
 --- /dev/null
 +++ b/game-code/PPOnline/tests/sparse_timing.cpp
-@@ -0,0 +1,119 @@
+@@ -0,0 +1,122 @@
 +// Standalone Dolphin-only timing probe. The optional data comes from a paused offline match.
 +#include "wii/sparse_undo.h"
 +#include "wii/sparse_layout.h"
@@ -8329,7 +8735,10 @@ index 0000000..0df44b5
 +            U pattern=(j+round+(p%65)*131)*0x91311243u;
 +            data[p*256+j]^=pattern;
 +        }
-+        for(U p=0;p<18;++p) data[(300+p*70)*256+round]^=round+1;
++        constexpr U stride=(words/256-301)/17;
++        static_assert(stride && (300+17*stride)*256+depth<=words,
++                      "synthetic cold changes must stay inside the test image");
++        for(U p=0;p<18;++p) data[(300+p*stride)*256+round]^=round+1;
 +#endif
 +        t=now();
 +#ifdef FROM_MATCH
@@ -8473,10 +8882,10 @@ index 0000000..a91bb6f
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..78ab2bb
+index 0000000..542fee0
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,373 @@
+@@ -0,0 +1,377 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -8719,6 +9128,10 @@ index 0000000..78ab2bb
 +            if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
 +                addresses=re.findall(r"(?:SRR0|DAR|DSISR|PC)\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})",log)
 +                print("Wii fault addresses",addresses[-12:])
++                # Keep only the numeric guest exception registers, never raw RAM or credentials.
++                block=log.partition("Unhandled Exception")[2][:5000]
++                regs=re.findall(r"\b(SRR0|SRR1|DAR|DSISR|LR|PC|GPR\d{1,2})\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})\b",block)
++                print("Guest exception registers",regs[:40])
 +                raise ValueError("Wii memory fault")
 +            if "desktop start failed" in log or "simulation aborted" in log:
 +                (evidence/"native-aborted").touch()
@@ -8996,10 +9409,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..9dbb827
+index 0000000..c4e6b28
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,173 @@
+@@ -0,0 +1,182 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -9053,6 +9466,13 @@ index 0000000..9dbb827
 +            self.assertTrue(all(r["stress"]==(release=="sessions") for r in extended))
 +            self.check_sessions(extended)
 +            self.assertGreaterEqual(sum(len(r["games"]) for r in extended),3)
++        half=json.loads(path.with_name("half-capture-results.json").read_text())
++        self.assertEqual(sum(len(s["games"]) for s in half["sessions"]),3)
++        for s in half["sessions"]:
++            self.assertTrue(s["stress"] and s["sustained"])
++            for g in s["games"]:
++                self.assertEqual(g["sparsePageBytes"],512)
++        self.check_sessions(half["sessions"])
 +        self.assertTrue(all("sustained" not in r for r in rows))
 +        self.check_sessions(rows)
 +        self.assertGreaterEqual(len(rings["additionalTrials"]),7)
@@ -9105,6 +9525,8 @@ index 0000000..9dbb827
 +                self.assertEqual(game["pads"]["compared"],ticks)
 +                fmt=("[BO-Wii] sparse tick={} depth={} image={} hot={} bytes={} "
 +                     "peak={} scan={} build={} init={}")
++                if game.get("sparsePageBytes")==512:
++                    fmt=fmt.replace(" hot="," hot512=")
 +                log="\n".join(fmt.format(*r) for r in game["sparse"])
 +                self.assertEqual(sparse_windows(log,ticks,sustained=row.get("sustained",False),
 +                                                stress=row.get("stress",False)),game["sparse"])
@@ -9175,10 +9597,10 @@ index 0000000..9dbb827
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..38143b4
+index 0000000..e1ba93e
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,158 @@
+@@ -0,0 +1,194 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -9188,6 +9610,19 @@ index 0000000..38143b4
 +
 +
 +class MixedGate(unittest.TestCase):
++    def test_late_correction(self):
++        log=("[BO-Wii] speculative tick=244 received=244 port=1\n"
++             "[BO-Wii] resolved tick=244 replay=1 ticks=2387\n"
++             "[BO-Wii] confirmed frame=244 hash=abcd1234\n")
++        self.assertEqual(matrix.live_corrections(log)["peakTicks"],2387)
++        again=log.replace("244","544")
++        self.assertEqual(matrix.live_corrections(log+again)["replayed"],2)
++        for bad in (log.replace("244","304"),log+log,log.replace("received=244","received=245"),
++                    log.replace("replay=1","replay=0"),log.split("confirmed")[0],
++                    log.replace("frame=244","frame=243"),log+"[BO-Wii] trial bad"):
++            with self.assertRaises(ValueError):
++                matrix.live_corrections(bad)
++
 +    def test_missing_network_log(self):
 +        with tempfile.TemporaryDirectory() as d:
 +            for code in (0,1):
@@ -9224,12 +9659,35 @@ index 0000000..38143b4
 +        self.assertEqual(c.tick,8)
 +        self.assertEqual(list(changes.values()),[{0,8192},{0,8192},set(),set(),set(),set()])
 +
++    def test_trial_needs_independent_fighter_change(self):
++        first="[BO-Wii] trial begin tick=244 game=364 port=1"
++        last="[BO-Wii] trial return game=364 ok=1 ticks=1000"
++        def pair(label,action):
++            return "\n".join(f"[BO-Wii] {label} port={i} x=00000000 y=12345678 lr=3f800000 action={i*action}"
++                             for i in (0,1))
++        a=pair("trial sample game=364",3)
++        b=pair("pose frame=364",1)
++        log="\n".join((first,a,last,b))
++        self.assertEqual(matrix.correction_trial(log)["port"],1)
++        for bad in (log.replace(first,""),log.replace("port=1","port=0",1),
++                    log.replace("ok=1","ok=0"),log.replace("ticks=1000","ticks=0"),
++                    log.replace("action=3","action=1"),log.replace(b,""),
++                    b+"\n"+log,log+"\n"+a,log.replace(a,b)):
++            with self.assertRaises(ValueError):
++                matrix.correction_trial(bad)
++
 +    def test_sparse_capture(self):
 +        rows=[f"[BO-Wii] sparse tick={t+d} depth={d} image=1409024 hot=310 "
 +              f"bytes={600000+d} peak=400000 scan=100 build=400 init=300\n"
 +              for t in (240,540) for d in (4,6,7,*range(8,65,8))]
 +        log="".join(rows)
 +        self.assertEqual(len(matrix.sparse_windows(log,605)),22)
++        smaller=log.replace("hot=310","hot512=800")
++        self.assertEqual(len(matrix.sparse_windows(smaller,605)),22)
++        for bad in (smaller.replace("hot512=800","hot=310",1),
++                    smaller.replace("800","1500"),smaller.replace("hot512","hot256")):
++            with self.assertRaises(ValueError):
++                matrix.sparse_windows(bad,605)
 +        long=rows[:11]+[rows[10].replace("304 depth=64",f"{240+k} depth={k}")
 +                        for k in range(72,257,8)]
 +        self.assertEqual(len(matrix.sparse_windows("".join(long),497,stress=True)),35)
@@ -9452,10 +9910,10 @@ index 0000000..8bf3b6e
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_sparse_undo.py b/game-code/PPOnline/tests/test_sparse_undo.py
 new file mode 100644
-index 0000000..96fe820
+index 0000000..b92f572
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_sparse_undo.py
-@@ -0,0 +1,236 @@
+@@ -0,0 +1,250 @@
 +"""Exercise the bounded journal with online deltas, errors and forks."""
 +from pathlib import Path
 +import subprocess
@@ -9491,6 +9949,19 @@ index 0000000..96fe820
 +    for(unsigned p=0;p<12;++p) warm[p*P]=5;
 +    assert(u.warm(warm.data(),live.size(),pool.data(),pool.size()));
 +    assert(u.start(live.data()) && u.hot==12 && !u.start(live.data()));
++    for(unsigned round=0;round<256;++round) {
++        Image actual=live;
++        actual[rng()%actual.size()]^=rng();
++        assert(u.checkpoint(actual.data()));
++        for(unsigned repeat=0;repeat<2;++repeat) {
++            Image guess=actual;
++            guess[rng()%(12*P)]^=rng();
++            guess[(12+rng()%36)*P+rng()%P]^=rng();
++            assert(u.cancelEndpoint(guess.data()) && guess==actual);
++        }
++    }
++    assert(u.warm(warm.data(),live.size(),pool.data(),pool.size()));
++    assert(u.start(live.data()));
 +    unsigned id=0;
 +    prev[0]=live;
 +    for(unsigned round=0;round<160;++round) {
@@ -9549,19 +10020,20 @@ index 0000000..96fe820
 +    // Split pages, nonmonotonic backing addresses and guard words.
 +    using Layout=wii::SparseLayout;
 +    Layout layout;
-+    for(unsigned cut=1;cut<=P;++cut) {
-+        Image buf(5*P,0xfeedface);
-+        Layout::Span spans[]={{buf.data()+3*P,cut},{buf.data()+1,2*P-cut},
-+                              {buf.data()+2*P+1,P-1},{buf.data()+4*P,1}};
++    constexpr unsigned L=Layout::Page;
++    for(unsigned cut=1;cut<=L;++cut) {
++        Image buf(5*L,0xfeedface);
++        Layout::Span spans[]={{buf.data()+3*L,cut},{buf.data()+1,2*L-cut},
++                              {buf.data()+2*L+1,L-1},{buf.data()+4*L,1}};
 +        auto* space=pool.data();
 +        unsigned left=0;
-+        assert(!layout.build(spans,4,3*P,space,left));
++        assert(!layout.build(spans,4,3*L,space,left));
 +        space=pool.data(); left=pool.size();
-+        assert(layout.build(spans,4,3*P,space,left));
++        assert(layout.build(spans,4,3*L,space,left));
 +        Undo mapped{};
 +        mapped.mapped=layout.pages;
 +        layout.transfer(false);
-+        assert(mapped.warm(buf.data(),3*P,space,left));
++        assert(mapped.warm(buf.data(),3*L,space,left));
 +        spans[0].data[0]^=1;
 +        layout.transfer(false);
 +        assert(mapped.start(buf.data()));
@@ -9591,7 +10063,7 @@ index 0000000..96fe820
 +    // Both bank orientations at the switch, then seven-frame restore
 +    // after repeated wraps. Guard both ends of the arena.
 +    for(unsigned empty:{0u,1u}) {
-+        constexpr unsigned N=48,Hot=12;
++        constexpr unsigned N=80,Hot=24;
 +        unsigned words=N+(Undo::Buckets*2+Hot)*P+8192;
 +        Image arena(words+2,0xdeadbeef),buf(N*P),mark=buf,saved[8];
 +        for(unsigned j=0;j<Hot;++j) mark[j*P]=1;
@@ -9614,7 +10086,7 @@ index 0000000..96fe820
 +        assert(arena.front()==0xdeadbeef && arena.back()==0xdeadbeef);
 +    }
 +    for(unsigned firstBurst:{10u,11u}) {
-+        constexpr unsigned N=100,Hot=28;
++        constexpr unsigned N=100,Hot=56;
 +        unsigned words=N+(Undo::Buckets*2+Hot)*P+32768;
 +        Image arena(words+2,0xdecafbad),buf(N*P),mark=buf,saved[8];
 +        for(unsigned j=0;j<Hot;++j) mark[j*P]=1;
@@ -9640,16 +10112,16 @@ index 0000000..96fe820
 +    }
 +    // Force both parity widths repeatedly with the same object and arena.
 +    // Verify the entire image after many physical and logical wraps.
-+    for(unsigned hot:{0u,135u,134u,175u,120u,135u}) {
-+        Image buf(1350*P),first=buf,ref[8];
++    for(unsigned hot:{0u,216u,215u,320u,200u,216u}) {
++        Image buf(2700*P),first=buf,ref[8];
 +        for(unsigned p=0;p<hot;++p) first[p*P]=1;
 +        assert(u.warm(first.data(),buf.size(),pool.data(),pool.size()));
 +        assert(u.start(buf.data()));
-+        assert(u.active==(hot<135?unsigned(Undo::Wide):unsigned(Undo::Buckets)));
++        assert(u.active==(hot<216?unsigned(Undo::Wide):unsigned(Undo::Buckets)));
 +        ref[0]=buf;
 +        for(unsigned t=1;t<=64;++t) {
 +            for(unsigned i=0;i<hot*P;i+=8) buf[i]^=rng();
-+            for(unsigned j=0;j<9;++j) buf[(200+rng()%1149)*P+t]^=rng();
++            for(unsigned j=0;j<9;++j) buf[(400+rng()%2299)*P+t]^=rng();
 +            assert(u.capture(buf.data()));
 +            ref[t%8]=buf;
 +        }

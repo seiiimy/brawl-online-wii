@@ -138,6 +138,23 @@ static void checkPackets() {
     net.tx.pop();
     unsigned char packet[]={'G',1,12,0,0,1,0,0,0,1,0,2,0,1,2,0,0,0,64,7};
     for(unsigned n=0;n<sizeof packet;++n) assert(!trial.accept(packet,n,net));
+    for(unsigned channel=0;channel<256;++channel) {
+        if(channel=='G') continue;
+        packet[0]=channel;
+        assert(!trial.accept(packet,sizeof packet,net));
+    }
+    packet[0]='G';
+    for(unsigned variant=1;variant<256;++variant) {
+        packet[4]=variant;
+        assert(!trial.accept(packet,sizeof packet,net));
+    }
+    packet[4]=0;
+    for(unsigned count=17;count<256;++count) {
+        packet[9]=count;
+        assert(!trial.accept(packet,sizeof packet,net));
+    }
+    packet[9]=1;
+    assert(!trial.received && !trial.ackPending && !trial.conflict);
     packet[18]=65;
     assert(!trial.accept(packet,sizeof packet,net));
     packet[18]=64;

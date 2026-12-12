@@ -35,6 +35,25 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 13:51 Phoenix
+
+[Wii Check 2](console/README.md) is a standalone hardware benchmark. The
+game module remains in isolated staging. Keep confirmed inputs as default.
+Fast polling belongs in a separate opt-in test. No rankings or real accounts.
+
+[Mixed runs](dec12-results.json) used a controlled desktop test opponent.
+With WII_PREDICT_TEST the first Unranked window resolved 64 predictions,
+including 8 late corrections and 3442 matching fighter checks. Direct 03
+faulted in the effects path, 04 passed, and 05 passed with expanded effect
+coverage. Longer Direct 06 and Unranked 07 stalled at corrections around
+ticks 267 and 849. Do not ship replay. Continue the confirmed path first.
+The game still depends on staging credentials, loopback endpoints, scripted
+selection and the desktop test peer. Physical matchmaking remains open.
+
+The bounded input decoder passed 256 GekkoLib comparison sessions over
+61440 frames including 2758 drops and 4173 duplicates. This checks one
+packet path. It cannot certify absence of remote execution risks.
+
 ### December 12 at 12:48 Phoenix
 
 Current stress REL 0717a904 passed Unranked, including four complete

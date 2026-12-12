@@ -7,6 +7,19 @@ import mixed_matrix as matrix
 
 
 class MixedGate(unittest.TestCase):
+    def test_late_correction(self):
+        log=("[BO-Wii] speculative tick=244 received=244 port=1\n"
+             "[BO-Wii] resolved tick=244 replay=1 ticks=2387\n"
+             "[BO-Wii] confirmed frame=244 hash=abcd1234\n")
+        self.assertEqual(matrix.live_corrections(log)["peakTicks"],2387)
+        again=log.replace("244","544")
+        self.assertEqual(matrix.live_corrections(log+again)["replayed"],2)
+        for bad in (log.replace("244","304"),log+log,log.replace("received=244","received=245"),
+                    log.replace("replay=1","replay=0"),log.split("confirmed")[0],
+                    log.replace("frame=244","frame=243"),log+"[BO-Wii] trial bad"):
+            with self.assertRaises(ValueError):
+                matrix.live_corrections(bad)
+
     def test_missing_network_log(self):
         with tempfile.TemporaryDirectory() as d:
             for code in (0,1):
@@ -43,12 +56,35 @@ class MixedGate(unittest.TestCase):
         self.assertEqual(c.tick,8)
         self.assertEqual(list(changes.values()),[{0,8192},{0,8192},set(),set(),set(),set()])
 
+    def test_trial_needs_independent_fighter_change(self):
+        first="[BO-Wii] trial begin tick=244 game=364 port=1"
+        last="[BO-Wii] trial return game=364 ok=1 ticks=1000"
+        def pair(label,action):
+            return "\n".join(f"[BO-Wii] {label} port={i} x=00000000 y=12345678 lr=3f800000 action={i*action}"
+                             for i in (0,1))
+        a=pair("trial sample game=364",3)
+        b=pair("pose frame=364",1)
+        log="\n".join((first,a,last,b))
+        self.assertEqual(matrix.correction_trial(log)["port"],1)
+        for bad in (log.replace(first,""),log.replace("port=1","port=0",1),
+                    log.replace("ok=1","ok=0"),log.replace("ticks=1000","ticks=0"),
+                    log.replace("action=3","action=1"),log.replace(b,""),
+                    b+"\n"+log,log+"\n"+a,log.replace(a,b)):
+            with self.assertRaises(ValueError):
+                matrix.correction_trial(bad)
+
     def test_sparse_capture(self):
         rows=[f"[BO-Wii] sparse tick={t+d} depth={d} image=1409024 hot=310 "
               f"bytes={600000+d} peak=400000 scan=100 build=400 init=300\n"
               for t in (240,540) for d in (4,6,7,*range(8,65,8))]
         log="".join(rows)
         self.assertEqual(len(matrix.sparse_windows(log,605)),22)
+        smaller=log.replace("hot=310","hot512=800")
+        self.assertEqual(len(matrix.sparse_windows(smaller,605)),22)
+        for bad in (smaller.replace("hot512=800","hot=310",1),
+                    smaller.replace("800","1500"),smaller.replace("hot512","hot256")):
+            with self.assertRaises(ValueError):
+                matrix.sparse_windows(bad,605)
         long=rows[:11]+[rows[10].replace("304 depth=64",f"{240+k} depth={k}")
                         for k in range(72,257,8)]
         self.assertEqual(len(matrix.sparse_windows("".join(long),497,stress=True)),35)

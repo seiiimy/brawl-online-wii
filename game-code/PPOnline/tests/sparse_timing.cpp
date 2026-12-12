@@ -84,7 +84,10 @@ extern "C" void run() {
             U pattern=(j+round+(p%65)*131)*0x91311243u;
             data[p*256+j]^=pattern;
         }
-        for(U p=0;p<18;++p) data[(300+p*70)*256+round]^=round+1;
+        constexpr U stride=(words/256-301)/17;
+        static_assert(stride && (300+17*stride)*256+depth<=words,
+                      "synthetic cold changes must stay inside the test image");
+        for(U p=0;p<18;++p) data[(300+p*stride)*256+round]^=round+1;
 #endif
         t=now();
 #ifdef FROM_MATCH

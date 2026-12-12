@@ -33,6 +33,19 @@ int main() {
     for(unsigned p=0;p<12;++p) warm[p*P]=5;
     assert(u.warm(warm.data(),live.size(),pool.data(),pool.size()));
     assert(u.start(live.data()) && u.hot==12 && !u.start(live.data()));
+    for(unsigned round=0;round<256;++round) {
+        Image actual=live;
+        actual[rng()%actual.size()]^=rng();
+        assert(u.checkpoint(actual.data()));
+        for(unsigned repeat=0;repeat<2;++repeat) {
+            Image guess=actual;
+            guess[rng()%(12*P)]^=rng();
+            guess[(12+rng()%36)*P+rng()%P]^=rng();
+            assert(u.cancelEndpoint(guess.data()) && guess==actual);
+        }
+    }
+    assert(u.warm(warm.data(),live.size(),pool.data(),pool.size()));
+    assert(u.start(live.data()));
     unsigned id=0;
     prev[0]=live;
     for(unsigned round=0;round<160;++round) {
@@ -91,19 +104,20 @@ int main() {
     // Split pages, nonmonotonic backing addresses and guard words.
     using Layout=wii::SparseLayout;
     Layout layout;
-    for(unsigned cut=1;cut<=P;++cut) {
-        Image buf(5*P,0xfeedface);
-        Layout::Span spans[]={{buf.data()+3*P,cut},{buf.data()+1,2*P-cut},
-                              {buf.data()+2*P+1,P-1},{buf.data()+4*P,1}};
+    constexpr unsigned L=Layout::Page;
+    for(unsigned cut=1;cut<=L;++cut) {
+        Image buf(5*L,0xfeedface);
+        Layout::Span spans[]={{buf.data()+3*L,cut},{buf.data()+1,2*L-cut},
+                              {buf.data()+2*L+1,L-1},{buf.data()+4*L,1}};
         auto* space=pool.data();
         unsigned left=0;
-        assert(!layout.build(spans,4,3*P,space,left));
+        assert(!layout.build(spans,4,3*L,space,left));
         space=pool.data(); left=pool.size();
-        assert(layout.build(spans,4,3*P,space,left));
+        assert(layout.build(spans,4,3*L,space,left));
         Undo mapped{};
         mapped.mapped=layout.pages;
         layout.transfer(false);
-        assert(mapped.warm(buf.data(),3*P,space,left));
+        assert(mapped.warm(buf.data(),3*L,space,left));
         spans[0].data[0]^=1;
         layout.transfer(false);
         assert(mapped.start(buf.data()));
@@ -133,7 +147,7 @@ int main() {
     // Both bank orientations at the switch, then seven-frame restore
     // after repeated wraps. Guard both ends of the arena.
     for(unsigned empty:{0u,1u}) {
-        constexpr unsigned N=48,Hot=12;
+        constexpr unsigned N=80,Hot=24;
         unsigned words=N+(Undo::Buckets*2+Hot)*P+8192;
         Image arena(words+2,0xdeadbeef),buf(N*P),mark=buf,saved[8];
         for(unsigned j=0;j<Hot;++j) mark[j*P]=1;
@@ -156,7 +170,7 @@ int main() {
         assert(arena.front()==0xdeadbeef && arena.back()==0xdeadbeef);
     }
     for(unsigned firstBurst:{10u,11u}) {
-        constexpr unsigned N=100,Hot=28;
+        constexpr unsigned N=100,Hot=56;
         unsigned words=N+(Undo::Buckets*2+Hot)*P+32768;
         Image arena(words+2,0xdecafbad),buf(N*P),mark=buf,saved[8];
         for(unsigned j=0;j<Hot;++j) mark[j*P]=1;
@@ -182,16 +196,16 @@ int main() {
     }
     // Force both parity widths repeatedly with the same object and arena.
     // Verify the entire image after many physical and logical wraps.
-    for(unsigned hot:{0u,135u,134u,175u,120u,135u}) {
-        Image buf(1350*P),first=buf,ref[8];
+    for(unsigned hot:{0u,216u,215u,320u,200u,216u}) {
+        Image buf(2700*P),first=buf,ref[8];
         for(unsigned p=0;p<hot;++p) first[p*P]=1;
         assert(u.warm(first.data(),buf.size(),pool.data(),pool.size()));
         assert(u.start(buf.data()));
-        assert(u.active==(hot<135?unsigned(Undo::Wide):unsigned(Undo::Buckets)));
+        assert(u.active==(hot<216?unsigned(Undo::Wide):unsigned(Undo::Buckets)));
         ref[0]=buf;
         for(unsigned t=1;t<=64;++t) {
             for(unsigned i=0;i<hot*P;i+=8) buf[i]^=rng();
-            for(unsigned j=0;j<9;++j) buf[(200+rng()%1149)*P+t]^=rng();
+            for(unsigned j=0;j<9;++j) buf[(400+rng()%2299)*P+t]^=rng();
             assert(u.capture(buf.data()));
             ref[t%8]=buf;
         }

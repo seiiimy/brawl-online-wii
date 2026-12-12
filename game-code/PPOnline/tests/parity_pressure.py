@@ -17,13 +17,13 @@ def measure():
 using T=wii::SparseUndo;
 int main(){
     std::mt19937 random(617);
-    constexpr unsigned pages=1350;
+    constexpr unsigned pages=1350*256/T::Page;
     T u{};
-    for(bool adjacent:{false,true}) for(unsigned n:{8,16,24,32,36,40,48,56,64,72,80}) {
+    for(bool adjacent:{false,true}) for(unsigned n:{8,16,24,32,36,40,48,56,64,72,80,88,96,104,112,120,128,136,144,152,160,176,192}) {
         unsigned failed[2]={};
         for(unsigned trial=0;trial<2000;++trial){
             bool seen[pages]={};
-            unsigned ids[80]={};
+            unsigned ids[192]={};
             unsigned start=random()%(pages-n+1);
             for(unsigned i=0;i<n;++i){
                 unsigned p=adjacent?start+i:random()%pages;

@@ -63,7 +63,9 @@ bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
         return true;
     }
     if(type==3 && variant==1 && n==10) {
-        unsigned end=read32(p)+1;
+        unsigned last=read32(p);
+        if(last>=0x40000000u) return false;
+        unsigned end=last+1;
         if(end>submitted) {
             // The peer may already have consumed the next one or two
             // early commits. Its cumulative ACK covers our entire submitted
@@ -78,7 +80,12 @@ bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
     }
     if(type!=1 || variant!=0 || n<18) return false;
     unsigned frame=read32(p),count=read16(p+4),bytes=read16(p+6);
-    if(!count || count>16 || bytes!=n-18 || bytes!=read32(p+9) || p[8]>1 ||
+    // The session accepts controller bytes only. Validate the entire
+    // envelope before expanding any runs or updating the receive ring.
+    constexpr unsigned padBytes=sizeof(Pad);
+    static_assert(padBytes==64 && sizeof(scratch)==16*padBytes,"wire layout");
+    if(!count || count>sizeof(scratch)/padBytes || bytes!=n-18 ||
+       bytes!=read32(p+9) || p[8]>1 || frame>0x40000000u-count ||
        frame>next+Window-count) return false;
     const Byte* raw=p+13;
     if(p[8]) {
@@ -86,7 +93,7 @@ bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
         unsigned used=0;
         for(unsigned i=0;i<bytes;i+=2) {
             unsigned run=raw[i];
-            if(!run || used+run>count*64) return false;
+            if(!run || run>count*padBytes-used) return false;
             while(run--) {
                 scratch[used]=raw[i+1]^(used>=64?scratch[used-64]:0);
                 ++used;

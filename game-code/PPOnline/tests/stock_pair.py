@@ -240,6 +240,10 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             if any(any(w in line for w in ("Invalid read","Invalid write","Unhandled Exception")) for line in relevant):
                 addresses=re.findall(r"(?:SRR0|DAR|DSISR|PC)\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})",log)
                 print("Wii fault addresses",addresses[-12:])
+                # Keep only the numeric guest exception registers, never raw RAM or credentials.
+                block=log.partition("Unhandled Exception")[2][:5000]
+                regs=re.findall(r"\b(SRR0|SRR1|DAR|DSISR|LR|PC|GPR\d{1,2})\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})\b",block)
+                print("Guest exception registers",regs[:40])
                 raise ValueError("Wii memory fault")
             if "desktop start failed" in log or "simulation aborted" in log:
                 (evidence/"native-aborted").touch()

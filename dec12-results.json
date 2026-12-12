@@ -1,0 +1,220 @@
+{
+  "predict-02": {
+    "stage": 45,
+    "passed": true,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "04d54770a176627c8c847a9b0bd33431e7b1be03289ef025dbb3009a3b5a735e",
+    "games": [
+      {
+        "liveCorrections": {
+          "predicted": 64,
+          "replayed": 8,
+          "peakTicks": 629131,
+          "port": 1
+        },
+        "timing": {
+          "ticks": 1723,
+          "setting": -2,
+          "pingMs": 23,
+          "frames": 1,
+          "lead": 0,
+          "early": 1,
+          "earlyTaken": 1559,
+          "earlyQueued": 1560,
+          "hints": 149,
+          "sent": 1580,
+          "repeatMisses": 146,
+          "misses": 123,
+          "helped": 23,
+          "hurt": 0,
+          "startupMs": 29,
+          "peakAfterStartMs": 23,
+          "waitedAfterStart": 1353,
+          "waitAfterStartMs": 13012,
+          "atLeast17": 52,
+          "atLeast34": 0
+        },
+        "trace": {
+          "first": 121,
+          "last": 1841,
+          "fighterChecks": 3442,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ]
+  },
+  "predict-03": {
+    "stage": 5,
+    "passed": false,
+    "nativeFault": true,
+    "gameSet": false,
+    "taskMismatch": false,
+    "exitCode": 1,
+    "aborted": false,
+    "rel": "04d54770a176627c8c847a9b0bd33431e7b1be03289ef025dbb3009a3b5a735e",
+    "games": [
+      {
+        "liveCorrections": {
+          "predicted": 18,
+          "replayed": 1,
+          "peakTicks": 593322,
+          "port": 0
+        },
+        "captureError": "incomplete sparse capture",
+        "trace": {
+          "first": 121,
+          "last": 381,
+          "fighterChecks": 520,
+          "missingFrames": 1,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ]
+  },
+  "predict-04": {
+    "stage": 5,
+    "passed": true,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "04d54770a176627c8c847a9b0bd33431e7b1be03289ef025dbb3009a3b5a735e",
+    "games": [
+      {
+        "liveCorrections": {
+          "predicted": 60,
+          "replayed": 3,
+          "peakTicks": 592908,
+          "port": 0
+        },
+        "timing": {
+          "ticks": 1444,
+          "setting": -2,
+          "pingMs": 83,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1256,
+          "earlyQueued": 1253,
+          "hints": 104,
+          "sent": 1282,
+          "repeatMisses": 120,
+          "misses": 63,
+          "helped": 57,
+          "hurt": 0,
+          "startupMs": 46,
+          "peakAfterStartMs": 50,
+          "waitedAfterStart": 1031,
+          "waitAfterStartMs": 11911,
+          "atLeast17": 256,
+          "atLeast34": 18
+        },
+        "trace": {
+          "first": 121,
+          "last": 1562,
+          "fighterChecks": 2884,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ]
+  },
+  "predict-05": {
+    "stage": 5,
+    "passed": true,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "977a0c01819095530bf7c624b9d66acaeff6a5a348bb84856febe26307474ff2",
+    "games": [
+      {
+        "liveCorrections": {
+          "predicted": 58,
+          "replayed": 1,
+          "peakTicks": 600409,
+          "port": 0
+        },
+        "timing": {
+          "ticks": 1697,
+          "setting": -2,
+          "pingMs": 85,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1471,
+          "earlyQueued": 1469,
+          "hints": 117,
+          "sent": 1434,
+          "repeatMisses": 132,
+          "misses": 65,
+          "helped": 67,
+          "hurt": 0,
+          "startupMs": 26,
+          "peakAfterStartMs": 52,
+          "waitedAfterStart": 1255,
+          "waitAfterStartMs": 13619,
+          "atLeast17": 269,
+          "atLeast34": 18
+        },
+        "trace": {
+          "first": 121,
+          "last": 1815,
+          "fighterChecks": 3390,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ]
+  },
+  "predict-06": {
+    "stage": 5,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": false,
+    "taskMismatch": false,
+    "exitCode": 1,
+    "aborted": false,
+    "rel": "32abfc4105a8c5f03d63052c758466ec7575d42d4799f396550a3f16bbc7cc4f",
+    "games": []
+  },
+  "predict-07": {
+    "stage": 45,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": false,
+    "taskMismatch": false,
+    "exitCode": 1,
+    "aborted": false,
+    "rel": "32abfc4105a8c5f03d63052c758466ec7575d42d4799f396550a3f16bbc7cc4f",
+    "games": [
+      {
+        "liveCorrections": {
+          "predicted": 138,
+          "replayed": 10,
+          "peakTicks": 640598,
+          "port": 1
+        },
+        "trace": {
+          "first": 121,
+          "last": 969,
+          "fighterChecks": 1696,
+          "missingFrames": 1,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ]
+  }
+}

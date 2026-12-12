@@ -250,8 +250,8 @@ static bool validRange(unsigned addr,unsigned n) {
 // Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
 // restore operations target the private mirror, never live game memory.
 unsigned char* journalStorage(unsigned);
-// Optional staging probe. Sample one window every 300 ticks. Never restore
-// into either live fighter. No allocation survives a completed window.
+// Sample one window every 300 ticks. Only the dedicated correction
+// build can restore a frame. End the allocation with each window.
 #ifdef WII_SPARSE_AUDIT
 #include "sparse_capture.inc"
 #else
@@ -448,6 +448,19 @@ static bool syncGame(unsigned frameNo) {
 // Single-core Wii. Publish a completed pair in one aligned pointer store.
 // The pad thread must never block, log or drive the network.
 static Link::Pad confirmed[2][2];
+#ifdef WII_CORRECTION_TEST
+// One deliberately incorrect controller pass on the disposable mixed
+// fixture. No peer, packet or player setting can enable this build option.
+extern "C" void boTrialSample(unsigned frame);
+static Link::Pad trialSlots[2];
+#ifdef WII_PREDICT_TEST
+static bool pendingPad,replaying;
+bool trialRunning() { return replaying; }
+#else
+static Link::Pad* canonical;
+bool trialRunning() { return canonical!=nullptr; }
+#endif
+#endif
 static Link::Pad* volatile activePads;
 static volatile unsigned restored;
 static void restoreSlots() {
@@ -478,7 +491,7 @@ static unsigned passSent;
 static EarlyPass early;
 static unsigned earlyQueued,earlyTaken;
 // Full round totals at Game Set, before the neutral end-banner pads.
-// Hints affect pad prediction only. No fighter state is resimulated.
+// The controller estimator is independent of the forced replay fixture.
 static void reportInputTotals() {
     OSReport("[BO-Wii] totals ticks=%u startup=%u peak=%u over16=%u over33=%u waited=%u ms=%u\n",
              playedTicks,firstWait,activePeak,overField,overTwo,waitFrames,waitMs);
@@ -806,6 +819,24 @@ static bool desktopStart() {
              link1v1.syncs,room.peerStatus.go,room.peerStatus.atStart);
     return false;
 }
+static void logState(unsigned game) {
+        OSReport("[BO-Wii] state frame=%u rng=%08x,%08x,%08x serial=%08x\n",game,
+            *(volatile unsigned*)0x805a00bc,*(volatile unsigned*)0x805a0424,
+            *(volatile unsigned*)0x8059ff58,*(volatile unsigned*)0x8059c668);
+}
+#ifdef WII_PREDICT_TEST
+static bool cancelPrediction(unsigned game) {
+    activePads=nullptr;
+    asm volatile("sync" ::: "memory");
+    auto probe=(MatchCapture*)heapCopy;
+    if(!probe || !probe->stable(false) || *(volatile unsigned*)0x901812a4!=game) return false;
+    probe->layout.transfer(false);
+    if(!probe->undo.cancelEndpoint(probe->layout.pages[0])) return false;
+    probe->layout.transfer(true);
+    *(volatile unsigned*)(probe->app+0x100)=probe->appFrame;
+    return *(volatile unsigned*)0x901812a4==game-1 && probe->stable(false);
+}
+#endif
 void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
     static unsigned tick,last=~0u,hash=2166136261u,waits;
     bool& failed=simulationFailed;
@@ -830,7 +861,16 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         last=game;
         return;
     }
-    if(cfg.version<7 || last==game || failed) return;
+#ifdef WII_PREDICT_TEST
+    const bool resuming=pendingPad;
+    if(resuming) {
+        if(game!=last+1 || game!=tick+121) { failed=true; return; }
+        --game;
+    }
+#else
+    constexpr bool resuming=false;
+#endif
+    if(cfg.version<7 || (last==game && !resuming) || failed) return;
     if(desktop && !boDriveGame) {
         if(game!=120 || !desktopStart()) { failed=true; return; }
         boDriveGame=1;
@@ -875,9 +915,9 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
                  delaySetting,unsigned(room.timing.controlMs),profile,lead,unsigned(classic));
     }
     unsigned submission=target+lead;
-    bool taken=classic && early.take(submission,earlyPad);
+    bool taken=!resuming && classic && early.take(submission,earlyPad);
     if(taken) ++earlyTaken;
-    if(live) {
+    if(live && !resuming) {
         if(tick==0) {
             gameplayPrediction.reset();
             passHints.peerAccepts=room.inputs.peerAccepts;
@@ -934,23 +974,56 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             return;
         }
     }
-    if(live) {
+    if(live && !resuming) {
 
         if(!gameplayPrediction.predict(tick)) {
             failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
         }
     }
-    if(classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
+    if(!resuming && classic && submission>=119) early.arm(submission+1,due-fieldTicks/2,profile);
     unsigned start;
     asm volatile("mftb %0":"=r"(start));
     if(ackMs) start=due;
     Link::Pad slots[2];
     unsigned elapsed=ackMs;
+#ifdef WII_PREDICT_TEST
+    // Re-train on each new 300-tick epoch. Leave the final endpoint
+    // in each window for cleanup. Only one frame may await confirmation.
+    const bool eligible=desktop && tick>=240 && (tick-240)%300<64;
+    if(eligible && !resuming && (!auditJournal(tick) || !auditFighters(tick))) {
+        failed=true;
+        return;
+    }
+#else
+    constexpr bool eligible=false;
+#endif
     do {
         if(room.step(clockMs+elapsed)!=BothLocked || elapsed>4000) {
             failed=true; OSReport("[BO-Wii] play timeout %u room=%u elapsed=%u received=%u stopped=%u conflict=%u\n",tick,unsigned(room.state),elapsed,stream.received,stream.stopped,stream.conflict); return;
         }
         if(stream.consume(target,slots[port],slots[1-port])) break;
+#ifdef WII_PREDICT_TEST
+        if(eligible && !resuming && heapCopy && stream.ready() && target>=stream.received) {
+            const auto& mine=stream.own[target%Link::Window];
+            const auto* guess=gameplayPrediction.predict(tick);
+            if(!guess || mine.tag!=target+1 || *(volatile unsigned*)0x805a0040!=0x805bacc0) {
+                failed=true;
+                return;
+            }
+            trialSlots[port]=mine.pad;
+            memcpy(trialSlots[1-port].data,guess,64);
+            Link::sanitize(trialSlots[0]);
+            Link::sanitize(trialSlots[1]);
+            pendingPad=true;
+            asm volatile("sync" ::: "memory");
+            activePads=trialSlots;
+            *(volatile unsigned char*)0x805bacf4 &= ~8u;
+            restoreSlots();
+            logState(game);
+            OSReport("[BO-Wii] speculative tick=%u received=%u port=%u\n",tick,stream.received,1-port);
+            return;
+        }
+#endif
         if(!elapsed) ++waits;
         OSSleepTicks(60750);
         unsigned now;
@@ -1007,7 +1080,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
                      unsigned(*(volatile unsigned char*)(manager+0x6e)),
                      *(volatile unsigned*)(table+4));
     }
-    if(desktop && (!auditJournal(tick) || !auditFighters(tick))) {
+    if(desktop && !eligible && (!auditJournal(tick) || !auditFighters(tick))) {
         OSReport("[BO-Wii] journal mismatch tick=%u\n",tick);
         failed=true;
         return;
@@ -1017,6 +1090,44 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     auto next=confirmed[tick&1];
     memcpy(next,slots,sizeof(slots));
     asm volatile("sync" ::: "memory");
+#ifdef WII_PREDICT_TEST
+    if(resuming) {
+        // A correct prediction advances into the next poll in this same
+        // callback. Its clock must include the time spent awaiting the pad.
+        clockMs+=elapsed;
+        pendingPad=false;
+        for(unsigned i=0;i<64;++i) {
+            if(slots[port].data[i]!=trialSlots[port].data[i]) { failed=true; return; }
+            if(slots[1-port].data[i]!=trialSlots[1-port].data[i]) replaying=true;
+        }
+        unsigned dt=0;
+        if(replaying) {
+            unsigned t,end;
+            asm volatile("mftb %0":"=r"(t)::"memory");
+            if(!cancelPrediction(game)) {
+                OSReport("[BO-Wii] cancel failed tick=%u\n",tick);
+                failed=true;
+                return;
+            }
+            asm volatile("mftb %0":"=r"(end)::"memory");
+            dt=end-t;
+        }
+        OSReport("[BO-Wii] resolved tick=%u replay=%u ticks=%u\n",tick,unsigned(replaying),dt);
+    }
+#elif defined(WII_CORRECTION_TEST)
+    if(desktop && tick==244 && heapCopy) {
+        auto probe=(MatchCapture*)heapCopy;
+        if(probe->undo.next!=4 || probe->undo.failed) { failed=true; return; }
+        memcpy(trialSlots,next,sizeof(trialSlots));
+        auto raw=trialSlots[1-port].data;
+        raw[0x30]=raw[0x30]>0 && raw[0x30]<128?191:65;
+        raw[2]=raw[6]=raw[14]=raw[22]=1;
+        canonical=next;
+        asm volatile("sync" ::: "memory");
+        activePads=trialSlots;
+        OSReport("[BO-Wii] trial begin tick=%u game=%u port=%u\n",tick,game,1-port);
+    } else
+#endif
     activePads=next;
     // updateGame must read the confirmed slots instead of popping a
     // timing-dependent sample from the low-level controller queue.
@@ -1031,10 +1142,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         auto p=slots[i].data;
         for(unsigned j=0;j<64;++j) hash=(hash^p[j])*16777619u;
     }
-    if(desktop || tick%30==0)
-        OSReport("[BO-Wii] state frame=%u rng=%08x,%08x,%08x serial=%08x\n",game,
-            *(volatile unsigned*)0x805a00bc,*(volatile unsigned*)0x805a0424,
-            *(volatile unsigned*)0x8059ff58,*(volatile unsigned*)0x8059c668);
+    if(!resuming && (desktop || tick%30==0)) logState(game);
     if(desktop) OSReport("[BO-Wii] confirmed frame=%u hash=%08x\n",tick,hash);
     if(++tick%120==0)
         OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
@@ -1044,6 +1152,44 @@ extern "C" void boLoopTick() {
        PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH || desktopFinished) return;
     unsigned game=*(volatile unsigned*)0x901812a4;
     if(game>=119 && !simulationFailed) {
+#ifdef WII_PREDICT_TEST
+        replaying=false;
+        if(pendingPad) {
+            stagingMatch(game+1,nullptr,nullptr);
+            if(replaying && !simulationFailed) return;
+        }
+        if(!simulationFailed)
+#elif defined(WII_CORRECTION_TEST)
+        if(canonical) {
+            boTrialSample(game);
+            activePads=nullptr;
+            asm volatile("sync" ::: "memory");
+            auto probe=(MatchCapture*)heapCopy;
+            unsigned begin,end;
+            asm volatile("mftb %0":"=r"(begin)::"memory");
+            bool ok=game==364 && probe && probe->stable(false) && probe->undo.next==4;
+            if(ok) {
+                probe->layout.transfer(false);
+                ok=probe->undo.cancelEndpoint(probe->layout.pages[0]);
+            }
+            if(ok) {
+                probe->layout.transfer(true);
+                *(volatile unsigned*)(probe->app+0x100)=probe->appFrame;
+                ok=*(volatile unsigned*)0x901812a4==363 && probe->stable(false);
+            }
+            asm volatile("mftb %0":"=r"(end)::"memory");
+            OSReport("[BO-Wii] trial return game=%u ok=%u ticks=%u\n",game,unsigned(ok),end-begin);
+            if(ok) {
+                activePads=canonical;
+                canonical=nullptr;
+                *(volatile unsigned char*)0x805bacf4 &= ~8u;
+                restoreSlots();
+                return;
+            }
+            canonical=nullptr;
+            simulationFailed=true;
+        } else
+#endif
         stagingMatch(game+1,nullptr,nullptr);
         if(simulationFailed) {
             releaseAudit();

@@ -198,7 +198,53 @@ def main():
         root.after(100,poll)
     account=ttk.Button(actions,text="Account",command=lambda:AccountWindow(root))
     account.pack(side="left")
-    buttons=[browse,local,find]
+    def check_panel():
+        import console_check as check
+        view=tk.Toplevel(root)
+        view.title("Brawl Online Wii Check")
+        view.configure(bg="#1f1f1f")
+        view.transient(root)
+        enabled=tk.BooleanVar(value=False)
+        def line(text):
+            item=tk.Label(view,text=text,wraplength=480,justify="left",anchor="w",
+                          fg="#eeeeee",bg="#1f1f1f",font=("Segoe UI",10))
+            item.pack(fill="x",padx=18,pady=6)
+            return item
+        line("Standalone rollback timing test. Does not install crossplay or replace Project+.")
+        line("Use the same private network on PC and Wii. Keep this window open while launching Wii Check. Only this PC can supply newer checker builds.")
+        result=line("Waiting for console")
+        def report(data):
+            def show():
+                if result.winfo_exists():
+                    result.configure(text="Received {count}/120 corrections, {failures} errors. Saved in {}/latest.json".format(check.BASE,**data))
+            root.after(0,show)
+        try:
+            ip=check.address()
+            server=check.serve(ip,report)
+        except (OSError,ValueError) as exc:
+            result.configure(text="Unable to start local link. "+str(exc))
+            return
+        def close():
+            threading.Thread(target=lambda:(server.shutdown(),server.server_close()),daemon=True).start()
+            view.destroy()
+        view.protocol("WM_DELETE_WINDOW",close)
+        line(f"Listening on {ip}  /  TCP {check.PORT}. Allow on private networks only.")
+        tk.Checkbutton(view,text="Send timing and error counts to this PC on each launch",
+                       variable=enabled,bg="#1f1f1f",fg="#eeeeee",selectcolor="#404040",
+                       activebackground="#333333",activeforeground="white").pack(padx=18,pady=4)
+        def install():
+            if not path.get():
+                messagebox.showinfo("Choose card","Select the SD card in the main window first.",parent=view)
+                return
+            try:
+                check.install(Path(path.get()),selected,ip,server.key,enabled.get())
+                result.configure(text="Installed. Safely eject the card and open Brawl Online Wii Check in Homebrew Channel. Next time just open this window.")
+            except (OSError,ValueError) as exc:
+                result.configure(text=str(exc))
+        ttk.Button(view,text="Install or pair Wii Check on selected card",command=install).pack(padx=18,pady=12)
+    check_button=ttk.Button(actions,text="Wii Check",command=check_panel)
+    check_button.pack(side="left",padx=4)
+    buttons=[browse,local,find,check_button]
     install_buttons=[]
     for name,write in [("Verify files",False),("Install missing files",True)]:
         b=ttk.Button(actions,text=name,style="Primary.TButton" if write else "TButton",command=lambda w=write:start(w),state="disabled")
@@ -214,6 +260,11 @@ def main():
                 import tempfile
                 with tempfile.TemporaryDirectory() as folder:
                     select_target(folder)
+                    if getattr(sys,"frozen",False):
+                        import console_check as check
+                        target=check.install(Path(folder),None,"192.168.1.2",bytes(32),False)
+                        if not (target/"boot.dol").is_file() or (target/"pair.bin").stat().st_size!=44:
+                            os._exit(5)
                     if not path.get() or any("disabled" in b.state() for b in install_buttons):
                         os._exit(3)
                     (Path(folder)/"Project+").mkdir()
@@ -229,6 +280,7 @@ def main():
                 root.destroy()
             else:
                 os._exit(1)
+        root.report_callback_exception=lambda *args:os._exit(6)
         root.after(1200,smoke)
     root.mainloop()
 

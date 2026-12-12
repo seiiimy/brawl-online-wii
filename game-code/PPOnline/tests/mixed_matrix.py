@@ -54,18 +54,24 @@ def round_totals(log):
 def sparse_windows(log, ticks, sustained=True, stress=False):
     """Check every scheduled milestone, including a partial last window."""
     rows=[]
+    page_bytes=None
     for line in log.splitlines():
         if "[BO-Wii] sparse " not in line:
             continue
-        match=re.fullmatch(r"tick=(\d+) depth=(\d+) image=(\d+) hot=(\d+) bytes=(\d+) "
+        match=re.fullmatch(r"tick=(\d+) depth=(\d+) image=(\d+) hot(512)?=(\d+) bytes=(\d+) "
                            r"peak=(\d+) scan=(\d+) build=(\d+) init=(\d+)",
                            line.split("[BO-Wii] sparse ",1)[1].strip())
         if not match:
             raise ValueError("sparse capture failed or malformed")
-        row=list(map(int,match.groups()))
+        fields=list(match.groups())
+        unit=int(fields.pop(3) or 1024)
+        if page_bytes is not None and unit!=page_bytes:
+            raise ValueError("changed sparse page size")
+        page_bytes=unit
+        row=list(map(int,fields))
         tick,depth,image,hot,size,peak,scan,build,init=row
-        if not (0<image<=1536*1024 and image%1024==0 and hot*1024<size<=736*1024
-                and hot<=image//1024 and min(peak,scan,build,init)>0):
+        if not (0<image<=2048*1024 and image%1024==0 and hot*unit<size<=736*1024
+                and hot<=image//unit and min(peak,scan,build,init)>0):
             raise ValueError("invalid sparse counters")
         if depth!=4 and rows:
             prev=rows[-1]
@@ -79,7 +85,65 @@ def sparse_windows(log, ticks, sustained=True, stress=False):
     return rows
 
 
-def summarize(code, raw, sparse=False, stress=False):
+def correction_trial(log):
+    """One divergent tick, then a verified restore and a fresh confirmed simulation."""
+    marker=r"\[BO-Wii\] trial "
+    begin=list(re.finditer(marker+r"begin tick=244 game=364 port=([01])\b",log))
+    end=list(re.finditer(marker+r"return game=364 ok=1 ticks=(\d+)\b",log))
+    if len(begin)!=1 or len(end)!=1 or len(re.findall(marker,log))!=4:
+        raise ValueError("missing or duplicate correction record")
+    start,finish=begin[0],end[0]
+    if start.start()>=finish.start() or not int(finish[1]):
+        raise ValueError("invalid correction order")
+    pose=r" port=([01]) x=([a-f0-9]{8}) y=([a-f0-9]{8}) lr=([a-f0-9]{8}) action=(\d+)\b"
+    def samples(prefix,part):
+        rows=re.findall(prefix+pose,part)
+        if len(rows)!=2 or sorted(r[0] for r in rows)!=["0","1"]:
+            raise ValueError("incomplete correction samples")
+        return {r[0]:r[1:] for r in rows}
+    discarded=samples(marker+"sample game=364",log[start.end():finish.start()])
+    confirmed=samples(r"\[BO-Wii\] pose frame=364",log[finish.end():])
+    if re.search(r"\[BO-Wii\] pose frame=364 ",log[:finish.end()]):
+        raise ValueError("premature confirmed sample")
+    port=start[1]
+    if discarded[port]==confirmed[port]:
+        raise ValueError("incorrect input did not change the observed fighter")
+    return dict(frame=364,port=int(port),restoreTicks=int(finish[1]),
+                discarded=discarded[port],confirmed=confirmed[port])
+
+
+def live_corrections(log):
+    if "[BO-Wii] trial " in log:
+        raise ValueError("forced input in live test")
+    pending = port = resolved = None
+    last = -1
+    costs = []
+    for row in re.findall(r"\[BO-Wii\] ((?:speculative|resolved|confirmed) [^\r\n]*)",log):
+        if row.startswith("speculative "):
+            m=re.fullmatch(r"speculative tick=(\d+) received=(\d+) port=([01])",row.strip())
+            if not m or pending is not None:
+                raise ValueError("overlapping predictions")
+            pending,received,p=map(int,m.groups())
+            if pending<240 or (pending-240)%300>=64 or pending<=last or received>pending or port not in (None,p):
+                raise ValueError("unexpected prediction")
+            port=p
+        elif row.startswith("resolved "):
+            m=re.fullmatch(r"resolved tick=(\d+) replay=([01]) ticks=(\d+)",row.strip())
+            if not m or pending!=int(m[1]) or resolved is not None or bool(int(m[2]))!=bool(int(m[3])):
+                raise ValueError("inconsistent replay")
+            resolved=int(m[3])
+        elif pending is not None:
+            if resolved is None or not row.startswith(f"confirmed frame={pending} "):
+                raise ValueError("missing confirmation")
+            costs.append(resolved)
+            last=pending
+            pending=resolved=None
+    if pending is not None or not any(costs):
+        raise ValueError("no complete late correction")
+    return dict(predicted=len(costs),replayed=sum(bool(t) for t in costs),peakTicks=max(costs),port=port)
+
+
+def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False):
     rec = dict(exitCode=code, passed=False)
     found = re.search(r"^Evidence (.+)$", raw, re.M)
     if not found:
@@ -155,11 +219,28 @@ def summarize(code, raw, sparse=False, stress=False):
                 segment["timing"]=round_totals(part)
                 if pads["compared"]!=segment["timing"]["ticks"]:
                     raise ValueError("desktop trace ended before the last confirmed input")
-            if sparse or stress or "[BO-Wii] sparse " in part:
+            endpoint="[BO-Wii] endpoint " in part
+            if endpoint or sparse or stress or "[BO-Wii] sparse " in part:
+                segment["sparsePageBytes"]=512 if " hot512=" in part else 1024
                 try:
-                    segment["sparse"]=sparse_windows(part,pads["compared"],stress=stress)
+                    if (trial or predict) and not endpoint:
+                        raise ValueError("no confirmed endpoints")
+                    segment["endpoints" if endpoint else "sparse"]=sparse_windows(
+                        part.replace("[BO-Wii] endpoint ","[BO-Wii] sparse "),pads["compared"],stress=stress)
                 except ValueError as exc:
                     segment["captureError"]=str(exc)
+            if predict or "[BO-Wii] speculative " in part:
+                try:
+                    if trial or not endpoint:
+                        raise ValueError("missing live endpoint")
+                    segment["liveCorrections"]=live_corrections(part)
+                except ValueError as exc:
+                    segment["trialError"]=str(exc)
+            elif trial or endpoint or "[BO-Wii] trial " in part:
+                try:
+                    segment["trial"]=correction_trial(part)
+                except ValueError as exc:
+                    segment["trialError"]=str(exc)
             rec["games"].append(segment)
             if count==1:
                 rec.update(segment)
@@ -171,7 +252,7 @@ def summarize(code, raw, sparse=False, stress=False):
     except (ValueError, KeyError, IndexError, OSError):
         pass
     rec["passed"]=bool(clean and code==0 and rec["sampleAgreement"] and rec["sessions"]
-                        and not any("captureError" in g for g in rec["games"])
+                        and not any("captureError" in g or "trialError" in g for g in rec["games"])
                         and not rec["nativeFault"] and not rec["desktopWarningPCs"]
                         and not rec["failedStarts"] and not rec["aborted"]
                         and rec["starts"]==count and not rec["taskMismatch"]
@@ -189,6 +270,7 @@ def main():
                         help="Keep the failing row and end before launching another Dolphin pair")
     parser.add_argument("--classic", action="store_true", help="Use Classic on every stage instead of alternating")
     parser.add_argument("--jitter", action="store_true", help="Apply the controlled loss profile to every stage")
+    parser.add_argument("--correction-test",action="store_true",help="Require a divergent input and corrected replay at frame 364")
     parser.add_argument("--sparse-stress",action="store_true",help="Require 256 captures per full window")
     parser.add_argument("--sparse-audit", action="store_true",
                         help="Require native sparse capture evidence for each game")
@@ -204,7 +286,12 @@ def main():
     parser.add_argument("--check-companion", action="store_true")
     parser.add_argument("--friends", action="store_true")
     parser.add_argument("--lose-sync", action="store_true")
+    parser.add_argument("--predict-test",action="store_true")
     args = parser.parse_args()
+    if args.predict_test and (args.correction_test or args.sparse_stress):
+        parser.error("choose one correction experiment")
+    if args.correction_test or args.predict_test:
+        args.sparse_audit=True
     if (args.sparse_audit or args.sparse_stress) and args.heap_audit:
         parser.error("choose one capture experiment")
     if args.lose_sync and not args.jitter:
@@ -250,7 +337,7 @@ def main():
                               stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
                               encoding="utf8", errors="replace", env=env)
         (args.out / f"local-{i}.log").write_text(proc.stdout, encoding="utf8")
-        row = summarize(proc.returncode, proc.stdout, args.sparse_audit, args.sparse_stress)
+        row = summarize(proc.returncode, proc.stdout, args.sparse_audit, args.sparse_stress, args.correction_test, args.predict_test)
         if args.desktop_test_rel and row["desktopTestRel"]!=desktop_hash:
             raise RuntimeError("Unexpected desktop test build")
         row.update(stage=stage, flags=flags)

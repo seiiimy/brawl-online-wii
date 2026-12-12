@@ -51,6 +51,13 @@ class Evidence(unittest.TestCase):
             self.assertTrue(all(r["stress"]==(release=="sessions") for r in extended))
             self.check_sessions(extended)
             self.assertGreaterEqual(sum(len(r["games"]) for r in extended),3)
+        half=json.loads(path.with_name("half-capture-results.json").read_text())
+        self.assertEqual(sum(len(s["games"]) for s in half["sessions"]),3)
+        for s in half["sessions"]:
+            self.assertTrue(s["stress"] and s["sustained"])
+            for g in s["games"]:
+                self.assertEqual(g["sparsePageBytes"],512)
+        self.check_sessions(half["sessions"])
         self.assertTrue(all("sustained" not in r for r in rows))
         self.check_sessions(rows)
         self.assertGreaterEqual(len(rings["additionalTrials"]),7)
@@ -103,6 +110,8 @@ class Evidence(unittest.TestCase):
                 self.assertEqual(game["pads"]["compared"],ticks)
                 fmt=("[BO-Wii] sparse tick={} depth={} image={} hot={} bytes={} "
                      "peak={} scan={} build={} init={}")
+                if game.get("sparsePageBytes")==512:
+                    fmt=fmt.replace(" hot="," hot512=")
                 log="\n".join(fmt.format(*r) for r in game["sparse"])
                 self.assertEqual(sparse_windows(log,ticks,sustained=row.get("sustained",False),
                                                 stress=row.get("stress",False)),game["sparse"])

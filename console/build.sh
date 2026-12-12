@@ -1,0 +1,18 @@
+#!/bin/bash
+set -euo pipefail
+cd "$(dirname "$0")"
+export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
+export DEVKITPPC="$DEVKITPRO/devkitPPC"
+export PATH="$DEVKITPPC/bin:$DEVKITPRO/tools/bin:$PATH"
+src="${BO_SOURCE:-../../bo-base}"
+tls="$src/dolphin/Externals/mbedtls"
+tmp=$(mktemp -d)
+flags=(-I. '-DMBEDTLS_CONFIG_FILE="check_config.h"' -O2 -Wall -mcpu=750 -meabi -mhard-float -mrvl -DGEKKO -DHW_RVL -ffunction-sections -fdata-sections -I"$DEVKITPRO/libogc/include" -I"$tls/include" -I../game-code/PPOnline/include -DWII_SPARSE_AUDIT=1)
+for f in sha256 platform_util ecdsa ecp ecp_curves bignum constant_time md hmac_drbg; do
+    powerpc-eabi-gcc "${flags[@]}" -c "$tls/library/$f.c" -o "$tmp/$f.o"
+done
+powerpc-eabi-g++ -DCHECK_BUILD=${CHECK_BUILD:-2} "${flags[@]}" -std=gnu++17 -fno-exceptions -fno-rtti main.cpp "$tmp/"*.o -Wl,--gc-sections -L"$DEVKITPRO/libogc/lib/wii" -lfat -lwiiuse -lbte -logc -lm -o "$tmp/test.elf"
+mkdir -p build
+elf2dol "$tmp/test.elf" build/boot.dol
+cp "$tls/LICENSE" build/mbedtls-LICENSE.txt
+sha256sum build/boot.dol

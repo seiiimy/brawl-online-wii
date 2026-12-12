@@ -329,6 +329,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
                     matched=not initial and not any(differences))
         result["pendingCorrection"]=pending
         result["resourceGroups"]=4 if sliced else 1
+        result["pageBytes"]=512 if sliced else 1024
         if sliced:
             result["coverageChecks"]=2*depth
         result["injectedFrames"]=3*len(slots)+len(predicted)
