@@ -80,6 +80,7 @@ def relay(enabled,mixed=False):
 
 
 from prepare_dolphin_wii import prepare,patch_sd,game_key
+from private_bridge import bridge,tag,TEST_PC
 
 @contextmanager
 def profile():
@@ -127,6 +128,9 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         red,blue=sorted((red,blue),key=lambda p:hashlib.sha256(uuid.UUID(p["uid"]).bytes).digest(),
                         reverse="--pc-host" in forced)
     if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
+    bridged="--private-bridge" in sys.argv
+    if bridged and not (desktop and jitter and "--new-accounts" in sys.argv and forced):
+        raise ValueError("Private bridge requires a disposable mixed relay pair")
     rematch="--rematch" in sys.argv
     if rematch and not (desktop and forced and
                         {"--desktop-menu","--full-set","--stream"} <= set(sys.argv)):
@@ -198,9 +202,18 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
         assert 0<len(uid)<64 and 0<len(key)<256
         with profile() as base:
             user=Path(base)/"user"
-            prepare(netplay,iso,rel,user)
+            wii_image=None
+            if "--wii-disc" in sys.argv:
+                if not bridged:
+                    raise ValueError("Wii disc trial requires private staging")
+                wii_image=Path(os.environ["BO_WII_DISC_IMAGE"]).resolve(strict=True)
+            prepare(netplay,iso,rel,user,wii_image)
             if scene or desktop:
                 ini=user/"Config/Dolphin.ini"
+                if wii_image:
+                    # The disc launcher emits modal MMU alerts before the
+                    # plugin loads. Log and fail these in the matrix instead.
+                    ini.write_text(ini.read_text().replace("[Interface]", "[Interface]\nUsePanicHandlers = False"))
                 ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
             if controllers or (desktop and "--stream" in sys.argv and "--pc-pad-only" not in sys.argv):
                 # The test desktop has no focus. Only the two time expressions
@@ -215,10 +228,13 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 if mixed_classic or (classic and i):
                     (user/"Config/WiimoteNew.ini").write_text(
                         "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
+                        # A Wii launcher transition can disconnect the remote.
+                        # A Wii Remote button requests reconnect in Dolphin.
+                        + ("Buttons/1 = timer(2)\n" if wii_image else "") +
                         "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
                         encoding="utf8")
             if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch)+delay_tag,i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch)+delay_tag,i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0)+(tag(TEST_PC) if bridged else b""),"/Project+/pf/plugins/bo-test.bin")])
             (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
             out=evidence/str(i)
             out.mkdir()
@@ -297,7 +313,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             # An on-time peer can consume every pad without a correction.
             return any("verified=600" in l and " hints=0" not in l for l in relevant)
     try:
-        with relay(jitter,desktop), ThreadPoolExecutor(2) as pool:
+        with relay(jitter,desktop), bridge(bridged), ThreadPoolExecutor(2) as pool:
             ok=list(pool.map(seat,(0,1)))
     finally:
         # Both processes have closed. Preserve partial evidence even

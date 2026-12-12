@@ -83,8 +83,13 @@ for verification only. Use --hackless to include the optional private files.
 
 Build locally with Python 3.12 and PyInstaller 6.22.3.
 
-    py -3.12 -m PyInstaller --onefile --windowed --name BrawlWiiSetupPreview companion.py
-    dist\BrawlWiiSetupPreview.exe --smoke
+The signed Wii Check files must already be present under console/build.
+The packaged app checks the combined digest of the signature and executable.
+The Wii checker verifies the signature before accepting an update.
+Keep signing credentials outside the source tree.
+
+    py -3.12 -m PyInstaller --onefile --windowed --name BrawlWiiSetupCheck --add-data "../console/build/boot.dol:console/build" --add-data "../console/build/boot.sig:console/build" --add-data "../console/build/mbedtls-LICENSE.txt:console/build" companion.py
+    dist\BrawlWiiSetupCheck.exe --smoke
 
 Both SHA-256 pinned archives were installed into separate local folders
 with optional files enabled. Each wrote 3716 files and verified zero missing.

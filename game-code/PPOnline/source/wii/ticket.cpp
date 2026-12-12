@@ -246,8 +246,12 @@ TicketState pollTicket(unsigned now) {
                 // Only the disposable loopback relay fixture advertises
                 // port 43331 from a local port 43321. Keep production and
                 // non-loopback peer addresses untouched.
-                if(transport->server.same({0x7f000001,43314}) &&
-                   transport->port==43321 && mixedRelay && result.opponent.ip==0x7f000001)
+                if(mixedRelay && transport->port==43323 && transport->server.port==43314) {
+                    // Pin the data path to the same companion as matchmaking.
+                    if(result.opponent.ip!=0x7f000001) return finish(IoError);
+                    result.opponent={transport->server.ip,43332};
+                } else if(transport->server.same({0x7f000001,43314}) &&
+                          transport->port==43321 && mixedRelay && result.opponent.ip==0x7f000001)
                     result.opponent.port=43332;
 #endif
                 if(!transport->handoff(result.opponent)) state=IoError;

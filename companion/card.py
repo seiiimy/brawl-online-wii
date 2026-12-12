@@ -119,7 +119,17 @@ if __name__=="__main__":
     p.add_argument("--cache",type=Path,default=Path.home()/".bo-wii")
     p.add_argument("--install",action="store_true")
     p.add_argument("--hackless",action="store_true")
+    p.add_argument("--skip-backup",action="store_true",help="Explicitly omit the automatic file backup")
+    p.add_argument("--backup-also",type=Path,help="Additional FAT32 drive to back up without installing")
     args=p.parse_args()
+    selected=verify_volume(args.folder)
+    if args.install and not args.skip_backup:
+        import snapshots
+        targets=[(args.folder,selected)]
+        if args.backup_also:
+            targets.append((args.backup_also,verify_volume(args.backup_also)))
+        for name in snapshots.protect(targets,lambda *args:None):
+            print("Verified backup",name)
     print(inspect(args.folder))
-    count=prepare(args.folder,download(args.cache,args.edition),args.edition,args.hackless,args.install)
+    count=prepare(args.folder,download(args.cache,args.edition),args.edition,args.hackless,args.install,expected=selected)
     print(count,"installed" if args.install else "missing")

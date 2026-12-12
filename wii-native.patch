@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..7e9964f 100644
+index 3b0d43e..3704b34 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -37,7 +37,7 @@ index 3b0d43e..7e9964f 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +55,33 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,40 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
@@ -45,6 +45,13 @@ index 3b0d43e..7e9964f 100644
 +dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
 +ifeq ($(WII_STAGING),1)
 +CXXFLAGS += -DWII_STAGING=1
++ifeq ($(WII_GC_AGE_TEST),1)
++ifneq ($(WII_SPARSE_AUDIT),1)
++staging.o: CXXFLAGS += -DWII_GC_AGE_TEST=1
++else
++$(error GC timing must use confirmed input only)
++endif
++endif
 +ifeq ($(WII_SPARSE_AUDIT),1)
 +CXXFLAGS += -DWII_SPARSE_AUDIT=1
 +ifeq ($(WII_CORRECTION_TEST),1)
@@ -71,7 +78,7 @@ index 3b0d43e..7e9964f 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -67,7 +112,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +119,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -80,7 +87,7 @@ index 3b0d43e..7e9964f 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +122,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +129,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -89,7 +96,7 @@ index 3b0d43e..7e9964f 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +179,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +186,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -285,6 +292,48 @@ index 0000000..f64ba17
 +        if(got&Second) carry=expected+1;
 +        pad=candidate[expected&1];
 +        return true;
++    }
++};
++}
+diff --git a/game-code/PPOnline/include/wii/gc_age.h b/game-code/PPOnline/include/wii/gc_age.h
+new file mode 100644
+index 0000000..fddf20d
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/gc_age.h
+@@ -0,0 +1,36 @@
++#pragma once
++namespace wii {
++// Ages from pad-thread publication, not the hardware sample or display.
++// Buckets are upper bounds in half milliseconds, 129 denotes overflow.
++struct GcAge {
++    struct Histogram {
++        unsigned buckets[130];
++        void add(unsigned ticks) {
++            unsigned bin=ticks/30375u+(ticks%30375u!=0);
++            ++buckets[bin>128?129:bin];
++        }
++        unsigned percentile(unsigned n,unsigned pct) const {
++            unsigned target=(n*pct+99)/100;
++            if(!target) return 0;
++            for(unsigned i=0;i<130;++i) {
++                if(target<=buckets[i]) return i;
++                target-=buckets[i];
++            }
++            return 129;
++        }
++    } consume,submit;
++    unsigned count,previous,reused,skipped,missing;
++    void record(unsigned seq,unsigned at,unsigned read,unsigned sent) {
++        if(!seq) { ++missing; return; }
++        if(previous) {
++            unsigned delta=seq-previous;
++            if(!delta) ++reused;
++            else skipped+=delta-1;
++        }
++        previous=seq;
++        consume.add(read-at);
++        submit.add(sent-at);
++        ++count;
 +    }
 +};
 +}
@@ -4154,11 +4203,14 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..fff6c49
+index 0000000..8bc0fbe
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1284 @@
+@@ -0,0 +1,1337 @@
 +#include "wii/substage.h"
++#ifdef WII_GC_AGE_TEST
++#include "wii/gc_age.h"
++#endif
 +#ifdef WII_STAGING
 +#ifdef WII_SPARSE_AUDIT
 +#include "wii/sparse_undo.h"
@@ -4199,6 +4251,9 @@ index 0000000..fff6c49
 +    unsigned char stage,variant; // zero selects the original fixture default
 +};
 +Fixture cfg;
++// A separate, explicitly tagged private test card may route both phases
++// through a known companion. Legacy fixtures stay on loopback.
++unsigned bridgeIp;
 +int delaySetting;
 +bool rematch;
 +Transport* udp;
@@ -4347,8 +4402,17 @@ index 0000000..fff6c49
 +    gfFileIOHandle h;
 +    h.read("plugins/bo-test.bin",Heaps::MenuInstance,0);
 +    void* p=h.getBuffer();
-+    bool ok=p && h.getSize()==sizeof(cfg);
++    bool bridged=p && h.getSize()==sizeof(cfg)+8;
++    bool ok=bridged || (p && h.getSize()==sizeof(cfg));
 +    if(ok) memcpy(&cfg,p,sizeof(cfg));
++    if(bridged) {
++        auto extra=(const unsigned char*)p+sizeof(cfg);
++        memcpy(&bridgeIp,extra+4,4);
++        ok=extra[0]=='B' && extra[1]=='W' && extra[2]=='L' && extra[3]==1 &&
++           (bridgeIp==0x7f000002u || bridgeIp>>24==10 ||
++            bridgeIp>>20==0xac1 || bridgeIp>>16==0xc0a8) &&
++           (bridgeIp&255)!=0 && (bridgeIp&255)!=255;
++    }
 +    if(p) free(p);
 +    h.release();
 +    if(ok) {
@@ -4363,6 +4427,7 @@ index 0000000..fff6c49
 +        rematch=true;
 +        cfg.version-=256;
 +    }
++    if(bridged && (cfg.seat || cfg.version<23 || cfg.version>26 || fullAudit)) return false;
 +    if(cfg.stage) {
 +        const unsigned char legal[]={1,2,3,4,5,6,9,12,13,28,31,33,35,45,46};
 +        bool found=false;
@@ -4644,6 +4709,10 @@ index 0000000..fff6c49
 +// Publish whole samples. Only the IOS worker performs network I/O.
 +struct Sample { Link::Pad pad; unsigned at; };
 +static Sample samples[2];
++#ifdef WII_GC_AGE_TEST
++static GcAge age;
++static unsigned latestSeq;
++#endif
 +static volatile unsigned published;
 +static InputLink passHints;
 +static unsigned hintTarget;
@@ -4653,6 +4722,15 @@ index 0000000..fff6c49
 +// Full round totals at Game Set, before the neutral end-banner pads.
 +// The controller estimator is independent of the forced replay fixture.
 +static void reportInputTotals() {
++#ifdef WII_GC_AGE_TEST
++    if(age.count) {
++        unsigned n=age.count;
++        OSReport("[BO-Wii] GC age half-ms n=%u reused=%u skipped=%u missing=%u read=%u,%u,%u sent=%u,%u,%u\n",
++                 n,age.reused,age.skipped,age.missing,
++                 age.consume.percentile(n,50),age.consume.percentile(n,95),age.consume.percentile(n,99),
++                 age.submit.percentile(n,50),age.submit.percentile(n,95),age.submit.percentile(n,99));
++    }
++#endif
 +    OSReport("[BO-Wii] totals ticks=%u startup=%u peak=%u over16=%u over33=%u waited=%u ms=%u\n",
 +             playedTicks,firstWait,activePeak,overField,overTwo,waitFrames,waitMs);
 +    OSReport("[BO-Wii] prediction repeat=%u misses=%u helped=%u hurt=%u hints=%u sent=%u taken=%u queued=%u\n",
@@ -4693,7 +4771,12 @@ index 0000000..fff6c49
 +        asm volatile("sync" ::: "memory");
 +        out=samples[n&1];
 +        asm volatile("sync" ::: "memory");
-+        if(n==published) return true;
++        if(n==published) {
++#ifdef WII_GC_AGE_TEST
++            latestSeq=n;
++#endif
++            return true;
++        }
 +    }
 +    return false;
 +}
@@ -5068,6 +5151,10 @@ index 0000000..fff6c49
 +    bool classic=usingClassic();
 +    static unsigned lead,profile;
 +    if(!tick) {
++#ifdef WII_GC_AGE_TEST
++        age=GcAge{};
++        latestSeq=0;
++#endif
 +        // Stock-to-stock fixtures keep their original two-frame delay.
 +        profile=desktop?room.timing.frames(delaySetting):(classic?3:2);
 +        lead=desktop?room.timing.lead(delaySetting,classic):2;
@@ -5093,6 +5180,10 @@ index 0000000..fff6c49
 +            latest=fresh;
 +        }
 +    }
++#ifdef WII_GC_AGE_TEST
++    unsigned readAt;
++    asm volatile("mftb %0":"=r"(readAt)::"memory");
++#endif
 +    unsigned ackMs=0;
 +    while(stream.submitted<=submission) {
 +        Link::Pad p={};
@@ -5133,6 +5224,13 @@ index 0000000..fff6c49
 +                     tick,stream.submitted,stream.acked,stream.next,stream.received,stream.stopped,stream.conflict);
 +            return;
 +        }
++#ifdef WII_GC_AGE_TEST
++        if(!classic && live && !resuming && tick>=120) {
++            unsigned sent;
++            asm volatile("mftb %0":"=r"(sent)::"memory");
++            age.record(latestSeq,latest.at,readAt,sent);
++        }
++#endif
 +    }
 +    if(live && !resuming) {
 +
@@ -5371,7 +5469,7 @@ index 0000000..fff6c49
 +    if(!initialized) {
 +        initialized=true;
 +        if(!loadFixture()) { OSReport("[BO-Wii] missing loopback fixture\n"); return; }
-+        udp=startUdp({0x7f000001,43314},43321+cfg.seat);
++        udp=startUdp({bridgeIp?bridgeIp:0x7f000001u,43314},bridgeIp?43323:43321+cfg.seat);
 +        OSReport("[BO-Wii] startup seat=%u udp=%d\n",cfg.seat,udp!=nullptr);
 +    }
 +    if(!udp) return;
@@ -5385,7 +5483,11 @@ index 0000000..fff6c49
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
 +    if(!attached) return;
-+    if(!requested && ms-startTime>8000 && menu.ticket==Off) {
++    // The Wii disc launcher can still be in its opening movie after
++    // eight seconds. Only join once the game can actually enter CSS.
++    const unsigned screen=PPOM::g_block.local.screen;
++    const bool menuReady=screen==PPOM::SCREEN_MENUS || screen==PPOM::SCREEN_ONLINE_CSS;
++    if(!requested && ms-startTime>8000 && menu.ticket==Off && (!bridgeIp || menuReady)) {
 +        PPOM::FindOpponent q={};
 +        q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
 +        const char* code=cfg.peerCode;
@@ -5444,10 +5546,10 @@ index 0000000..fff6c49
 +#endif
 diff --git a/game-code/PPOnline/source/wii/ticket.cpp b/game-code/PPOnline/source/wii/ticket.cpp
 new file mode 100644
-index 0000000..ecf2d12
+index 0000000..4812204
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/ticket.cpp
-@@ -0,0 +1,264 @@
+@@ -0,0 +1,268 @@
 +#include "wii/ticket.h"
 +#include <enet/enet.h>
 +#if ENET_VERSION_MAJOR != 1 || ENET_VERSION_MINOR != 3 || ENET_VERSION_PATCH != 18
@@ -5696,8 +5798,12 @@ index 0000000..ecf2d12
 +                // Only the disposable loopback relay fixture advertises
 +                // port 43331 from a local port 43321. Keep production and
 +                // non-loopback peer addresses untouched.
-+                if(transport->server.same({0x7f000001,43314}) &&
-+                   transport->port==43321 && mixedRelay && result.opponent.ip==0x7f000001)
++                if(mixedRelay && transport->port==43323 && transport->server.port==43314) {
++                    // Pin the data path to the same companion as matchmaking.
++                    if(result.opponent.ip!=0x7f000001) return finish(IoError);
++                    result.opponent={transport->server.ip,43332};
++                } else if(transport->server.same({0x7f000001,43314}) &&
++                          transport->port==43321 && mixedRelay && result.opponent.ip==0x7f000001)
 +                    result.opponent.port=43332;
 +#endif
 +                if(!transport->handoff(result.opponent)) state=IoError;
@@ -5887,7 +5993,7 @@ index 0000000..a3c9c5e
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..75ff0e3
+index 0000000..7489f93
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
 @@ -0,0 +1,342 @@
@@ -6023,7 +6129,7 @@ index 0000000..75ff0e3
 +        round_dir.mkdir(exist_ok=True)
 +        locked=False
 +        previous=None
-+        until=time.monotonic()+50
++        until=time.monotonic()+(100 if "--wii-disc" in sys.argv else 50)
 +        while time.monotonic()<until:
 +            mm=c.call("mm_status")
 +            gp=c.call("gprb_status")
@@ -6233,6 +6339,68 @@ index 0000000..75ff0e3
 +    if not count:
 +        raise ValueError("missing Wii setup")
 +    return len(peer)
+diff --git a/game-code/PPOnline/tests/disc_evidence.py b/game-code/PPOnline/tests/disc_evidence.py
+new file mode 100644
+index 0000000..49a7947
+--- /dev/null
++++ b/game-code/PPOnline/tests/disc_evidence.py
+@@ -0,0 +1,56 @@
++"""Evaluate a controlled disc run separately from the strict release gate."""
++from collections import Counter
++from pathlib import Path
++import json
++import re
++
++def boot_matches(stock,game):
++    def warnings(text):
++        return Counter(re.findall(r"Warning: Unable to resolve [^\r\n]*",text))
++    if "[PPOnline]" in stock or "[Syringe] Loading Plugins" not in stock:
++        return False
++    if "[PPOnline]" not in game:
++        return False
++    before,after=game.split("[PPOnline]",1)
++    if warnings(after) or warnings(stock)!=warnings(before):
++        return False
++    return not any(k in text for text in (stock,game) for k in
++                   ("Invalid read","Invalid write","Unhandled Exception"))
++
++def check(path,baseline):
++    stock=baseline.read_text(errors="replace")
++    matrix=json.loads((path/"matrix.json").read_text())
++    checks=[]
++    for i,r in enumerate(matrix["results"]):
++        raw=(path/f"local-{i}.log").read_text(encoding="utf8")
++        root=Path(re.search(r"^Evidence (.*)",raw,re.M)[1])
++        game=(root/"0/network.log").read_text(errors="replace")
++        flags=set(r["flags"])
++        count=2 if "--rematch" in flags else 1
++        expected="unranked" if "--unranked" in flags else "direct"
++        login=raw.count("PASS signed in via the companion for this controlled game")==2
++        ready=boot_matches(stock,game)
++        complete=bool({"--wii-disc","--private-bridge","--full-set","--check-companion","--new-accounts"}<=flags
++              and not r["exitCode"] and r["sessions"] and r["history"] and r["gameSet"]
++              and r["sampleAgreement"] and not r["taskMismatch"] and not r["aborted"]
++              and not r["nativeFault"] and not r["failedStarts"] and r["starts"]==count
++              and r["desktopWarningCount"]==0 and len(r["games"])==count
++              and len(r["construction"])==count and all(x[0]==r["stage"] for x in r["construction"])
++              and raw.count("PASS desktop barrier")==count
++              and raw.count("PASS desktop submitted matching winner and stage")==count
++              and "PASS verified "+expected+" stock result" in raw
++              and "PASS both companion history views" in raw
++              and "PASS both sessions retained" in raw
++              and all(g.get("timing",{}).get("early")==int("--classic" in flags) for g in r["games"]))
++        checks.append(dict(mode=expected,rounds=count,companionSignIn=login,
++                           stockBootWarningsOnly=ready,matched=complete,
++                           accountThroughResults=login and ready and complete,
++                           strictMatrixPassed=r["passed"]))
++    return checks
++
++if __name__=="__main__":
++    import sys
++    results=check(Path(sys.argv[1]),Path(sys.argv[2]))
++    print(json.dumps(results,indent=2))
++    if not results or not all(r["accountThroughResults"] for r in results):
++        raise SystemExit(1)
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
 index 0000000..b9ffda9
@@ -6564,10 +6732,10 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..e28a4af
+index 0000000..de834f9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,369 @@
+@@ -0,0 +1,377 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -6739,6 +6907,8 @@ index 0000000..e28a4af
 +    clean=("Desktop memory " not in raw and not any(map(int,diagnostic)))
 +    if "Desktop test REL" in raw:
 +        clean=clean and len(hashes)==1 and diagnostic==["0"]
++    rec["wiiWarnings"]=log.count("Warning: Unable to resolve")
++    rec["wiiWarningPCs"]=sorted(set(re.findall(r"Warning: Unable to resolve [^\n]*? PC ([a-fA-F0-9]{8})",log)))
 +    rec["nativeFault"] = any(x in log for x in ("Unhandled Exception", "Invalid read", "Invalid write")) or "Wii memory fault" in raw
 +    rec["taskMismatch"] = "task mismatch" in log
 +    rec["failedStarts"] = log.count("desktop start failed")
@@ -6821,7 +6991,7 @@ index 0000000..e28a4af
 +            for row in rec["games"])
 +    except (ValueError, KeyError, IndexError, OSError):
 +        pass
-+    rec["passed"]=bool(clean and code==0 and rec["sampleAgreement"] and rec["sessions"]
++    rec["passed"]=bool(clean and not rec["wiiWarnings"] and code==0 and rec["sampleAgreement"] and rec["sessions"]
 +                        and not any("captureError" in g or "trialError" in g for g in rec["games"])
 +                        and not rec["nativeFault"] and not rec["desktopWarningPCs"]
 +                        and not rec["failedStarts"] and not rec["aborted"]
@@ -6857,7 +7027,13 @@ index 0000000..e28a4af
 +    parser.add_argument("--friends", action="store_true")
 +    parser.add_argument("--lose-sync", action="store_true")
 +    parser.add_argument("--predict-test",action="store_true")
++    parser.add_argument("--private-bridge",action="store_true")
++    parser.add_argument("--wii-disc",action="store_true")
 +    args = parser.parse_args()
++    if args.wii_disc and not args.private_bridge:
++        parser.error("Wii disc test requires private bridge")
++    if args.private_bridge and not args.jitter:
++        parser.error("private bridge needs --jitter")
 +    if args.predict_test and (args.correction_test or args.sparse_stress):
 +        parser.error("choose one correction experiment")
 +    if args.correction_test or args.predict_test:
@@ -6887,7 +7063,7 @@ index 0000000..e28a4af
 +            if sha256(path.read_bytes()).hexdigest()!=desktop_hash:
 +                raise RuntimeError("Desktop build changed during the matrix")
 +            flags.append("--desktop-test-rel")
-+        for extra in ("approach","check-companion","friends","lose-sync"):
++        for extra in ("approach","check-companion","friends","lose-sync","private-bridge","wii-disc"):
 +            if getattr(args,extra.replace("-","_")):
 +                flags.append("--"+extra)
 +        if args.wii_delay is not None:
@@ -7523,10 +7699,10 @@ index 0000000..df6763d
 +    print(json.dumps(dict(scope="Synthetic changed-page locations, 2000 trials per row per width. No time or storage limits.",rows=measure()),indent=2))
 diff --git a/game-code/PPOnline/tests/prepare_dolphin_wii.py b/game-code/PPOnline/tests/prepare_dolphin_wii.py
 new file mode 100644
-index 0000000..fda2d75
+index 0000000..54090b9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/prepare_dolphin_wii.py
-@@ -0,0 +1,77 @@
+@@ -0,0 +1,99 @@
 +"""Make an isolated stock Dolphin user folder for testing. No profiles or keys."""
 +import argparse
 +from hashlib import sha256
@@ -7555,7 +7731,17 @@ index 0000000..fda2d75
 +            text+=name+"="+digest+"\n"
 +    return "Project+:"+sha256(text.encode()).hexdigest()[:32]
 +
-+def prepare(netplay,iso,plugin,out):
++def wii_files(card):
++    if card.lookup("/Project+/NETPLAY.GCT") or card.lookup("/Project+/pf/plugins/bo-test.bin"):
++        raise ValueError("Use a clean offline Wii image")
++    boot=card.read_file("/apps/project+/boot.dol")
++    codeset=sha256(card.read_file("/Project+/RSBE01.GCT")).hexdigest()
++    if (sha256(boot).hexdigest()!="ccf42b99dc2d25b7b18886c3843441c4a8fed227244cc0e2860ccdd0874d4e08"
++            or codeset!="bd3ecff31f6e44e94d191dd8d6e4ea8c15736234f038872b60bdf7c81dbfe525"):
++        raise ValueError("Expected Project+ Wii 3.2.1 disc launcher and codeset")
++    return boot,codeset
++
++def prepare(netplay,iso,plugin,out,wii_image=None):
 +    if out.exists() or out.is_symlink():
 +        raise SystemExit("Choose a new test folder. Existing profiles are never overwritten.")
 +    with iso.open("rb") as disc:
@@ -7578,7 +7764,19 @@ index 0000000..fda2d75
 +        shutil.copytree(netplay/"pplus/NetplaySave/title",d/"Wii/title")
 +        shutil.copyfile(user/"Launcher/Project+ Netplay Launcher.dol",d/"boot.dol")
 +        raw=d/"Wii/sd.raw"
-+        shutil.copyfile(template,raw)
++        if wii_image is None:
++            shutil.copyfile(template,raw)
++        else:
++            shutil.copyfile(wii_image,raw)
++            with raw.open("rb") as f:
++                card=fat32.Fat32(f)
++                boot,digest=wii_files(card)
++                config=card.read_file("/Project+/launcher/config.xml")
++            (d/"boot.dol").write_bytes(boot)
++            if b"<autoBoot>false</autoBoot>" not in config:
++                raise ValueError("Expected default Wii launcher config")
++            patch_sd.patch_image(raw,[(config.replace(b"<autoBoot>false</autoBoot>",b"<autoBoot>true</autoBoot>"),"/Project+/launcher/config.xml")])
++            builds=["v3.2.1 Wii"]
 +        for line in patch_sd.patch_image(raw,[(data,"/Project+/pf/plugins/PPOnline.rel")]):
 +            print(line)
 +        (d/"Config/Dolphin.ini").write_text(f"""[Core]
@@ -7604,6 +7802,83 @@ index 0000000..fda2d75
 +        parser.add_argument(key,type=Path)
 +    a=parser.parse_args()
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
+diff --git a/game-code/PPOnline/tests/private_bridge.py b/game-code/PPOnline/tests/private_bridge.py
+new file mode 100644
+index 0000000..ab15c22
+--- /dev/null
++++ b/game-code/PPOnline/tests/private_bridge.py
+@@ -0,0 +1,71 @@
++"""Private controlled match only, with disposable test credentials."""
++from contextlib import contextmanager, ExitStack
++import ipaddress
++import socket
++import threading
++import select
++
++TEST_PC="127.0.0.2"
++LOCAL="127.0.0.1"
++
++def tag(pc):
++    address=ipaddress.IPv4Address(pc)
++    if pc!=TEST_PC and not any(address in ipaddress.ip_network(net) for net in
++                               ("10.0.0.0/8","172.16.0.0/12","192.168.0.0/16")):
++        raise ValueError("Private test address required")
++    if address.packed[-1] in (0,255):
++        raise ValueError("Expected host address")
++    return b"BWL\x01"+address.packed
++
++@contextmanager
++def bridge(enabled,pc=TEST_PC,wii=LOCAL):
++    if not enabled:
++        yield
++        return
++    tag(pc)
++    if (pc,wii)!=(TEST_PC,LOCAL):
++        tag(wii)
++        if pc==wii or TEST_PC in (pc,wii):
++            raise ValueError("Expected distinct private hosts")
++    stop=threading.Event()
++    counts=[0]*4
++    with ExitStack() as stack:
++        def bind(ip,port):
++            sock=stack.enter_context(socket.socket(socket.AF_INET,socket.SOCK_DGRAM))
++            sock.bind((ip,port))
++            return sock
++        back=bind(LOCAL,43321)
++        ports=(43314,43332)
++        front=[bind(pc,p) for p in ports]
++        client=(wii,43323)
++        # One fixed console and two fixed local services. Never learn or
++        # forward destinations from packet contents or an unsolicited peer.
++        def worker():
++            while not stop.is_set():
++                for s in select.select([back,*front],[],[],.01)[0]:
++                    try:
++                        data,src=s.recvfrom(65535)
++                        if not 0<len(data)<=1472:
++                            continue
++                        if s is back:
++                            if src[0]!=LOCAL or src[1] not in ports:
++                                continue
++                            i=ports.index(src[1])
++                            front[i].sendto(data,client)
++                            counts[2+i]+=1
++                        elif src==client:
++                            i=front.index(s)
++                            back.sendto(data,(LOCAL,ports[i]))
++                            counts[i]+=1
++                    except ConnectionResetError:
++                        continue
++        thread=threading.Thread(target=worker)
++        thread.start()
++        try:
++            yield counts
++        finally:
++            stop.set()
++            thread.join()
++            print("Private bridge packets",counts,flush=True)
++        if not all(counts):
++            raise RuntimeError("Missing traffic on one or more private bridge paths")
 diff --git a/game-code/PPOnline/tests/region_audit.py b/game-code/PPOnline/tests/region_audit.py
 new file mode 100644
 index 0000000..3fe92f7
@@ -8882,10 +9157,10 @@ index 0000000..a91bb6f
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..542fee0
+index 0000000..2ac96e5
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,377 @@
+@@ -0,0 +1,393 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -8968,6 +9243,7 @@ index 0000000..542fee0
 +
 +
 +from prepare_dolphin_wii import prepare,patch_sd,game_key
++from private_bridge import bridge,tag,TEST_PC
 +
 +@contextmanager
 +def profile():
@@ -9015,6 +9291,9 @@ index 0000000..542fee0
 +        red,blue=sorted((red,blue),key=lambda p:hashlib.sha256(uuid.UUID(p["uid"]).bytes).digest(),
 +                        reverse="--pc-host" in forced)
 +    if desktop and (game or scene or controllers): raise ValueError("unsupported desktop fixture")
++    bridged="--private-bridge" in sys.argv
++    if bridged and not (desktop and jitter and "--new-accounts" in sys.argv and forced):
++        raise ValueError("Private bridge requires a disposable mixed relay pair")
 +    rematch="--rematch" in sys.argv
 +    if rematch and not (desktop and forced and
 +                        {"--desktop-menu","--full-set","--stream"} <= set(sys.argv)):
@@ -9086,9 +9365,18 @@ index 0000000..542fee0
 +        assert 0<len(uid)<64 and 0<len(key)<256
 +        with profile() as base:
 +            user=Path(base)/"user"
-+            prepare(netplay,iso,rel,user)
++            wii_image=None
++            if "--wii-disc" in sys.argv:
++                if not bridged:
++                    raise ValueError("Wii disc trial requires private staging")
++                wii_image=Path(os.environ["BO_WII_DISC_IMAGE"]).resolve(strict=True)
++            prepare(netplay,iso,rel,user,wii_image)
 +            if scene or desktop:
 +                ini=user/"Config/Dolphin.ini"
++                if wii_image:
++                    # The disc launcher emits modal MMU alerts before the
++                    # plugin loads. Log and fail these in the matrix instead.
++                    ini.write_text(ini.read_text().replace("[Interface]", "[Interface]\nUsePanicHandlers = False"))
 +                ini.write_text(ini.read_text(encoding="utf8").replace("[Core]", "[Core]\nMMU = True"),encoding="utf8")
 +            if controllers or (desktop and "--stream" in sys.argv and "--pc-pad-only" not in sys.argv):
 +                # The test desktop has no focus. Only the two time expressions
@@ -9103,10 +9391,13 @@ index 0000000..542fee0
 +                if mixed_classic or (classic and i):
 +                    (user/"Config/WiimoteNew.ini").write_text(
 +                        "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
++                        # A Wii launcher transition can disconnect the remote.
++                        # A Wii Remote button requests reconnect in Dolphin.
++                        + ("Buttons/1 = timer(2)\n" if wii_image else "") +
 +                        "Classic/Left Stick/Left = timer(3)\nClassic/Right Stick/Up = timer(4)\n",
 +                        encoding="utf8")
 +            if desktop: print("Wii game key",game_key(user/"boot.dol",user/"Wii/sd.raw"))
-+            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch)+delay_tag,i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0),"/Project+/pf/plugins/bo-test.bin")])
++            patch_sd.patch_image(user/"Wii/sd.raw",[(struct.pack(">II64s256s9s9s64sBB",(21 if mixed_classic else 19 if desktop else 1)+int(unranked)+(4 if desktop else 2)*int(jitter)+4*int(scene)+2*int(game)+4*int(controllers)+4*int(classic)+256*int(rematch)+delay_tag,i,uid,key,*codes,game_key(user/"boot.dol",user/"Wii/sd.raw").encode(),fixed,6 if sixth else 0)+(tag(TEST_PC) if bridged else b""),"/Project+/pf/plugins/bo-test.bin")])
 +            (user/"Config/Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nIOS_NET = False\nMASTER = True\nMEMMAP = True\nPOWERPC = True\nCOMMON = True\n")
 +            out=evidence/str(i)
 +            out.mkdir()
@@ -9185,7 +9476,7 @@ index 0000000..542fee0
 +            # An on-time peer can consume every pad without a correction.
 +            return any("verified=600" in l and " hints=0" not in l for l in relevant)
 +    try:
-+        with relay(jitter,desktop), ThreadPoolExecutor(2) as pool:
++        with relay(jitter,desktop), bridge(bridged), ThreadPoolExecutor(2) as pool:
 +            ok=list(pool.map(seat,(0,1)))
 +    finally:
 +        # Both processes have closed. Preserve partial evidence even
@@ -9375,6 +9666,29 @@ index 0000000..fd69173
 +
 +if __name__=="__main__":
 +    unittest.main()
+diff --git a/game-code/PPOnline/tests/test_gc_age.cpp b/game-code/PPOnline/tests/test_gc_age.cpp
+new file mode 100644
+index 0000000..e65d606
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_gc_age.cpp
+@@ -0,0 +1,17 @@
++#include "wii/gc_age.h"
++#include <cassert>
++int main() {
++    wii::GcAge g={};
++    g.record(0,0,0,0);
++    g.record(1,0xfffffff0u,0,30360);
++    g.record(1,100,100+30375,100+60750);
++    g.record(4,0,4000000,5000000);
++    assert(g.missing==1 && g.count==3 && g.reused==1 && g.skipped==2);
++    assert(g.consume.percentile(3,50)==1 && g.submit.percentile(3,50)==2);
++    assert(g.consume.percentile(3,99)==129 && g.submit.percentile(3,95)==129);
++    g={};
++    for(unsigned i=1;i<=10000;i++) g.record(i,0,30375*((i-1)/100+1),30375*((i-1)/100+2));
++    assert(g.consume.percentile(g.count,50)==50);
++    assert(g.consume.percentile(g.count,95)==95);
++    assert(g.submit.percentile(g.count,99)==100);
++}
 diff --git a/game-code/PPOnline/tests/test_journal_trace.py b/game-code/PPOnline/tests/test_journal_trace.py
 new file mode 100644
 index 0000000..7b08286
@@ -9597,10 +9911,10 @@ index 0000000..c4e6b28
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..e1ba93e
+index 0000000..e4bd402
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,206 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -9622,6 +9936,17 @@ index 0000000..e1ba93e
 +                    log.replace("frame=244","frame=243"),log+"[BO-Wii] trial bad"):
 +            with self.assertRaises(ValueError):
 +                matrix.live_corrections(bad)
++
++    def test_disc_baseline(self):
++        from disc_evidence import boot_matches
++        warning="Warning: Unable to resolve read address 14000000 PC 80cb6c10\n"
++        stock=warning*2+"[Syringe] Loading Plugins\n"
++        game=warning*2+"[PPOnline] linked\n"
++        self.assertTrue(boot_matches(stock,game))
++        for a,b in ((stock,game+warning),(stock,game.replace("1400","1234")),
++                    (stock+warning,game),(stock+"[PPOnline]",game),
++                    (stock,game+"Invalid read"),(stock,"")):
++            self.assertFalse(boot_matches(a,b))
 +
 +    def test_missing_network_log(self):
 +        with tempfile.TemporaryDirectory() as d:
@@ -9788,7 +10113,8 @@ index 0000000..e1ba93e
 +                    self.assertFalse(run(start,bad))
 +                self.assertFalse(run(start,"Desktop memory Invalid read PC = 0x800cd284."))
 +                for status in ("","task mismatch","simulation aborted","desktop start failed",
-+                               "Unhandled Exception","Invalid read","Invalid write",start):
++                               "Unhandled Exception","Invalid read","Invalid write",
++                               "Warning: Unable to resolve read address 14000000 PC 80cb6c10",start):
 +                    with self.subTest(status=status):
 +                        self.assertFalse(run(start+status if status else ""))
 +
@@ -9849,6 +10175,56 @@ index 0000000..26bbc94
 +            with self.assertRaises(OutcomeMismatch):
 +                audit(folder)
 +
++
++if __name__=="__main__":
++    unittest.main()
+diff --git a/game-code/PPOnline/tests/test_private_bridge.py b/game-code/PPOnline/tests/test_private_bridge.py
+new file mode 100644
+index 0000000..d5cefac
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_private_bridge.py
+@@ -0,0 +1,44 @@
++"""Isolated endpoint and packet-boundary tests. No game assets required."""
++import socket
++import unittest
++from contextlib import ExitStack
++from private_bridge import bridge,tag,LOCAL,TEST_PC
++
++class PrivateBridgeTests(unittest.TestCase):
++    def test_addresses(self):
++        self.assertEqual(tag("192.168.4.2"),bytes.fromhex("42574c01c0a80402"))
++        for ip in ["172.16.0.1","172.31.253.254","10.0.1.22",TEST_PC]:
++            self.assertEqual(len(tag(ip)),8)
++        for ip in ["172.15.0.1","172.32.0.1","10.0.0.255","10.0.0.0","127.0.0.3",
++                   "0.0.0.0","192.0.2.4","::1","localhost","224.0.0.1"]:
++            with self.assertRaises(ValueError):
++                tag(ip)
++
++    def test_paths(self):
++        with ExitStack() as stack:
++            def bind(port):
++                s=stack.enter_context(socket.socket(socket.AF_INET,socket.SOCK_DGRAM))
++                s.bind((LOCAL,port))
++                s.settimeout(1)
++                return s
++            client=bind(43323)
++            unrelated=bind(0)
++            ports=(43314,43332)
++            targets=[bind(p) for p in ports]
++            with bridge(True) as counts:
++                for i,p in enumerate(ports):
++                    addr=TEST_PC,p
++                    unrelated.sendto(b"unrelated",addr)
++                    unrelated.sendto(b"unexpected",(LOCAL,43321))
++                    client.sendto(bytes(1473),addr)
++                    client.sendto(b"",addr)
++                    for size in (1,64,1472):
++                        data=bytes([i+1])*size
++                        client.sendto(data,addr)
++                        self.assertEqual(targets[i].recvfrom(2048),(data,(LOCAL,43321)))
++                        targets[i].sendto(data,(LOCAL,43321))
++                        self.assertEqual(client.recvfrom(2048),(data,addr))
++            self.assertEqual(counts,[3]*4)
 +
 +if __name__=="__main__":
 +    unittest.main()
@@ -10935,10 +11311,10 @@ index 0000000..ecf6dd8
 +print("PASS 100000 pad comparisons, 8192 variant cases, 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..8a5507b
+index 0000000..91b5305
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,189 @@
+@@ -0,0 +1,198 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -11029,9 +11405,18 @@ index 0000000..8a5507b
 +            for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
 +                auth,pc=register(s.STAGE/"mail.jsonl",name,prefix)
 +                if "--check-companion" in sys.argv: companion_test_users.append(auth)
-+                console=request("auth/login",auth)["sessionToken"]
++                if "--check-companion" in sys.argv:
++                    from test_account_window import game_login
++                    console,identity_ui=game_login(auth)
++                    profile=request("me/user-json",token=console)
++                    if any(identity_ui[k]!=profile[k] for k in identity_ui):
++                        raise ValueError("Companion identity mismatch")
++                    profile=dict(profile,**identity_ui)
++                    print("PASS signed in via the companion for this controlled game")
++                else:
++                    console=request("auth/login",auth)["sessionToken"]
++                    profile=request("me/user-json",token=console)
 +                assert pc!=console
-+                profile=request("me/user-json",token=console)
 +                assert profile==request("me/user-json",token=pc)
 +                paired.append((pc,console,profile))
 +            red,blue=[entry[2] for entry in paired]
@@ -11959,6 +12344,90 @@ index 0000000..f23f465
 +
 +if __name__=="__main__":
 +    verify(Path(sys.argv[1]))
+diff --git a/game-code/PPOnline/tests/wii_disc_boot.py b/game-code/PPOnline/tests/wii_disc_boot.py
+new file mode 100644
+index 0000000..2e02c10
+--- /dev/null
++++ b/game-code/PPOnline/tests/wii_disc_boot.py
+@@ -0,0 +1,78 @@
++"""Run the official Wii card in a disposable stock Dolphin profile."""
++from pathlib import Path
++import argparse, os, shutil, subprocess
++from prepare_dolphin_wii import patch_sd, fat32, game_key, wii_files
++
++def main():
++    parser=argparse.ArgumentParser()
++    parser.add_argument("image",type=Path)
++    parser.add_argument("output",type=Path)
++    parser.add_argument("--press",action="store_true")
++    parser.add_argument("--baseline",action="store_true",help="Boot the untouched official card without PPOnline")
++    parser.add_argument("--seconds",type=int,default=50)
++    args=parser.parse_args()
++    exe=Path(os.environ["BO_STOCK_DOLPHIN"]).resolve(strict=True)
++    disc=Path(os.environ["PPHARNESS_ISO"]).resolve(strict=True)
++    plugin=None if args.baseline else Path(os.environ["PPHARNESS_PLUGIN"]).resolve(strict=True)
++    with disc.open("rb") as f:
++        if f.read(8) not in (b"RSBE01\x00\x01",b"RSBE01\x00\x02"):
++            raise ValueError("Expected Brawl NTSC-U Rev 1 or 2")
++    output=args.output.resolve()
++    output.mkdir(parents=True,exist_ok=False)
++    user=output/"user"
++    config=user/"Config"
++    config.mkdir(parents=True)
++    raw=output/"sd.raw"
++    shutil.copyfile(args.image,raw)
++    app=user/"boot.dol"
++    with raw.open("rb") as f:
++        card=fat32.Fat32(f)
++        app.write_bytes(wii_files(card)[0])
++        if card.lookup("/Project+/pf/plugins/PPOnline.rel"):
++            raise ValueError("Use a clean image without the online plugin")
++    if plugin:
++        patch_sd.patch_image(raw,[(plugin.read_bytes(),"/Project+/pf/plugins/PPOnline.rel")])
++    print("Local Wii key",game_key(app,raw),flush=True)
++    (config/"Dolphin.ini").write_text(f"""[General]
++WiiSDCardPath = {raw}
++[Core]
++DefaultISO = {disc}
++MMU = True
++WiiSDCard = True
++WiiSDCardAllowWrites = False
++WiiSDCardEnableFolderSync = False
++CPUThread = False
++GFXBackend = D3D
++[DSP]
++Volume = 0
++[Input]
++BackgroundInput = True
++[Interface]
++ConfirmStop = False
++UsePanicHandlers = False
++[Analytics]
++Enabled = False
++PermissionAsked = True
++""")
++    (config/"Logger.ini").write_text("[Options]\nWriteToFile = True\nVerbosity = 4\n[Logs]\nOSREPORT = True\nOSREPORT_HLE = True\nMASTER = True\nPOWERPC = True\n")
++    if args.press:
++        (config/"GCPadNew.ini").write_text("[GCPad1]\nDevice = DInput/0/Keyboard Mouse\nButtons/A = timer(2)\n")
++    runner=Path(__file__).with_name("scene_hidden.ps1")
++    subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",exe,
++                    "-Args",f'-b -u "{user}" -e "{app}"',"-Seconds",str(args.seconds),
++                    "-ShotEvery","10","-ShotDir",output],check=True)
++    text=(user/"Logs/dolphin.log").read_text(errors="replace")
++    if args.baseline:
++        if "[PPOnline]" in text or "[Syringe] Loading Plugins" not in text:
++            raise SystemExit("Invalid disc baseline")
++        print("Stock disc boot without plugin. Unresolved accesses",text.count("Warning: Unable to resolve"))
++        return
++    if "[BO-Wii] missing loopback fixture" not in text or any(t in text for t in
++            ("Invalid read","Invalid write","Unhandled Exception")):
++        raise SystemExit("Wii plugin startup not verified, inspect screenshots and guest log")
++    print("Wii plugin startup verified, no test credentials loaded")
++    if "Warning: Unable to resolve" in text:
++        raise SystemExit("Memory warnings during disc boot. Inspect guest log before release.")
++
++if __name__=="__main__":
++    main()
 diff --git a/game-code/PPOnlineLoader/Makefile b/game-code/PPOnlineLoader/Makefile
 index c97a209..81a507c 100644
 --- a/game-code/PPOnlineLoader/Makefile

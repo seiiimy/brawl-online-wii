@@ -59,6 +59,13 @@ ifeq ($(WII_NATIVE),1)
 dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
 ifeq ($(WII_STAGING),1)
 CXXFLAGS += -DWII_STAGING=1
+ifeq ($(WII_GC_AGE_TEST),1)
+ifneq ($(WII_SPARSE_AUDIT),1)
+staging.o: CXXFLAGS += -DWII_GC_AGE_TEST=1
+else
+$(error GC timing must use confirmed input only)
+endif
+endif
 ifeq ($(WII_SPARSE_AUDIT),1)
 CXXFLAGS += -DWII_SPARSE_AUDIT=1
 ifeq ($(WII_CORRECTION_TEST),1)

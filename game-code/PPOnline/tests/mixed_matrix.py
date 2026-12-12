@@ -169,6 +169,8 @@ def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False)
     clean=("Desktop memory " not in raw and not any(map(int,diagnostic)))
     if "Desktop test REL" in raw:
         clean=clean and len(hashes)==1 and diagnostic==["0"]
+    rec["wiiWarnings"]=log.count("Warning: Unable to resolve")
+    rec["wiiWarningPCs"]=sorted(set(re.findall(r"Warning: Unable to resolve [^\n]*? PC ([a-fA-F0-9]{8})",log)))
     rec["nativeFault"] = any(x in log for x in ("Unhandled Exception", "Invalid read", "Invalid write")) or "Wii memory fault" in raw
     rec["taskMismatch"] = "task mismatch" in log
     rec["failedStarts"] = log.count("desktop start failed")
@@ -251,7 +253,7 @@ def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False)
             for row in rec["games"])
     except (ValueError, KeyError, IndexError, OSError):
         pass
-    rec["passed"]=bool(clean and code==0 and rec["sampleAgreement"] and rec["sessions"]
+    rec["passed"]=bool(clean and not rec["wiiWarnings"] and code==0 and rec["sampleAgreement"] and rec["sessions"]
                         and not any("captureError" in g or "trialError" in g for g in rec["games"])
                         and not rec["nativeFault"] and not rec["desktopWarningPCs"]
                         and not rec["failedStarts"] and not rec["aborted"]
@@ -287,7 +289,13 @@ def main():
     parser.add_argument("--friends", action="store_true")
     parser.add_argument("--lose-sync", action="store_true")
     parser.add_argument("--predict-test",action="store_true")
+    parser.add_argument("--private-bridge",action="store_true")
+    parser.add_argument("--wii-disc",action="store_true")
     args = parser.parse_args()
+    if args.wii_disc and not args.private_bridge:
+        parser.error("Wii disc test requires private bridge")
+    if args.private_bridge and not args.jitter:
+        parser.error("private bridge needs --jitter")
     if args.predict_test and (args.correction_test or args.sparse_stress):
         parser.error("choose one correction experiment")
     if args.correction_test or args.predict_test:
@@ -317,7 +325,7 @@ def main():
             if sha256(path.read_bytes()).hexdigest()!=desktop_hash:
                 raise RuntimeError("Desktop build changed during the matrix")
             flags.append("--desktop-test-rel")
-        for extra in ("approach","check-companion","friends","lose-sync"):
+        for extra in ("approach","check-companion","friends","lose-sync","private-bridge","wii-disc"):
             if getattr(args,extra.replace("-","_")):
                 flags.append("--"+extra)
         if args.wii_delay is not None:

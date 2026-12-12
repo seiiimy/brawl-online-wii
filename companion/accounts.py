@@ -89,6 +89,21 @@ class Account:
         self._profile(result.get("user"))
         self._history()
 
+    def game_identity(self):
+        """Fetch a fresh identity only after explicit sign-in and verification."""
+        if self.screen!="ready" or not self._token or not self._uid or not self.code:
+            raise AccountError("Verify your account and set up a connect code first.")
+        data=self._request("me/user-json")
+        def bounded(field,limit):
+            value=data.get(field)
+            return (isinstance(value,str) and 0<len(value)<=limit and
+                    value.isascii() and value.isprintable())
+        if (data.get("uid")!=self._uid or data.get("connectCode")!=self.code or
+                not bounded("uid",63) or not bounded("connectCode",8) or not bounded("playKey",255)):
+            raise AccountError("Game account changed or is incompatible. Sign in again.")
+        return {name:data[name] for name in ("uid","connectCode","displayName","playKey","latestVersion")
+                if name in data}
+
     def refresh(self):
         self.matches = []
         self.record = None

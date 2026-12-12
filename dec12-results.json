@@ -1,4 +1,928 @@
 {
+  "confirmed-1212-01": {
+    "stage": 5,
+    "passed": true,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "0ff435bdb55c27f3abd5d163ed39f0912628d7f0e478dc4a402b49130ea38df0",
+    "games": [
+      {
+        "timing": {
+          "ticks": 1748,
+          "setting": -2,
+          "pingMs": 78,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1558,
+          "earlyQueued": 1558,
+          "hints": 121,
+          "sent": 1763,
+          "repeatMisses": 144,
+          "misses": 73,
+          "helped": 71,
+          "hurt": 0,
+          "startupMs": 79,
+          "peakAfterStartMs": 54,
+          "waitedAfterStart": 1183,
+          "waitAfterStartMs": 15907,
+          "atLeast17": 356,
+          "atLeast34": 32
+        },
+        "trace": {
+          "first": 121,
+          "last": 1866,
+          "fighterChecks": 3492,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      },
+      {
+        "timing": {
+          "ticks": 1594,
+          "setting": -2,
+          "pingMs": 85,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1425,
+          "earlyQueued": 1426,
+          "hints": 112,
+          "sent": 1543,
+          "repeatMisses": 122,
+          "misses": 73,
+          "helped": 50,
+          "hurt": 1,
+          "startupMs": 29,
+          "peakAfterStartMs": 43,
+          "waitedAfterStart": 900,
+          "waitAfterStartMs": 10986,
+          "atLeast17": 255,
+          "atLeast34": 23
+        },
+        "trace": {
+          "first": 121,
+          "last": 1712,
+          "fighterChecks": 3184,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [],
+    "history": true,
+    "sessions": true,
+    "wiiKey": [
+      "Project+:bc298983bc1e2e55afc2156e77069341"
+    ],
+    "pads": [
+      1748,
+      1594
+    ],
+    "warnings": 0,
+    "warningPCs": [],
+    "sampleAge": []
+  },
+  "confirmed-1212-02": {
+    "stage": 5,
+    "passed": true,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "85720adb23b22ee4439c4fb362665506178ab28040172856bb93b92ea8407d6a",
+    "games": [
+      {
+        "timing": {
+          "ticks": 2227,
+          "setting": -2,
+          "pingMs": 75,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 2027,
+          "earlyQueued": 2028,
+          "hints": 161,
+          "sent": 2187,
+          "repeatMisses": 176,
+          "misses": 85,
+          "helped": 92,
+          "hurt": 1,
+          "startupMs": 61,
+          "peakAfterStartMs": 49,
+          "waitedAfterStart": 1436,
+          "waitAfterStartMs": 16952,
+          "atLeast17": 370,
+          "atLeast34": 20
+        },
+        "trace": {
+          "first": 121,
+          "last": 2345,
+          "fighterChecks": 4450,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[95, 11360, 94, 7269]"
+    ],
+    "history": true,
+    "sessions": true,
+    "wiiKey": [
+      "Project+:bc298983bc1e2e55afc2156e77069341"
+    ],
+    "pads": [
+      2227
+    ],
+    "warnings": 0,
+    "warningPCs": [],
+    "sampleAge": []
+  },
+  "confirmed-1212-03": {
+    "stage": 45,
+    "passed": true,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "0629078053646abacfdd6560eba4371b7f6159078652363be48385e082385a72",
+    "games": [
+      {
+        "timing": {
+          "ticks": 1467,
+          "setting": -2,
+          "pingMs": 95,
+          "frames": 3,
+          "lead": 3,
+          "early": 0,
+          "earlyTaken": 0,
+          "earlyQueued": 0,
+          "hints": 99,
+          "sent": 1396,
+          "repeatMisses": 110,
+          "misses": 62,
+          "helped": 48,
+          "hurt": 0,
+          "startupMs": 861,
+          "peakAfterStartMs": 42,
+          "waitedAfterStart": 916,
+          "waitAfterStartMs": 9418,
+          "atLeast17": 178,
+          "atLeast34": 10
+        },
+        "trace": {
+          "first": 121,
+          "last": 1585,
+          "fighterChecks": 2930,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-delay=-2",
+      "--jitter",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[27, 6347, 26, 4688]"
+    ],
+    "history": true,
+    "sessions": true,
+    "wiiKey": [
+      "Project+:bc298983bc1e2e55afc2156e77069341"
+    ],
+    "pads": [
+      1467
+    ],
+    "warnings": 0,
+    "warningPCs": [],
+    "sampleAge": [
+      "GC age half-ms n=1347 reused=166 skipped=212 missing=0 read=28,31,33 sent=28,31,33"
+    ]
+  },
+  "confirmed-1212-04": {
+    "stage": 45,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": false,
+    "taskMismatch": false,
+    "exitCode": 1,
+    "aborted": false,
+    "rel": "85720adb23b22ee4439c4fb362665506178ab28040172856bb93b92ea8407d6a",
+    "games": [],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--jitter",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[0, 0, 0, 0]"
+    ],
+    "history": false,
+    "sessions": false,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": [],
+    "warnings": 1,
+    "warningPCs": [
+      "80cb6c10"
+    ],
+    "sampleAge": []
+  },
+  "confirmed-1212-05": {
+    "stage": 45,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": false,
+    "taskMismatch": false,
+    "exitCode": 1,
+    "aborted": false,
+    "rel": "85720adb23b22ee4439c4fb362665506178ab28040172856bb93b92ea8407d6a",
+    "games": [],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--jitter",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[4, 514, 3, 502]"
+    ],
+    "history": false,
+    "sessions": false,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": [],
+    "warnings": 120,
+    "warningPCs": [
+      "80cb6bb4",
+      "80cb6bd8",
+      "80cb6c10",
+      "80cb6c24"
+    ],
+    "sampleAge": []
+  },
+  "confirmed-1212-06": {
+    "stage": 45,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "0d65893b29c8cad89b342ccfaee7e9662a1ec77317907d28300e4a5eb6c09948",
+    "games": [
+      {
+        "timing": {
+          "ticks": 1617,
+          "setting": -2,
+          "pingMs": 73,
+          "frames": 3,
+          "lead": 3,
+          "early": 0,
+          "earlyTaken": 0,
+          "earlyQueued": 0,
+          "hints": 109,
+          "sent": 1550,
+          "repeatMisses": 130,
+          "misses": 75,
+          "helped": 55,
+          "hurt": 0,
+          "startupMs": 650,
+          "peakAfterStartMs": 56,
+          "waitedAfterStart": 957,
+          "waitAfterStartMs": 10671,
+          "atLeast17": 221,
+          "atLeast34": 19
+        },
+        "trace": {
+          "first": 121,
+          "last": 1735,
+          "fighterChecks": 3230,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--jitter",
+      "--full-set"
+    ],
+    "mode": "unranked",
+    "rounds": 1,
+    "companionSignIn": false,
+    "stockBootWarningsOnly": true,
+    "matched": true,
+    "accountThroughResults": false,
+    "strictMatrixPassed": false,
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[4, 6929, 3, 5099]"
+    ],
+    "history": true,
+    "sessions": true,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": [
+      1617
+    ],
+    "warnings": 120,
+    "warningPCs": [
+      "80cb6bb4",
+      "80cb6bd8",
+      "80cb6c10",
+      "80cb6c24"
+    ],
+    "sampleAge": []
+  },
+  "confirmed-1212-07": {
+    "stage": 5,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": false,
+    "taskMismatch": false,
+    "exitCode": 1,
+    "aborted": true,
+    "rel": "0d65893b29c8cad89b342ccfaee7e9662a1ec77317907d28300e4a5eb6c09948",
+    "games": [],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[4, 22991, 4, 14302]"
+    ],
+    "history": false,
+    "sessions": false,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": [],
+    "warnings": 120,
+    "warningPCs": [
+      "80cb6bb4",
+      "80cb6bd8",
+      "80cb6c10",
+      "80cb6c24"
+    ],
+    "sampleAge": []
+  },
+  "confirmed-1212-08": {
+    "stage": 5,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "0d65893b29c8cad89b342ccfaee7e9662a1ec77317907d28300e4a5eb6c09948",
+    "games": [
+      {
+        "timing": {
+          "ticks": 1624,
+          "setting": -2,
+          "pingMs": 75,
+          "frames": 3,
+          "lead": 3,
+          "early": 0,
+          "earlyTaken": 0,
+          "earlyQueued": 0,
+          "hints": 122,
+          "sent": 1529,
+          "repeatMisses": 132,
+          "misses": 52,
+          "helped": 81,
+          "hurt": 1,
+          "startupMs": 61,
+          "peakAfterStartMs": 43,
+          "waitedAfterStart": 733,
+          "waitAfterStartMs": 8123,
+          "atLeast17": 170,
+          "atLeast34": 6
+        },
+        "trace": {
+          "first": 121,
+          "last": 1742,
+          "fighterChecks": 3244,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      },
+      {
+        "timing": {
+          "ticks": 1415,
+          "setting": -2,
+          "pingMs": 84,
+          "frames": 3,
+          "lead": 3,
+          "early": 0,
+          "earlyTaken": 0,
+          "earlyQueued": 0,
+          "hints": 104,
+          "sent": 1301,
+          "repeatMisses": 106,
+          "misses": 30,
+          "helped": 76,
+          "hurt": 0,
+          "startupMs": 45,
+          "peakAfterStartMs": 34,
+          "waitedAfterStart": 568,
+          "waitAfterStartMs": 4326,
+          "atLeast17": 56,
+          "atLeast34": 1
+        },
+        "trace": {
+          "first": 121,
+          "last": 1533,
+          "fighterChecks": 2826,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "mode": "direct",
+    "rounds": 2,
+    "companionSignIn": false,
+    "stockBootWarningsOnly": true,
+    "matched": true,
+    "accountThroughResults": false,
+    "strictMatrixPassed": false,
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[4, 12002, 3, 10137]"
+    ],
+    "history": true,
+    "sessions": true,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": [
+      1624,
+      1415
+    ],
+    "warnings": 120,
+    "warningPCs": [
+      "80cb6bb4",
+      "80cb6bd8",
+      "80cb6c10",
+      "80cb6c24"
+    ],
+    "sampleAge": []
+  },
+  "confirmed-1212-09": {
+    "stage": 5,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "0d65893b29c8cad89b342ccfaee7e9662a1ec77317907d28300e4a5eb6c09948",
+    "games": [
+      {
+        "timing": {
+          "ticks": 1641,
+          "setting": -2,
+          "pingMs": 71,
+          "frames": 2,
+          "lead": 1,
+          "early": 1,
+          "earlyTaken": 1462,
+          "earlyQueued": 1463,
+          "hints": 114,
+          "sent": 1603,
+          "repeatMisses": 126,
+          "misses": 65,
+          "helped": 61,
+          "hurt": 0,
+          "startupMs": 15,
+          "peakAfterStartMs": 48,
+          "waitedAfterStart": 1152,
+          "waitAfterStartMs": 14586,
+          "atLeast17": 298,
+          "atLeast34": 29
+        },
+        "trace": {
+          "first": 121,
+          "last": 1759,
+          "fighterChecks": 3278,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      },
+      {
+        "timing": {
+          "ticks": 1389,
+          "setting": -2,
+          "pingMs": 87,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1271,
+          "earlyQueued": 1271,
+          "hints": 114,
+          "sent": 1273,
+          "repeatMisses": 115,
+          "misses": 50,
+          "helped": 66,
+          "hurt": 1,
+          "startupMs": 67,
+          "peakAfterStartMs": 38,
+          "waitedAfterStart": 581,
+          "waitAfterStartMs": 3962,
+          "atLeast17": 36,
+          "atLeast34": 3
+        },
+        "trace": {
+          "first": 121,
+          "last": 1507,
+          "fighterChecks": 2774,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "mode": "direct",
+    "rounds": 2,
+    "companionSignIn": false,
+    "stockBootWarningsOnly": true,
+    "matched": true,
+    "accountThroughResults": false,
+    "strictMatrixPassed": false,
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[4, 15533, 3, 10211]"
+    ],
+    "history": true,
+    "sessions": true,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": [
+      1641,
+      1389
+    ],
+    "warnings": 120,
+    "warningPCs": [
+      "80cb6bb4",
+      "80cb6bd8",
+      "80cb6c10",
+      "80cb6c24"
+    ],
+    "sampleAge": []
+  },
+  "confirmed-1212-10": {
+    "stage": 45,
+    "passed": false,
+    "nativeFault": null,
+    "gameSet": null,
+    "taskMismatch": null,
+    "exitCode": 2147483651,
+    "aborted": null,
+    "rel": "0d65893b29c8cad89b342ccfaee7e9662a1ec77317907d28300e4a5eb6c09948",
+    "games": [],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [],
+    "history": null,
+    "sessions": null,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": []
+  },
+  "confirmed-1212-12": {
+    "stage": 5,
+    "passed": false,
+    "nativeFault": false,
+    "gameSet": true,
+    "taskMismatch": false,
+    "exitCode": 0,
+    "aborted": false,
+    "rel": "0d65893b29c8cad89b342ccfaee7e9662a1ec77317907d28300e4a5eb6c09948",
+    "games": [
+      {
+        "timing": {
+          "ticks": 1374,
+          "setting": -2,
+          "pingMs": 72,
+          "frames": 2,
+          "lead": 1,
+          "early": 1,
+          "earlyTaken": 1195,
+          "earlyQueued": 1195,
+          "hints": 95,
+          "sent": 1352,
+          "repeatMisses": 114,
+          "misses": 58,
+          "helped": 56,
+          "hurt": 0,
+          "startupMs": 32,
+          "peakAfterStartMs": 46,
+          "waitedAfterStart": 1011,
+          "waitAfterStartMs": 13804,
+          "atLeast17": 303,
+          "atLeast34": 23
+        },
+        "trace": {
+          "first": 121,
+          "last": 1492,
+          "fighterChecks": 2744,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      },
+      {
+        "timing": {
+          "ticks": 1333,
+          "setting": -2,
+          "pingMs": 78,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1207,
+          "earlyQueued": 1207,
+          "hints": 102,
+          "sent": 1218,
+          "repeatMisses": 110,
+          "misses": 52,
+          "helped": 58,
+          "hurt": 0,
+          "startupMs": 66,
+          "peakAfterStartMs": 35,
+          "waitedAfterStart": 729,
+          "waitAfterStartMs": 6587,
+          "atLeast17": 108,
+          "atLeast34": 1
+        },
+        "trace": {
+          "first": 121,
+          "last": 1451,
+          "fighterChecks": 2662,
+          "missingFrames": 0,
+          "differences": 0,
+          "rngDifferences": 0
+        }
+      }
+    ],
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "mode": "direct",
+    "rounds": 2,
+    "companionSignIn": true,
+    "stockBootWarningsOnly": true,
+    "matched": true,
+    "accountThroughResults": true,
+    "strictMatrixPassed": false,
+    "desktopTestRel": "62d88d9bf9d907678fbe50344c86ef81fe234d6bc44c9e6a44bfa38f74ca3f5a",
+    "bridge": [
+      "[4, 14229, 3, 9197]"
+    ],
+    "history": true,
+    "sessions": true,
+    "wiiKey": [
+      "Project+:87ae4ef122dbbc280340c784572dd2b0"
+    ],
+    "pads": [
+      1374,
+      1333
+    ],
+    "warnings": 120,
+    "warningPCs": [
+      "80cb6bb4",
+      "80cb6bd8",
+      "80cb6c10",
+      "80cb6c24"
+    ],
+    "sampleAge": []
+  },
   "predict-02": {
     "stage": 45,
     "passed": true,
@@ -216,5 +1140,9 @@
         }
       }
     ]
+  },
+  "confirmed-1212-11": {
+    "passed": false,
+    "reason": "Database port in use after 10. No gameplay started."
   }
 }

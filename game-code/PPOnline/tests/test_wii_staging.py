@@ -88,9 +88,18 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
             for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
                 auth,pc=register(s.STAGE/"mail.jsonl",name,prefix)
                 if "--check-companion" in sys.argv: companion_test_users.append(auth)
-                console=request("auth/login",auth)["sessionToken"]
+                if "--check-companion" in sys.argv:
+                    from test_account_window import game_login
+                    console,identity_ui=game_login(auth)
+                    profile=request("me/user-json",token=console)
+                    if any(identity_ui[k]!=profile[k] for k in identity_ui):
+                        raise ValueError("Companion identity mismatch")
+                    profile=dict(profile,**identity_ui)
+                    print("PASS signed in via the companion for this controlled game")
+                else:
+                    console=request("auth/login",auth)["sessionToken"]
+                    profile=request("me/user-json",token=console)
                 assert pc!=console
-                profile=request("me/user-json",token=console)
                 assert profile==request("me/user-json",token=pc)
                 paired.append((pc,console,profile))
             red,blue=[entry[2] for entry in paired]

@@ -82,6 +82,37 @@ def exercise(mail):
         root.destroy()
 
 
+def game_login(auth):
+    """Destroy the Tk interpreter before starting the emulator worker pool."""
+    result=subprocess.run([sys.executable,__file__,"--game-login-child"],
+                          input=json.dumps(auth),text=True,stdout=subprocess.PIPE,
+                          timeout=40,check=True)
+    return json.loads(result.stdout)
+
+def _game_login(auth):
+    """Use actual Tk credentials for a temporary local matchmaking session."""
+    root=tk.Tk()
+    root.withdraw()
+    try:
+        window=AccountWindow(root,staging=True)
+        window.withdraw()
+        for field in ("Email","Password"):
+            window.fields[field].insert(0,auth[field.lower()])
+        window.actions["Sign in"].invoke()
+        until=time.monotonic()+25
+        while window.busy:
+            root.update()
+            if time.monotonic()>until:
+                raise TimeoutError("Companion game login timed out")
+            time.sleep(.01)
+        session=window.session
+        if not session._staging or session.screen!="ready" or "Password" in window.fields:
+            raise AssertionError("Companion game sign-in failed")
+        return session._token,session.game_identity()
+    finally:
+        root.destroy()
+
+
 def check_history(credentials, mode, native_name, wins):
     """New UI session after Game Set. Do not borrow the in-game session."""
     root = tk.Tk()
@@ -205,6 +236,11 @@ def _friends_child(credentials, profiles, decline_only=False):
     finally:
         root.destroy()
 
+
+if __name__=="__main__" and sys.argv[1:]==["--game-login-child"]:
+    if sys.stdin.isatty() or sys.stdout.isatty():
+        raise RuntimeError("A private pipe is required for the local test")
+    print(json.dumps(_game_login(json.load(sys.stdin))))
 
 if __name__ == "__main__" and sys.argv[1:] == ["--friends-child"]:
     print(json.dumps(_friends_child(*json.load(sys.stdin))))

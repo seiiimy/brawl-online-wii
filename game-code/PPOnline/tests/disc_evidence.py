@@ -1,0 +1,56 @@
+"""Evaluate a controlled disc run separately from the strict release gate."""
+from collections import Counter
+from pathlib import Path
+import json
+import re
+
+def boot_matches(stock,game):
+    def warnings(text):
+        return Counter(re.findall(r"Warning: Unable to resolve [^\r\n]*",text))
+    if "[PPOnline]" in stock or "[Syringe] Loading Plugins" not in stock:
+        return False
+    if "[PPOnline]" not in game:
+        return False
+    before,after=game.split("[PPOnline]",1)
+    if warnings(after) or warnings(stock)!=warnings(before):
+        return False
+    return not any(k in text for text in (stock,game) for k in
+                   ("Invalid read","Invalid write","Unhandled Exception"))
+
+def check(path,baseline):
+    stock=baseline.read_text(errors="replace")
+    matrix=json.loads((path/"matrix.json").read_text())
+    checks=[]
+    for i,r in enumerate(matrix["results"]):
+        raw=(path/f"local-{i}.log").read_text(encoding="utf8")
+        root=Path(re.search(r"^Evidence (.*)",raw,re.M)[1])
+        game=(root/"0/network.log").read_text(errors="replace")
+        flags=set(r["flags"])
+        count=2 if "--rematch" in flags else 1
+        expected="unranked" if "--unranked" in flags else "direct"
+        login=raw.count("PASS signed in via the companion for this controlled game")==2
+        ready=boot_matches(stock,game)
+        complete=bool({"--wii-disc","--private-bridge","--full-set","--check-companion","--new-accounts"}<=flags
+              and not r["exitCode"] and r["sessions"] and r["history"] and r["gameSet"]
+              and r["sampleAgreement"] and not r["taskMismatch"] and not r["aborted"]
+              and not r["nativeFault"] and not r["failedStarts"] and r["starts"]==count
+              and r["desktopWarningCount"]==0 and len(r["games"])==count
+              and len(r["construction"])==count and all(x[0]==r["stage"] for x in r["construction"])
+              and raw.count("PASS desktop barrier")==count
+              and raw.count("PASS desktop submitted matching winner and stage")==count
+              and "PASS verified "+expected+" stock result" in raw
+              and "PASS both companion history views" in raw
+              and "PASS both sessions retained" in raw
+              and all(g.get("timing",{}).get("early")==int("--classic" in flags) for g in r["games"]))
+        checks.append(dict(mode=expected,rounds=count,companionSignIn=login,
+                           stockBootWarningsOnly=ready,matched=complete,
+                           accountThroughResults=login and ready and complete,
+                           strictMatrixPassed=r["passed"]))
+    return checks
+
+if __name__=="__main__":
+    import sys
+    results=check(Path(sys.argv[1]),Path(sys.argv[2]))
+    print(json.dumps(results,indent=2))
+    if not results or not all(r["accountThroughResults"] for r in results):
+        raise SystemExit(1)

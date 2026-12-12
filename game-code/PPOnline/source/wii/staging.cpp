@@ -1,4 +1,7 @@
 #include "wii/substage.h"
+#ifdef WII_GC_AGE_TEST
+#include "wii/gc_age.h"
+#endif
 #ifdef WII_STAGING
 #ifdef WII_SPARSE_AUDIT
 #include "wii/sparse_undo.h"
@@ -39,6 +42,9 @@ struct Fixture {
     unsigned char stage,variant; // zero selects the original fixture default
 };
 Fixture cfg;
+// A separate, explicitly tagged private test card may route both phases
+// through a known companion. Legacy fixtures stay on loopback.
+unsigned bridgeIp;
 int delaySetting;
 bool rematch;
 Transport* udp;
@@ -187,8 +193,17 @@ bool loadFixture() {
     gfFileIOHandle h;
     h.read("plugins/bo-test.bin",Heaps::MenuInstance,0);
     void* p=h.getBuffer();
-    bool ok=p && h.getSize()==sizeof(cfg);
+    bool bridged=p && h.getSize()==sizeof(cfg)+8;
+    bool ok=bridged || (p && h.getSize()==sizeof(cfg));
     if(ok) memcpy(&cfg,p,sizeof(cfg));
+    if(bridged) {
+        auto extra=(const unsigned char*)p+sizeof(cfg);
+        memcpy(&bridgeIp,extra+4,4);
+        ok=extra[0]=='B' && extra[1]=='W' && extra[2]=='L' && extra[3]==1 &&
+           (bridgeIp==0x7f000002u || bridgeIp>>24==10 ||
+            bridgeIp>>20==0xac1 || bridgeIp>>16==0xc0a8) &&
+           (bridgeIp&255)!=0 && (bridgeIp&255)!=255;
+    }
     if(p) free(p);
     h.release();
     if(ok) {
@@ -203,6 +218,7 @@ bool loadFixture() {
         rematch=true;
         cfg.version-=256;
     }
+    if(bridged && (cfg.seat || cfg.version<23 || cfg.version>26 || fullAudit)) return false;
     if(cfg.stage) {
         const unsigned char legal[]={1,2,3,4,5,6,9,12,13,28,31,33,35,45,46};
         bool found=false;
@@ -484,6 +500,10 @@ static void restoreSlots() {
 // Publish whole samples. Only the IOS worker performs network I/O.
 struct Sample { Link::Pad pad; unsigned at; };
 static Sample samples[2];
+#ifdef WII_GC_AGE_TEST
+static GcAge age;
+static unsigned latestSeq;
+#endif
 static volatile unsigned published;
 static InputLink passHints;
 static unsigned hintTarget;
@@ -493,6 +513,15 @@ static unsigned earlyQueued,earlyTaken;
 // Full round totals at Game Set, before the neutral end-banner pads.
 // The controller estimator is independent of the forced replay fixture.
 static void reportInputTotals() {
+#ifdef WII_GC_AGE_TEST
+    if(age.count) {
+        unsigned n=age.count;
+        OSReport("[BO-Wii] GC age half-ms n=%u reused=%u skipped=%u missing=%u read=%u,%u,%u sent=%u,%u,%u\n",
+                 n,age.reused,age.skipped,age.missing,
+                 age.consume.percentile(n,50),age.consume.percentile(n,95),age.consume.percentile(n,99),
+                 age.submit.percentile(n,50),age.submit.percentile(n,95),age.submit.percentile(n,99));
+    }
+#endif
     OSReport("[BO-Wii] totals ticks=%u startup=%u peak=%u over16=%u over33=%u waited=%u ms=%u\n",
              playedTicks,firstWait,activePeak,overField,overTwo,waitFrames,waitMs);
     OSReport("[BO-Wii] prediction repeat=%u misses=%u helped=%u hurt=%u hints=%u sent=%u taken=%u queued=%u\n",
@@ -533,7 +562,12 @@ static bool sampleLatest(Sample& out) {
         asm volatile("sync" ::: "memory");
         out=samples[n&1];
         asm volatile("sync" ::: "memory");
-        if(n==published) return true;
+        if(n==published) {
+#ifdef WII_GC_AGE_TEST
+            latestSeq=n;
+#endif
+            return true;
+        }
     }
     return false;
 }
@@ -908,6 +942,10 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     bool classic=usingClassic();
     static unsigned lead,profile;
     if(!tick) {
+#ifdef WII_GC_AGE_TEST
+        age=GcAge{};
+        latestSeq=0;
+#endif
         // Stock-to-stock fixtures keep their original two-frame delay.
         profile=desktop?room.timing.frames(delaySetting):(classic?3:2);
         lead=desktop?room.timing.lead(delaySetting,classic):2;
@@ -933,6 +971,10 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             latest=fresh;
         }
     }
+#ifdef WII_GC_AGE_TEST
+    unsigned readAt;
+    asm volatile("mftb %0":"=r"(readAt)::"memory");
+#endif
     unsigned ackMs=0;
     while(stream.submitted<=submission) {
         Link::Pad p={};
@@ -973,6 +1015,13 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
                      tick,stream.submitted,stream.acked,stream.next,stream.received,stream.stopped,stream.conflict);
             return;
         }
+#ifdef WII_GC_AGE_TEST
+        if(!classic && live && !resuming && tick>=120) {
+            unsigned sent;
+            asm volatile("mftb %0":"=r"(sent)::"memory");
+            age.record(latestSeq,latest.at,readAt,sent);
+        }
+#endif
     }
     if(live && !resuming) {
 
@@ -1211,7 +1260,7 @@ void stagingTick(unsigned ms) {
     if(!initialized) {
         initialized=true;
         if(!loadFixture()) { OSReport("[BO-Wii] missing loopback fixture\n"); return; }
-        udp=startUdp({0x7f000001,43314},43321+cfg.seat);
+        udp=startUdp({bridgeIp?bridgeIp:0x7f000001u,43314},bridgeIp?43323:43321+cfg.seat);
         OSReport("[BO-Wii] startup seat=%u udp=%d\n",cfg.seat,udp!=nullptr);
     }
     if(!udp) return;
@@ -1225,7 +1274,11 @@ void stagingTick(unsigned ms) {
         OSReport("[BO-Wii] attached=%d\n",attached);
     }
     if(!attached) return;
-    if(!requested && ms-startTime>8000 && menu.ticket==Off) {
+    // The Wii disc launcher can still be in its opening movie after
+    // eight seconds. Only join once the game can actually enter CSS.
+    const unsigned screen=PPOM::g_block.local.screen;
+    const bool menuReady=screen==PPOM::SCREEN_MENUS || screen==PPOM::SCREEN_ONLINE_CSS;
+    if(!requested && ms-startTime>8000 && menu.ticket==Off && (!bridgeIp || menuReady)) {
         PPOM::FindOpponent q={};
         q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
         const char* code=cfg.peerCode;

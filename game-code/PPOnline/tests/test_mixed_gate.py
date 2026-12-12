@@ -20,6 +20,17 @@ class MixedGate(unittest.TestCase):
             with self.assertRaises(ValueError):
                 matrix.live_corrections(bad)
 
+    def test_disc_baseline(self):
+        from disc_evidence import boot_matches
+        warning="Warning: Unable to resolve read address 14000000 PC 80cb6c10\n"
+        stock=warning*2+"[Syringe] Loading Plugins\n"
+        game=warning*2+"[PPOnline] linked\n"
+        self.assertTrue(boot_matches(stock,game))
+        for a,b in ((stock,game+warning),(stock,game.replace("1400","1234")),
+                    (stock+warning,game),(stock+"[PPOnline]",game),
+                    (stock,game+"Invalid read"),(stock,"")):
+            self.assertFalse(boot_matches(a,b))
+
     def test_missing_network_log(self):
         with tempfile.TemporaryDirectory() as d:
             for code in (0,1):
@@ -185,7 +196,8 @@ class MixedGate(unittest.TestCase):
                     self.assertFalse(run(start,bad))
                 self.assertFalse(run(start,"Desktop memory Invalid read PC = 0x800cd284."))
                 for status in ("","task mismatch","simulation aborted","desktop start failed",
-                               "Unhandled Exception","Invalid read","Invalid write",start):
+                               "Unhandled Exception","Invalid read","Invalid write",
+                               "Warning: Unable to resolve read address 14000000 PC 80cb6c10",start):
                     with self.subTest(status=status):
                         self.assertFalse(run(start+status if status else ""))
 

@@ -35,6 +35,36 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 14:21 Phoenix
+
+Use [disc tests](DISC-TESTS.md) and [filtered results](dec12-results.json).
+The real Wii Lite launcher and RSBE01.GCT now boot in stock Dolphin and
+complete matches with the controlled desktop test client. Both boot keys
+are measured from the local files. All 120 unresolved access warnings also
+occurred before plugin loading with exactly the same counts on the untouched
+launcher. The strict matrix is still red. Watch the separate disc evidence
+and keep addressing the launch path. The first Direct/Friends test with
+both GUI logins isolated in subprocesses matched 5406 fighter checks and
+2707 inputs with 2402 early submissions consumed. It survived 471 relay
+drops including three sync replies. That is test 12.
+
+Hardware has no production credential handoff. The test PC creates
+disposable identities, stages the Wii seat on a temporary card, drives
+menu choices and submits its result after both emulators exit. Keep these
+test artifacts out of downloads. Next implement device authorization and
+a menu-driven, reusable session with a secure companion report channel.
+Test game-to-game reconnect with the unmodified desktop. Track the
+independent desktop menu fix for upstream review. The default gameplay
+path uses confirmed inputs. Live corrections remain experimental.
+
+[Wii setup 7](companion/BACKUPS.md) and [separate Wii U preview](companion/VWII.md)
+are private setup releases only. Signed Wii Check 2 gets local timing
+reports and checker updates. Neither preview installs a gameplay module.
+Both EXEs passed smoke tests. The two-drive backup test used independent
+Lite and Full PC folders, restored all 3917 entries in each and checked file
+hashes. The vWii profile verified both official archives with zero missing
+files. No physical SD, USB, adapter, WiiFlow, GX or vWii boot claim.
+
 ### December 12 at 13:51 Phoenix
 
 [Wii Check 2](console/README.md) is a standalone hardware benchmark. The

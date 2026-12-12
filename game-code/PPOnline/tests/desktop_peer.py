@@ -130,7 +130,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         round_dir.mkdir(exist_ok=True)
         locked=False
         previous=None
-        until=time.monotonic()+50
+        until=time.monotonic()+(100 if "--wii-disc" in sys.argv else 50)
         while time.monotonic()<until:
             mm=c.call("mm_status")
             gp=c.call("gprb_status")
