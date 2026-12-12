@@ -95,6 +95,10 @@ def main():
     parser.add_argument("--countdown",type=Path,
                         help="Load a private staging countdown.sav with its installed desktop plugin")
     parser.add_argument("--offline-replay",type=int,choices=range(2,8))
+    parser.add_argument("--pending",action="store_true",
+                        help="receive the correction before the last transition is committed")
+    parser.add_argument("--held",action="store_true",
+                        help="hold incorrect input through correction, including long windows")
     parser.add_argument("--small-journal",action="store_true")
     parser.add_argument("--powerpc",action="store_true")
     parser.add_argument("--trim-resources",action="store_true")
@@ -107,8 +111,8 @@ def main():
         parser.error("PowerPC probe requires --trim-resources --offline-replay DEPTH")
     if (args.attack or args.sweep or args.second_port or args.trim_resources) and not args.offline_replay:
         parser.error("attack and sweep require --offline-replay")
-    if (args.versus or args.small_journal) and not args.offline_replay:
-        parser.error("--versus and --small-journal require --offline-replay")
+    if (args.versus or args.small_journal or args.held or args.pending) and not args.offline_replay:
+        parser.error("--versus, --held, --pending and --small-journal require --offline-replay")
     if args.offline_replay and (args.regions or args.countdown):
         parser.error("replay requires a fresh offline game")
     if args.countdown and not args.regions:
@@ -185,7 +189,7 @@ def main():
                         if errors:
                             raise RuntimeError(f"unexpected fixture {errors}")
                     import offline_replay
-                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc,args.small_journal)
+                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc,args.small_journal,args.held,args.pending)
                     result["fixture"]=[p1,p2,stage]
                     result["smallJournal"]=args.small_journal
                     args.output.write_text(json.dumps(result,indent=2)+"\n")

@@ -264,6 +264,67 @@ struct SparseUndo {
         }
         return i==n;
     }
+    // Normal captures record cold deltas. A pending correction can
+    // undo them directly on a disposable image before it is committed.
+    bool peel(U pending,U* image) {
+        unexpected+=pending;
+        while(pending) {
+            U before=pending;
+            for(U i=0;i<Buckets;++i) if(buckets[i].count==1) {
+                U p=buckets[i].index;
+                if(p>=pages || isHot(p)) return false;
+                U* delta=parity+i*Page;
+                if(image) {
+                    U* out=pageAt(image,p);
+                    for(U j=0;j<Page;++j) out[j]^=delta[j];
+                } else if(!record(p,delta)) return false;
+                for(U bank=0;bank<Banks;++bank) {
+                    U other=bucket(p,bank);
+                    if(other!=i)
+                        for(U j=0;j<Page;++j) parity[other*Page+j]^=delta[j];
+                }
+                for(U j=0;j<Page;++j) delta[j]=0;
+                toggle(p,false);
+                --pending;
+            }
+            if(pending==before) return false;
+        }
+        for(U i=0;i<Buckets*Page;++i) if(parity[i]) return false;
+        return true;
+    }
+    // The caller already knows it must rewind. The incoming image is
+    // one simulation tick beyond next, not yet appended to the ring.
+    // Reconstruct next from the retained hot pages and parity. Only
+    // accept it if its digest matches the last committed endpoint.
+    // Failure invalidates both journal and scratch image.
+    bool restorePending(U* image,U target) {
+        if(failed || !image || target>next || next-target>=Slots) return false;
+        failed=true;
+        U pending=0;
+        for(auto& b:buckets) b={0,0};
+        for(U p=0;p<pages;++p) {
+            U* in=pageAt(image,p);
+            if(isHot(p)) {
+                const U* old=copies+checks[p]*Page;
+                for(U j=0;j<Page;++j) in[j]=old[j];
+            } else if(mark(addPage(parity,p,in))!=checks[p]) {
+                toggle(p,true);
+                ++pending;
+            }
+        }
+        if(!peel(pending,image)) return false;
+        // Peeling left zero parity. Rebuild it and verify next in the
+        // same pass, then use the already checked image for older logs.
+        U v=2166136261u;
+        for(U p=0;p<pages;++p) {
+            const U* in=pageAt(image,p);
+            U value=isHot(p)?hash(in,Page):addPage(parity,p,in);
+            v=(v^value)*16777619u;
+        }
+        if(v!=current) return false;
+        if(target==next) { failed=false; return true; }
+        return rewindChecked(image,target);
+    }
     bool capture(const U* src) {
         if(!src || failed || next>=0x40000000u) return false;
         failed=true;
@@ -289,26 +350,7 @@ struct SparseUndo {
             }
         }
         if(fresh) for(U i=0;i<Buckets*Page;++i) parity[i]^=fresh[i];
-        unexpected+=pending;
-        while(pending) {
-            U before=pending;
-            for(U i=0;i<Buckets;++i) if(buckets[i].count==1) {
-                U p=buckets[i].index;
-                if(p>=pages || isHot(p)) return false;
-                U* delta=parity+i*Page;
-                if(!record(p,delta)) return false;
-                for(U bank=0;bank<Banks;++bank) {
-                    U other=bucket(p,bank);
-                    if(other!=i)
-                        for(U j=0;j<Page;++j) parity[other*Page+j]^=delta[j];
-                }
-                for(U j=0;j<Page;++j) delta[j]=0;
-                toggle(p,false);
-                --pending;
-            }
-            if(pending==before) return false;
-        }
-        for(U i=0;i<Buckets*Page;++i) if(parity[i]) return false;
+        if(!peel(pending,nullptr)) return false;
         coldBytes[slot]=used-prior;
         if(!pack()) return false;
         lengths[slot]=used-prior;
@@ -339,8 +381,12 @@ struct SparseUndo {
     bool restore(U* image,U target) {
         if(failed || !image || target>=next || next-target>Slots ||
            digest(image,pages)!=current) return false;
-        for(U i=target;i<next;++i) if(ids[i%Slots]!=i) return false;
         failed=true;
+        return rewindChecked(image,target);
+    }
+private:
+    bool rewindChecked(U* image,U target) {
+        for(U i=target;i<next;++i) if(ids[i%Slots]!=i) return false;
         while(next>target) {
             U slot=(--next)%Slots, left=lengths[slot];
             head=(head+capacity-left)%capacity;

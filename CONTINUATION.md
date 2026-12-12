@@ -35,6 +35,27 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
+### December 12 at 12:08 Phoenix
+
+The held Marth failure from 8f0800f is fixed in the offline harness.
+See COMPACT-REPLAY.md and input-replay-results.json. Comparing the
+two diagnostic failures identified independent issues. Restoring
+sora_melee BSS fixed action, motion and RNG. Frame-indexed slots
+fixed game pad mismatches. Both together passed on PowerPC. The new
+--held option checks that the wrong A press actually persisted.
+
+Both ports on Final Destination passed seven held ticks with --pending
+and --small-journal. The engine probe has six committed deltas plus
+a new uncommitted tick at correction. Storage peaked at 750,281 bytes
+in these two runs. Restoring took 21.38 to 21.67 emulated ms excluding
+gameplay. Seven committed deltas on that stage remain unverified and
+the larger journal previously overflowed. Battlefield passed seven
+committed ticks with held attack on port one. The solo emulator hook
+does not implement Wii game-loop replay. The staging plugin still waits
+for confirmed inputs. Next integrate the verified memory layout and
+input selection into an offline in-game test, measure real simulation
+costs, and retain an explicit failure path when rollback is unsafe.
+
 ### December 12 at 11:51 Phoenix
 
 See COMPACT-REPLAY.md and converted-pad-results.json. The converted

@@ -825,10 +825,10 @@ index 0000000..b78fb73
 +}
 diff --git a/game-code/PPOnline/include/wii/sparse_undo.h b/game-code/PPOnline/include/wii/sparse_undo.h
 new file mode 100644
-index 0000000..b87b50b
+index 0000000..e4df9f4
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/sparse_undo.h
-@@ -0,0 +1,400 @@
+@@ -0,0 +1,446 @@
 +#pragma once
 +#include "wii/prediction.h"
 +
@@ -1095,6 +1095,67 @@ index 0000000..b87b50b
 +        }
 +        return i==n;
 +    }
++    // Normal captures record cold deltas. A pending correction can
++    // undo them directly on a disposable image before it is committed.
++    bool peel(U pending,U* image) {
++        unexpected+=pending;
++        while(pending) {
++            U before=pending;
++            for(U i=0;i<Buckets;++i) if(buckets[i].count==1) {
++                U p=buckets[i].index;
++                if(p>=pages || isHot(p)) return false;
++                U* delta=parity+i*Page;
++                if(image) {
++                    U* out=pageAt(image,p);
++                    for(U j=0;j<Page;++j) out[j]^=delta[j];
++                } else if(!record(p,delta)) return false;
++                for(U bank=0;bank<Banks;++bank) {
++                    U other=bucket(p,bank);
++                    if(other!=i)
++                        for(U j=0;j<Page;++j) parity[other*Page+j]^=delta[j];
++                }
++                for(U j=0;j<Page;++j) delta[j]=0;
++                toggle(p,false);
++                --pending;
++            }
++            if(pending==before) return false;
++        }
++        for(U i=0;i<Buckets*Page;++i) if(parity[i]) return false;
++        return true;
++    }
++    // The caller already knows it must rewind. The incoming image is
++    // one simulation tick beyond next, not yet appended to the ring.
++    // Reconstruct next from the retained hot pages and parity. Only
++    // accept it if its digest matches the last committed endpoint.
++    // Failure invalidates both journal and scratch image.
++    bool restorePending(U* image,U target) {
++        if(failed || !image || target>next || next-target>=Slots) return false;
++        failed=true;
++        U pending=0;
++        for(auto& b:buckets) b={0,0};
++        for(U p=0;p<pages;++p) {
++            U* in=pageAt(image,p);
++            if(isHot(p)) {
++                const U* old=copies+checks[p]*Page;
++                for(U j=0;j<Page;++j) in[j]=old[j];
++            } else if(mark(addPage(parity,p,in))!=checks[p]) {
++                toggle(p,true);
++                ++pending;
++            }
++        }
++        if(!peel(pending,image)) return false;
++        // Peeling left zero parity. Rebuild it and verify next in the
++        // same pass, then use the already checked image for older logs.
++        U v=2166136261u;
++        for(U p=0;p<pages;++p) {
++            const U* in=pageAt(image,p);
++            U value=isHot(p)?hash(in,Page):addPage(parity,p,in);
++            v=(v^value)*16777619u;
++        }
++        if(v!=current) return false;
++        if(target==next) { failed=false; return true; }
++        return rewindChecked(image,target);
++    }
 +    bool capture(const U* src) {
 +        if(!src || failed || next>=0x40000000u) return false;
 +        failed=true;
@@ -1120,26 +1181,7 @@ index 0000000..b87b50b
 +            }
 +        }
 +        if(fresh) for(U i=0;i<Buckets*Page;++i) parity[i]^=fresh[i];
-+        unexpected+=pending;
-+        while(pending) {
-+            U before=pending;
-+            for(U i=0;i<Buckets;++i) if(buckets[i].count==1) {
-+                U p=buckets[i].index;
-+                if(p>=pages || isHot(p)) return false;
-+                U* delta=parity+i*Page;
-+                if(!record(p,delta)) return false;
-+                for(U bank=0;bank<Banks;++bank) {
-+                    U other=bucket(p,bank);
-+                    if(other!=i)
-+                        for(U j=0;j<Page;++j) parity[other*Page+j]^=delta[j];
-+                }
-+                for(U j=0;j<Page;++j) delta[j]=0;
-+                toggle(p,false);
-+                --pending;
-+            }
-+            if(pending==before) return false;
-+        }
-+        for(U i=0;i<Buckets*Page;++i) if(parity[i]) return false;
++        if(!peel(pending,nullptr)) return false;
 +        coldBytes[slot]=used-prior;
 +        if(!pack()) return false;
 +        lengths[slot]=used-prior;
@@ -1170,8 +1212,12 @@ index 0000000..b87b50b
 +    bool restore(U* image,U target) {
 +        if(failed || !image || target>=next || next-target>Slots ||
 +           digest(image,pages)!=current) return false;
-+        for(U i=target;i<next;++i) if(ids[i%Slots]!=i) return false;
 +        failed=true;
++        return rewindChecked(image,target);
++    }
++private:
++    bool rewindChecked(U* image,U target) {
++        for(U i=target;i<next;++i) if(ids[i%Slots]!=i) return false;
 +        while(next>target) {
 +            U slot=(--next)%Slots, left=lengths[slot];
 +            head=(head+capacity-left)%capacity;
@@ -6310,17 +6356,17 @@ index 0000000..cbaba4f
 +    return dict(windows=rows[-1][0],blocks=rows[-1][1],peakTicks=rows[-1][2])
 diff --git a/game-code/PPOnline/tests/offline_replay.py b/game-code/PPOnline/tests/offline_replay.py
 new file mode 100644
-index 0000000..d9396d3
+index 0000000..f750df3
 --- /dev/null
 +++ b/game-code/PPOnline/tests/offline_replay.py
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,288 @@
 +"""Offline only. Compare a corrected input branch with a clean emulated match."""
 +from pathlib import Path
 +import re
 +import subprocess
 +
 +
-+def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False,small=False):
++def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False,small=False,held=False,pending=False):
 +    c.pause()
 +    for p in range(2):
 +        c.pad_set(p)
@@ -6330,6 +6376,27 @@ index 0000000..d9396d3
 +    # Upstream spelling of the P+ 3.2.1 heap names.
 +    selected={"System","Fighter1Resoruce","Fighter2Resoruce","Fighter1Resoruce2",
 +              "Fighter2Resoruce2","FighterTechqniq","FighterEffect"}
++
++    def melee_data():
++        # Follow the same OS module list as Sarahkittyy's ReadModuleSections.
++        # Accept only this build's non-executable module 27 BSS. Validate
++        # the live section again whenever checking the heap layout.
++        import struct
++        seen=set()
++        mod=c.read_u32(0x800030c8)
++        while mod and len(seen)<64 and mod not in seen and brawl.is_mem_addr(mod,0x34):
++            seen.add(mod)
++            raw=c.read_mem(mod,0x34)
++            mid,mod,_,count,table=struct.unpack_from(">5I",raw)
++            if mid!=27:
++                continue
++            if not (raw[0x33]==6 and 6<count<=64 and brawl.is_mem_addr(table,count*8)):
++                break
++            addr,size=struct.unpack(">II",c.read_mem(table+6*8,8))
++            if (addr,size)==(0x80b84dc0,36072):
++                return addr,size
++            break
++        raise RuntimeError("unexpected sora_melee BSS")
 +
 +    def spans():
 +        items=[(h.start,h.size) for h in brawl.read_heap_table(c.read_mem)
@@ -6349,6 +6416,7 @@ index 0000000..d9396d3
 +                if h.name in selected and h.size>0 and brawl.is_mem_addr(h.start,h.size)}
 +        if set(others)!=selected:
 +            raise RuntimeError("missing game state")
++        static.append(melee_data())
 +        regions=sorted(items+static+[(brawl.GAME_FRAME,0x18),(pad+0x40,0x200)]+list(others.values()))
 +        if any(a+n>x for (a,n),(x,_) in zip(regions,regions[1:])):
 +            raise RuntimeError("overlapping regions")
@@ -6380,7 +6448,7 @@ index 0000000..d9396d3
 +        c.pad_set(1-port)
 +        rows=[]
 +        for i in range(count):
-+            if not correct and count>=5 and i==count-2:
++            if not correct and not held and count>=5 and i==count-2:
 +                c.pad_set(port)
 +            counters=brawl.read_frame_counters(c.read_mem)
 +            prior=counters["game_frame"]
@@ -6461,16 +6529,54 @@ index 0000000..d9396d3
 +    exe=Path(tmp)/"replay.exe"
 +    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",*(["-DBO_SPARSE_SMALL"] if small else []),
 +                    Path(__file__).with_name("sparse_probe.cpp"),"-o",exe],check=True)
++    def sample_inputs(correct,count):
++        # The only calibration data retained are four 64-byte controller
++        # slots per frame. Do not feed any fighter or RNG data into replay.
++        reset()
++        c.call("game_pads",clear=True,record=True,anchor=0)
++        advance(correct,count)
++        first=before["game_frame"]+1
++        rows=c.call("game_pads",record=False,since=first)["rows"]
++        if ([f for f,_ in rows]!=list(range(first,first+count)) or
++                any(len(bytes.fromhex(data))!=256 for _,data in rows)):
++            raise RuntimeError("incomplete controller samples")
++        return rows
++
++    def drive(slots,correct,capture=None):
++        # As in Brawl Online's PadsOnLoopTop, select inputs at the game
++        # loop boundary, independent of the asynchronous physical queue.
++        c.call("game_pads",clear=True,anchor=0,inject=slots,ports=3,record=True)
++        try:
++            rows=advance(correct,len(slots),capture)
++            seen=c.call("game_pads",record=False,since=slots[0][0])
++            if seen["injected"]!=len(slots) or seen["rows"]!=slots:
++                raise RuntimeError("controller slots differ at consumption")
++            return rows
++        finally:
++            c.call("game_pads",record=False,clear=True)
++
 +    def attempt():
++        slots=sample_inputs(True,depth+8)
++        predicted=sample_inputs(False,depth)
++        # gc::A in the selected port's last 64-byte raw slot. Verify the
++        # *sample* as well as the requested button in held-attack tests.
++        def down(sample,mask):
++            raw=bytes.fromhex(sample[1])
++            return bool(int.from_bytes(raw[64*port:64*port+4],"big")&mask)
++        if held and action and (not down(predicted[-1],0x100) or
++                                down(slots[-1],0x100) or not down(slots[-1],0x400)):
++            raise RuntimeError("held A versus corrected X not present in captured inputs")
++        if slots[:depth]==predicted:
++            raise RuntimeError("indistinguishable controller samples")
 +        reset()
-+        clean=advance(True,depth+8)
++        clean=drive(slots,True)
 +        reset()
-+        control=advance(True,len(clean))
++        control=drive(slots,True)
 +        if clean!=control:
 +            raise RuntimeError(f"fixture nondeterminism {compare(clean,control)}")
 +        reset()
 +        captures=[snapshot()]
-+        wrong=advance(False,depth,captures)
++        wrong=drive(predicted,False,captures)
 +        changes=compare(clean,wrong)
 +        if not any(k.startswith(f"p{port}.") and not k.endswith(".gamePad") for fields in changes for k in fields):
 +            raise RuntimeError("wrong pad did not change the observed fighter state")
@@ -6482,7 +6588,7 @@ index 0000000..d9396d3
 +                    raise RuntimeError(f"missed a change outside resource plan at step {k}")
 +        extent=count+len(pad)
 +        limit=736*1024
-+        output=subprocess.run([exe,str(extent),str(depth),str(limit)],
++        output=subprocess.run([exe,str(extent),str(depth),str(limit),*(["pending"] if pending else [])],
 +                              input=b"".join(map(project,[warm]+captures)),
 +                              stdout=subprocess.PIPE,check=True,timeout=30).stdout
 +        metadata,restored=output.split(b"\n",1)
@@ -6493,7 +6599,7 @@ index 0000000..d9396d3
 +        if powerpc and depth==max_depth:
 +            import sparse_timing
 +            ppc,timings=sparse_timing.main(list(map(project,[warm]+captures)),
-+                                             [j-i for i,j in plan]+([len(pad)] if pad else []),small)
++                                             [j-i for i,j in plan]+([len(pad)] if pad else []),small,pending)
 +            if timings["storageBytes"]>limit:
 +                raise RuntimeError("PowerPC storage over budget")
 +            if ppc!=restored:
@@ -6518,15 +6624,20 @@ index 0000000..d9396d3
 +        if snapshot()!=restored:
 +            raise RuntimeError("game restore failed byte verification")
 +        initial=compare([before],[observe()])[0]
-+        replay=advance(True,len(clean))
++        replay=drive(slots,True)
 +        differences=compare(clean,replay)
 +        result=dict(port=port,depth=depth,action=action,frames=len(clean),imageBytes=aligned,captureBytes=extent,limitBytes=limit,
 +                    hotPages=hot,coldChanges=cold,undoBytes=undo,totalBytes=total,writes=pages,writtenBytes=written,
 +                    wrongTicks=sum(bool(d) for d in changes),initial=initial,
 +                    different=[dict(tick=i+1,fields=d) for i,d in enumerate(differences) if d],
 +                    matched=not initial and not any(differences))
++        result["pendingCorrection"]=pending
++        result["injectedFrames"]=3*len(slots)+len(predicted)
++        result["moduleBytes"]=melee_data()[1]
 +        result["gamePadChecks"]=len(clean)*2
-+        result["releaseTicks"]=2 if depth>=5 else 0
++        result["releaseTicks"]=2 if not held and depth>=5 else 0
++        if held and action:
++            result["heldAttackVerified"]=True
 +        if timings:
 +            result["powerpc"]=timings
 +        print(result,flush=True)
@@ -7370,10 +7481,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/snapshot_pressure.py b/game-code/PPOnline/tests/snapshot_pressure.py
 new file mode 100644
-index 0000000..4ededf7
+index 0000000..05b3cba
 --- /dev/null
 +++ b/game-code/PPOnline/tests/snapshot_pressure.py
-@@ -0,0 +1,221 @@
+@@ -0,0 +1,225 @@
 +"""Measure changes across adjacent emulated fields in a private offline P+ match.
 +
 +Sarahkittyy's gameplay region configuration guides this estimate. The result
@@ -7471,6 +7582,10 @@ index 0000000..4ededf7
 +    parser.add_argument("--countdown",type=Path,
 +                        help="Load a private staging countdown.sav with its installed desktop plugin")
 +    parser.add_argument("--offline-replay",type=int,choices=range(2,8))
++    parser.add_argument("--pending",action="store_true",
++                        help="receive the correction before the last transition is committed")
++    parser.add_argument("--held",action="store_true",
++                        help="hold incorrect input through correction, including long windows")
 +    parser.add_argument("--small-journal",action="store_true")
 +    parser.add_argument("--powerpc",action="store_true")
 +    parser.add_argument("--trim-resources",action="store_true")
@@ -7483,8 +7598,8 @@ index 0000000..4ededf7
 +        parser.error("PowerPC probe requires --trim-resources --offline-replay DEPTH")
 +    if (args.attack or args.sweep or args.second_port or args.trim_resources) and not args.offline_replay:
 +        parser.error("attack and sweep require --offline-replay")
-+    if (args.versus or args.small_journal) and not args.offline_replay:
-+        parser.error("--versus and --small-journal require --offline-replay")
++    if (args.versus or args.small_journal or args.held or args.pending) and not args.offline_replay:
++        parser.error("--versus, --held, --pending and --small-journal require --offline-replay")
 +    if args.offline_replay and (args.regions or args.countdown):
 +        parser.error("replay requires a fresh offline game")
 +    if args.countdown and not args.regions:
@@ -7561,7 +7676,7 @@ index 0000000..4ededf7
 +                        if errors:
 +                            raise RuntimeError(f"unexpected fixture {errors}")
 +                    import offline_replay
-+                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc,args.small_journal)
++                    result=offline_replay.measure(c,B,tmp,args.offline_replay,args.attack,args.sweep,int(args.second_port),args.trim_resources,args.powerpc,args.small_journal,args.held,args.pending)
 +                    result["fixture"]=[p1,p2,stage]
 +                    result["smallJournal"]=args.small_journal
 +                    args.output.write_text(json.dumps(result,indent=2)+"\n")
@@ -7597,10 +7712,10 @@ index 0000000..4ededf7
 +    main()
 diff --git a/game-code/PPOnline/tests/sparse_probe.cpp b/game-code/PPOnline/tests/sparse_probe.cpp
 new file mode 100644
-index 0000000..a4e8d58
+index 0000000..df199cd
 --- /dev/null
 +++ b/game-code/PPOnline/tests/sparse_probe.cpp
-@@ -0,0 +1,50 @@
+@@ -0,0 +1,51 @@
 +// The single image models the game's current RAM. All retained rollback
 +// data must fit inside the bounded arena, including the object itself.
 +#include "wii/sparse_undo.h"
@@ -7617,7 +7732,8 @@ index 0000000..a4e8d58
 +    _setmode(_fileno(stdin),_O_BINARY);
 +    _setmode(_fileno(stdout),_O_BINARY);
 +#endif
-+    if(argc!=4) return 1;
++    bool pending=argc==5;
++    if(argc!=4 && !pending) return 1;
 +    unsigned bytes=std::strtoul(argv[1],nullptr,10);
 +    unsigned depth=std::strtoul(argv[2],nullptr,10);
 +    unsigned limit=std::strtoul(argv[3],nullptr,10);
@@ -7640,23 +7756,23 @@ index 0000000..a4e8d58
 +    if(!read() || !u.warm(live.data(),n,arena.data(),arena.size()) ||
 +       !read() || !u.start(live.data())) return 3;
 +    for(unsigned i=0;i<depth;++i) {
-+        if(!read() || !u.capture(live.data())) {
++        if(!read() || (!(pending && i+1==depth) && !u.capture(live.data()))) {
 +            std::fprintf(stderr,"capture %u used %u capacity %u unexpected %u\n",
 +                         i,u.used,u.capacity,u.unexpected);
 +            return 4;
 +        }
 +    }
-+    if(std::getchar()!=EOF || !u.restore(live.data(),0) || u.used) return 5;
++    if(std::getchar()!=EOF || !(pending?u.restorePending(live.data(),0):u.restore(live.data(),0)) || u.used) return 5;
 +    std::printf("%u %u %u %u\n",u.hot,u.unexpected,u.peak,limit-u.capacity+u.peak);
 +    convert();
 +    return std::fwrite(live.data(),4,n,stdout)==n ? 0 : 6;
 +}
 diff --git a/game-code/PPOnline/tests/sparse_timing.cpp b/game-code/PPOnline/tests/sparse_timing.cpp
 new file mode 100644
-index 0000000..f235755
+index 0000000..3ea4add
 --- /dev/null
 +++ b/game-code/PPOnline/tests/sparse_timing.cpp
-@@ -0,0 +1,107 @@
+@@ -0,0 +1,115 @@
 +// Standalone Dolphin-only timing probe. The optional data comes from a paused offline match.
 +#include "wii/sparse_undo.h"
 +#include "wii/sparse_layout.h"
@@ -7745,13 +7861,21 @@ index 0000000..f235755
 +#ifdef FROM_MATCH
 +        layout.transfer(false);
 +#endif
++#ifdef BO_PENDING
++        if(round+1==depth) break;
++#endif
 +        if(!u.capture(data)) return;
 +        out[3+round]=now()-t;
 +        out[0]=3+round;
 +    }
 +    out[11]=budget-u.capacity+u.used;
++#ifdef BO_PENDING
++    // Include the final gather and direct undo in restore time.
++    if(!u.restorePending(data,0) || u.current!=initial) return;
++#else
 +    t=now();
 +    if(!u.restore(data,0) || u.current!=initial) return;
++#endif
 +#ifdef FROM_MATCH
 +    layout.transfer(true);
 +#endif
@@ -7766,7 +7890,7 @@ index 0000000..f235755
 +}
 diff --git a/game-code/PPOnline/tests/sparse_timing.py b/game-code/PPOnline/tests/sparse_timing.py
 new file mode 100644
-index 0000000..f127528
+index 0000000..a53849c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/sparse_timing.py
 @@ -0,0 +1,103 @@
@@ -7785,7 +7909,7 @@ index 0000000..f127528
 +from ppharness.instance import find_free_port
 +
 +
-+def main(images=None, spans=None, small=False):
++def main(images=None, spans=None, small=False, pending=False):
 +    exe=Path(os.environ["APPDATA"])/"Brawl Online/netplay/Dolphin.exe"
 +    tools=Path(os.environ["BO_LLVM_BIN"])
 +    with tempfile.TemporaryDirectory() as tmp:
@@ -7794,7 +7918,7 @@ index 0000000..f127528
 +        link.write_text("ENTRY(_start)\nSECTIONS { . = 0x80010000; .text : { *(.text*) } .rodata : { *(.rodata*) } }\n")
 +        subprocess.run([tools/"clang.exe","-target","powerpc-gekko-ibm-kuribo-eabi",
 +            "-std=c++17","-O3","-fno-exceptions","-fno-rtti","-ffreestanding","-fno-builtin",
-+            "-Iinclude",*(["-DBO_SPARSE_SMALL"] if small else []),*(["-DFROM_MATCH"] if images else []),"-c","tests/sparse_timing.cpp","-o",d/"probe.o"],check=True)
++            "-Iinclude",*(["-DBO_PENDING"] if pending else []),*(["-DBO_SPARSE_SMALL"] if small else []),*(["-DFROM_MATCH"] if images else []),"-c","tests/sparse_timing.cpp","-o",d/"probe.o"],check=True)
 +        subprocess.run([tools/"ld.lld.exe","-T",link,d/"probe.o","-o",d/"probe.elf"],check=True)
 +        port=find_free_port()
 +        stop=d/"stop"
@@ -7859,7 +7983,7 @@ index 0000000..f127528
 +                    joined.extend(result[offset:offset+n])
 +                    offset+=n+256
 +                return bytes(joined),dict(spans=len(spans),edgeCopies=c.read_u32(0x800801c0),
-+                                   layoutBytes=c.read_u32(0x800801c4),captureTicks=list(values[3:len(images)+1]),restoreTicks=values[10],
++                                   layoutBytes=c.read_u32(0x800801c4),captureTicks=list(values[3:len(images)+1-int(pending)]),restoreTicks=values[10],
 +                                   storageBytes=values[11],busHz=values[12])
 +        finally:
 +            if c:
@@ -8735,10 +8859,10 @@ index 0000000..8bf3b6e
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_sparse_undo.py b/game-code/PPOnline/tests/test_sparse_undo.py
 new file mode 100644
-index 0000000..6e1fd49
+index 0000000..5cd4ca3
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_sparse_undo.py
-@@ -0,0 +1,136 @@
+@@ -0,0 +1,159 @@
 +"""Exercise the bounded journal with online deltas, errors and forks."""
 +from pathlib import Path
 +import subprocess
@@ -8802,6 +8926,24 @@ index 0000000..6e1fd49
 +        assert(u.restore(live.data(),id));
 +        assert(live==prev[id%8]);
 +    }
++    // A correction arrives one tick beyond the last committed image.
++    // Verify every target, then continue on the corrected branch.
++    for(unsigned round=0;round<350;++round) {
++        for(unsigned i=0;i<7;++i) {
++            live[rng()%(12*P)]^=rng();
++            live[12*P+rng()%(36*P)]^=rng();
++            assert(u.capture(live.data()));
++            prev[++id%8]=live;
++        }
++        for(unsigned j=0;j<12*P;++j) live[j]^=rng();
++        for(unsigned j=0;j<4;++j) live[12*P+rng()%(36*P)]^=rng();
++        assert(!u.restorePending(live.data(),id-7));
++        assert(!u.restorePending(live.data(),id+1));
++        id-=round%7;
++        assert(u.restorePending(live.data(),id));
++        assert(!u.failed && u.next==id && live==prev[id%8]);
++    }
++    std::puts("350 pending corrections with continued capture passed");
 +    // Both a fully hot and a fully cold image can be stationary.
 +    for(unsigned kind=0;kind<2;++kind) {
 +        warm=live;
@@ -8868,6 +9010,11 @@ index 0000000..6e1fd49
 +    assert(u.start(live.data()));
 +    live[a*P]=1; live[b*P]=2;
 +    assert(!u.capture(live.data()) && u.failed && !u.restore(live.data(),0));
++    live[a*P]=0; live[b*P]=0;
++    assert(u.warm(live.data(),live.size(),pool.data(),pool.size()));
++    assert(u.start(live.data()));
++    live[a*P]=1; live[b*P]=2;
++    assert(!u.restorePending(live.data(),0) && u.failed);
 +    std::puts("1760 captures, 160 forks, stationary rings, overflow and ambiguous parity passed");
 +}
 +""")

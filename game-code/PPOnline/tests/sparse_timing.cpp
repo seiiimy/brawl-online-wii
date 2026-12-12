@@ -86,13 +86,21 @@ extern "C" void run() {
 #ifdef FROM_MATCH
         layout.transfer(false);
 #endif
+#ifdef BO_PENDING
+        if(round+1==depth) break;
+#endif
         if(!u.capture(data)) return;
         out[3+round]=now()-t;
         out[0]=3+round;
     }
     out[11]=budget-u.capacity+u.used;
+#ifdef BO_PENDING
+    // Include the final gather and direct undo in restore time.
+    if(!u.restorePending(data,0) || u.current!=initial) return;
+#else
     t=now();
     if(!u.restore(data,0) || u.current!=initial) return;
+#endif
 #ifdef FROM_MATCH
     layout.transfer(true);
 #endif

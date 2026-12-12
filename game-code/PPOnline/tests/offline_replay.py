@@ -4,7 +4,7 @@ import re
 import subprocess
 
 
-def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False,small=False):
+def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=False,small=False,held=False,pending=False):
     c.pause()
     for p in range(2):
         c.pad_set(p)
@@ -14,6 +14,27 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
     # Upstream spelling of the P+ 3.2.1 heap names.
     selected={"System","Fighter1Resoruce","Fighter2Resoruce","Fighter1Resoruce2",
               "Fighter2Resoruce2","FighterTechqniq","FighterEffect"}
+
+    def melee_data():
+        # Follow the same OS module list as Sarahkittyy's ReadModuleSections.
+        # Accept only this build's non-executable module 27 BSS. Validate
+        # the live section again whenever checking the heap layout.
+        import struct
+        seen=set()
+        mod=c.read_u32(0x800030c8)
+        while mod and len(seen)<64 and mod not in seen and brawl.is_mem_addr(mod,0x34):
+            seen.add(mod)
+            raw=c.read_mem(mod,0x34)
+            mid,mod,_,count,table=struct.unpack_from(">5I",raw)
+            if mid!=27:
+                continue
+            if not (raw[0x33]==6 and 6<count<=64 and brawl.is_mem_addr(table,count*8)):
+                break
+            addr,size=struct.unpack(">II",c.read_mem(table+6*8,8))
+            if (addr,size)==(0x80b84dc0,36072):
+                return addr,size
+            break
+        raise RuntimeError("unexpected sora_melee BSS")
 
     def spans():
         items=[(h.start,h.size) for h in brawl.read_heap_table(c.read_mem)
@@ -33,6 +54,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
                 if h.name in selected and h.size>0 and brawl.is_mem_addr(h.start,h.size)}
         if set(others)!=selected:
             raise RuntimeError("missing game state")
+        static.append(melee_data())
         regions=sorted(items+static+[(brawl.GAME_FRAME,0x18),(pad+0x40,0x200)]+list(others.values()))
         if any(a+n>x for (a,n),(x,_) in zip(regions,regions[1:])):
             raise RuntimeError("overlapping regions")
@@ -64,7 +86,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         c.pad_set(1-port)
         rows=[]
         for i in range(count):
-            if not correct and count>=5 and i==count-2:
+            if not correct and not held and count>=5 and i==count-2:
                 c.pad_set(port)
             counters=brawl.read_frame_counters(c.read_mem)
             prior=counters["game_frame"]
@@ -145,16 +167,54 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
     exe=Path(tmp)/"replay.exe"
     subprocess.run(["g++","-std=c++17","-O2","-Iinclude",*(["-DBO_SPARSE_SMALL"] if small else []),
                     Path(__file__).with_name("sparse_probe.cpp"),"-o",exe],check=True)
+    def sample_inputs(correct,count):
+        # The only calibration data retained are four 64-byte controller
+        # slots per frame. Do not feed any fighter or RNG data into replay.
+        reset()
+        c.call("game_pads",clear=True,record=True,anchor=0)
+        advance(correct,count)
+        first=before["game_frame"]+1
+        rows=c.call("game_pads",record=False,since=first)["rows"]
+        if ([f for f,_ in rows]!=list(range(first,first+count)) or
+                any(len(bytes.fromhex(data))!=256 for _,data in rows)):
+            raise RuntimeError("incomplete controller samples")
+        return rows
+
+    def drive(slots,correct,capture=None):
+        # As in Brawl Online's PadsOnLoopTop, select inputs at the game
+        # loop boundary, independent of the asynchronous physical queue.
+        c.call("game_pads",clear=True,anchor=0,inject=slots,ports=3,record=True)
+        try:
+            rows=advance(correct,len(slots),capture)
+            seen=c.call("game_pads",record=False,since=slots[0][0])
+            if seen["injected"]!=len(slots) or seen["rows"]!=slots:
+                raise RuntimeError("controller slots differ at consumption")
+            return rows
+        finally:
+            c.call("game_pads",record=False,clear=True)
+
     def attempt():
+        slots=sample_inputs(True,depth+8)
+        predicted=sample_inputs(False,depth)
+        # gc::A in the selected port's last 64-byte raw slot. Verify the
+        # *sample* as well as the requested button in held-attack tests.
+        def down(sample,mask):
+            raw=bytes.fromhex(sample[1])
+            return bool(int.from_bytes(raw[64*port:64*port+4],"big")&mask)
+        if held and action and (not down(predicted[-1],0x100) or
+                                down(slots[-1],0x100) or not down(slots[-1],0x400)):
+            raise RuntimeError("held A versus corrected X not present in captured inputs")
+        if slots[:depth]==predicted:
+            raise RuntimeError("indistinguishable controller samples")
         reset()
-        clean=advance(True,depth+8)
+        clean=drive(slots,True)
         reset()
-        control=advance(True,len(clean))
+        control=drive(slots,True)
         if clean!=control:
             raise RuntimeError(f"fixture nondeterminism {compare(clean,control)}")
         reset()
         captures=[snapshot()]
-        wrong=advance(False,depth,captures)
+        wrong=drive(predicted,False,captures)
         changes=compare(clean,wrong)
         if not any(k.startswith(f"p{port}.") and not k.endswith(".gamePad") for fields in changes for k in fields):
             raise RuntimeError("wrong pad did not change the observed fighter state")
@@ -166,7 +226,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
                     raise RuntimeError(f"missed a change outside resource plan at step {k}")
         extent=count+len(pad)
         limit=736*1024
-        output=subprocess.run([exe,str(extent),str(depth),str(limit)],
+        output=subprocess.run([exe,str(extent),str(depth),str(limit),*(["pending"] if pending else [])],
                               input=b"".join(map(project,[warm]+captures)),
                               stdout=subprocess.PIPE,check=True,timeout=30).stdout
         metadata,restored=output.split(b"\n",1)
@@ -177,7 +237,7 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         if powerpc and depth==max_depth:
             import sparse_timing
             ppc,timings=sparse_timing.main(list(map(project,[warm]+captures)),
-                                             [j-i for i,j in plan]+([len(pad)] if pad else []),small)
+                                             [j-i for i,j in plan]+([len(pad)] if pad else []),small,pending)
             if timings["storageBytes"]>limit:
                 raise RuntimeError("PowerPC storage over budget")
             if ppc!=restored:
@@ -202,15 +262,20 @@ def measure(c,brawl,tmp,max_depth,attack,sweep=False,port=0,trim=False,powerpc=F
         if snapshot()!=restored:
             raise RuntimeError("game restore failed byte verification")
         initial=compare([before],[observe()])[0]
-        replay=advance(True,len(clean))
+        replay=drive(slots,True)
         differences=compare(clean,replay)
         result=dict(port=port,depth=depth,action=action,frames=len(clean),imageBytes=aligned,captureBytes=extent,limitBytes=limit,
                     hotPages=hot,coldChanges=cold,undoBytes=undo,totalBytes=total,writes=pages,writtenBytes=written,
                     wrongTicks=sum(bool(d) for d in changes),initial=initial,
                     different=[dict(tick=i+1,fields=d) for i,d in enumerate(differences) if d],
                     matched=not initial and not any(differences))
+        result["pendingCorrection"]=pending
+        result["injectedFrames"]=3*len(slots)+len(predicted)
+        result["moduleBytes"]=melee_data()[1]
         result["gamePadChecks"]=len(clean)*2
-        result["releaseTicks"]=2 if depth>=5 else 0
+        result["releaseTicks"]=2 if not held and depth>=5 else 0
+        if held and action:
+            result["heldAttackVerified"]=True
         if timings:
             result["powerpc"]=timings
         print(result,flush=True)

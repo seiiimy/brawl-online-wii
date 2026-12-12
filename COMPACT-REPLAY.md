@@ -98,8 +98,8 @@ conversion, for both players on every tick. Read converted-pad-results.json
 for the new runs, including the failing case. Do not count a clean memory
 restore as success when any later field differs.
 
-Run these as separate commands. The third is a regression reproducer
-and should currently exit with a mismatch. A sweep uses PowerPC only
+Run these as separate commands. The third reproduced the old failure
+at 8f0800f and now checks the fix. A sweep uses PowerPC only
 at the largest requested depth. The optional smaller journal uses one
 parity bank of 66 pages and rebuilds parity during a second scan. This
 trades time and tolerance for simultaneous changes for more log space.
@@ -118,10 +118,57 @@ journal ran out of capacity during the fifth capture in a seven-tick test
 of this matchup. The six-tick tests took 13.79 to 14.13 emulated ms per
 capture and 11.31 to 11.37 ms to restore. No online use is enabled.
 
-The four-tick test holds attack through the rewind. On the second
+The original four-tick test held attack through the rewind. On the second
 port the raw pad samples matched, but the game saw a stale A press on
 the first tick. Action, motion and RNG diverged on tick two. Changing
 the order of release changes the outcome. Neither the queue nor extra
 P+ input regions alone fixed it. A future in-game resimulation needs
 control of the converted inputs at consumption time. Adding neutral
 ticks to an actual match would change the game and add delay.
+
+## Held-input correction
+
+Commit 8f0800f recorded the four-tick second-port failure on Final
+Destination in converted-pad-results.json. The newer tests in
+input-replay-results.json isolate two causes. With frame-indexed
+controller slots alone, Marth still started an item throw on tick two.
+Restoring the game module alone fixed the action and RNG, but left a
+button mismatch on ticks one through three. Combining the two changes
+passed the same test with A held and X as the correction.
+
+The offline probe follows Sarahkittyy's ReadModuleSections in
+core/src/Rollback/GameplayRollback.cpp. It checks the OS module
+list and accepts only the expected 36,072-byte BSS of module 27,
+section 6. The previous snapshot omitted that region. The live mapping
+must match before and after each branch. This check is specific to the
+tested build. The probe does not restore executable sections.
+
+The controller samples are collected before branching. The only inputs
+from calibration are the frame IDs and controller slots. As in Sarahkittyy's
+game_pads test harness, both clean runs, the divergent run and replay
+use the same game-loop hook. Every delivered slot is checked against
+the requested sample. The harness independently compares converted game
+pads, fighters, counters and RNG. This is a desktop test of how the
+Wii path must drive the game. These calls cannot run on a console.
+
+Use --held to keep the incorrect input active until correction. In attack
+tests the harness checks the A and X bits in the last input samples.
+Without --held, tests of five or more ticks release the incorrect input
+two ticks before rewind.
+
+```sh
+python tests/snapshot_pressure.py --versus mario marth final_destination --powerpc --trim-resources --attack --held --second-port --offline-replay 4 four.json
+python tests/snapshot_pressure.py --versus mario marth final_destination --powerpc --trim-resources --attack --held --small-journal --pending --second-port --offline-replay 7 seven.json
+python tests/snapshot_pressure.py --powerpc --trim-resources --attack --held --offline-replay 7 battlefield.json
+```
+
+With --pending the correction arrives after simulation of the last
+tick and before its delta is appended. The journal has retained six
+transitions for a seven-tick test. It recovers the previous image from
+the live seventh image using the retained hot pages and cold parity.
+The digest of that intermediate state must match. It then undoes
+the older six transitions. The restore timing includes gathering
+the last image's boundary fragments and recovering the intermediate
+state. The capture array contains six measurements. If no correction
+has arrived, this path cannot retain seven committed deltas. A journal
+failure invalidates the working image. Keep this test outside live play.

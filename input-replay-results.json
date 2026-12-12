@@ -1,0 +1,669 @@
+{
+  "scope": "Offline Project+ 3.2.1. Two diagnostic failures, then PowerPC tests with both fixes.",
+  "runs": [
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 4,
+          "action": true,
+          "frames": 12,
+          "imageBytes": 14603264,
+          "captureBytes": 1356800,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 45,
+          "undoBytes": 312640,
+          "totalBytes": 563404,
+          "writes": 84,
+          "writtenBytes": 292496,
+          "wrongTicks": 3,
+          "initial": [],
+          "different": [
+            {
+              "tick": 2,
+              "fields": [
+                "p1.action",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 3,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 4,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 5,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "rng"
+              ]
+            },
+            {
+              "tick": 6,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 7,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 8,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 9,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 10,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 11,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            },
+            {
+              "tick": 12,
+              "fields": [
+                "p1.action",
+                "p1.anim_frame",
+                "p1.facing",
+                "p1.motion_kind",
+                "p1.prev_x",
+                "p1.prev_y",
+                "p1.x",
+                "p1.y",
+                "rng"
+              ]
+            }
+          ],
+          "matched": false,
+          "gamePadChecks": 24,
+          "releaseTicks": 0
+        }
+      ],
+      "matched": false,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true,
+      "diagnosticOnly": "frame-indexed controller slots only"
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 4,
+          "action": true,
+          "frames": 12,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 56,
+          "undoBytes": 313665,
+          "totalBytes": 564569,
+          "writes": 87,
+          "writtenBytes": 304784,
+          "wrongTicks": 3,
+          "initial": [],
+          "different": [
+            {
+              "tick": 1,
+              "fields": [
+                "p1.gamePad"
+              ]
+            },
+            {
+              "tick": 2,
+              "fields": [
+                "p1.gamePad"
+              ]
+            },
+            {
+              "tick": 3,
+              "fields": [
+                "p1.gamePad"
+              ]
+            }
+          ],
+          "matched": false,
+          "gamePadChecks": 24,
+          "releaseTicks": 0
+        }
+      ],
+      "matched": false,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true,
+      "diagnosticOnly": "module 27 BSS only"
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 4,
+          "action": true,
+          "frames": 12,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 55,
+          "undoBytes": 312273,
+          "totalBytes": 563177,
+          "writes": 86,
+          "writtenBytes": 304720,
+          "wrongTicks": 3,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "injectedFrames": 40,
+          "moduleBytes": 36072,
+          "gamePadChecks": 24,
+          "releaseTicks": 0,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              857871,
+              873438,
+              865142,
+              872478
+            ],
+            "restoreTicks": 538216,
+            "storageBytes": 589013,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 4,
+          "action": true,
+          "frames": 12,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 172,
+          "coldChanges": 58,
+          "undoBytes": 312243,
+          "totalBytes": 691387,
+          "writes": 87,
+          "writtenBytes": 304784,
+          "wrongTicks": 3,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "injectedFrames": 40,
+          "moduleBytes": 36072,
+          "gamePadChecks": 24,
+          "releaseTicks": 0,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              529517,
+              544378,
+              536759,
+              543972
+            ],
+            "restoreTicks": 537121,
+            "storageBytes": 717223,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": false
+    },
+    {
+      "cases": [
+        {
+          "port": 0,
+          "depth": 7,
+          "action": true,
+          "frames": 15,
+          "imageBytes": 14640128,
+          "captureBytes": 1351680,
+          "limitBytes": 753664,
+          "hotPages": 135,
+          "coldChanges": 156,
+          "undoBytes": 379454,
+          "totalBytes": 720550,
+          "writes": 90,
+          "writtenBytes": 306064,
+          "wrongTicks": 6,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "injectedFrames": 52,
+          "moduleBytes": 36072,
+          "gamePadChecks": 30,
+          "releaseTicks": 2,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              483386,
+              506204,
+              498334,
+              495650,
+              507835,
+              496232,
+              511470
+            ],
+            "restoreTicks": 623581,
+            "storageBytes": 746386,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "fox",
+        "samus",
+        "battlefield"
+      ],
+      "smallJournal": false
+    },
+    {
+      "cases": [
+        {
+          "port": 0,
+          "depth": 6,
+          "action": true,
+          "frames": 14,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 109,
+          "undoBytes": 474392,
+          "totalBytes": 725296,
+          "writes": 91,
+          "writtenBytes": 305424,
+          "wrongTicks": 5,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "injectedFrames": 48,
+          "moduleBytes": 36072,
+          "gamePadChecks": 28,
+          "releaseTicks": 2,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              857888,
+              876715,
+              875923,
+              873557,
+              873197,
+              874643
+            ],
+            "restoreTicks": 697639,
+            "storageBytes": 751132,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 6,
+          "action": true,
+          "frames": 14,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 92,
+          "undoBytes": 472473,
+          "totalBytes": 723377,
+          "writes": 85,
+          "writtenBytes": 296592,
+          "wrongTicks": 5,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "injectedFrames": 48,
+          "moduleBytes": 36072,
+          "gamePadChecks": 28,
+          "releaseTicks": 2,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              858239,
+              874625,
+              865146,
+              872375,
+              864585,
+              878064
+            ],
+            "restoreTicks": 692889,
+            "storageBytes": 749213,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 4,
+          "action": true,
+          "frames": 12,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 55,
+          "undoBytes": 312683,
+          "totalBytes": 692851,
+          "writes": 87,
+          "writtenBytes": 304784,
+          "wrongTicks": 3,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "injectedFrames": 40,
+          "moduleBytes": 36072,
+          "gamePadChecks": 24,
+          "releaseTicks": 0,
+          "heldAttackVerified": true,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              529502,
+              545586,
+              535988,
+              542826
+            ],
+            "restoreTicks": 537403,
+            "storageBytes": 718687,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": false
+    },
+    {
+      "cases": [
+        {
+          "port": 0,
+          "depth": 7,
+          "action": true,
+          "frames": 15,
+          "imageBytes": 14640128,
+          "captureBytes": 1351680,
+          "limitBytes": 753664,
+          "hotPages": 135,
+          "coldChanges": 135,
+          "undoBytes": 378161,
+          "totalBytes": 719257,
+          "writes": 92,
+          "writtenBytes": 310224,
+          "wrongTicks": 6,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "injectedFrames": 52,
+          "moduleBytes": 36072,
+          "gamePadChecks": 30,
+          "releaseTicks": 0,
+          "heldAttackVerified": true,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              483378,
+              506187,
+              498315,
+              495624,
+              507807,
+              496271,
+              495712
+            ],
+            "restoreTicks": 620116,
+            "storageBytes": 745093,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "fox",
+        "samus",
+        "battlefield"
+      ],
+      "smallJournal": false
+    },
+    {
+      "cases": [
+        {
+          "port": 0,
+          "depth": 7,
+          "action": true,
+          "frames": 15,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 136,
+          "undoBytes": 473541,
+          "totalBytes": 724445,
+          "writes": 93,
+          "writtenBytes": 314000,
+          "wrongTicks": 6,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "pendingCorrection": true,
+          "injectedFrames": 52,
+          "moduleBytes": 36072,
+          "gamePadChecks": 30,
+          "releaseTicks": 0,
+          "heldAttackVerified": true,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              862069,
+              880991,
+              879615,
+              878085,
+              876886,
+              877007
+            ],
+            "restoreTicks": 1316256,
+            "storageBytes": 750281,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    },
+    {
+      "cases": [
+        {
+          "port": 1,
+          "depth": 7,
+          "action": true,
+          "frames": 15,
+          "imageBytes": 14640128,
+          "captureBytes": 1392640,
+          "limitBytes": 753664,
+          "hotPages": 173,
+          "coldChanges": 84,
+          "undoBytes": 468945,
+          "totalBytes": 719849,
+          "writes": 86,
+          "writtenBytes": 304656,
+          "wrongTicks": 6,
+          "initial": [],
+          "different": [],
+          "matched": true,
+          "pendingCorrection": true,
+          "injectedFrames": 52,
+          "moduleBytes": 36072,
+          "gamePadChecks": 30,
+          "releaseTicks": 0,
+          "heldAttackVerified": true,
+          "powerpc": {
+            "spans": 54,
+            "edgeCopies": 70,
+            "layoutBytes": 25860,
+            "captureTicks": [
+              862113,
+              877715,
+              869386,
+              876697,
+              869099,
+              867905
+            ],
+            "restoreTicks": 1298650,
+            "storageBytes": 745685,
+            "busHz": 243000000
+          }
+        }
+      ],
+      "matched": true,
+      "fixture": [
+        "mario",
+        "marth",
+        "final_destination"
+      ],
+      "smallJournal": true
+    }
+  ]
+}

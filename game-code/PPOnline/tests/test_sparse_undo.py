@@ -61,6 +61,24 @@ int main() {
         assert(u.restore(live.data(),id));
         assert(live==prev[id%8]);
     }
+    // A correction arrives one tick beyond the last committed image.
+    // Verify every target, then continue on the corrected branch.
+    for(unsigned round=0;round<350;++round) {
+        for(unsigned i=0;i<7;++i) {
+            live[rng()%(12*P)]^=rng();
+            live[12*P+rng()%(36*P)]^=rng();
+            assert(u.capture(live.data()));
+            prev[++id%8]=live;
+        }
+        for(unsigned j=0;j<12*P;++j) live[j]^=rng();
+        for(unsigned j=0;j<4;++j) live[12*P+rng()%(36*P)]^=rng();
+        assert(!u.restorePending(live.data(),id-7));
+        assert(!u.restorePending(live.data(),id+1));
+        id-=round%7;
+        assert(u.restorePending(live.data(),id));
+        assert(!u.failed && u.next==id && live==prev[id%8]);
+    }
+    std::puts("350 pending corrections with continued capture passed");
     // Both a fully hot and a fully cold image can be stationary.
     for(unsigned kind=0;kind<2;++kind) {
         warm=live;
@@ -127,6 +145,11 @@ int main() {
     assert(u.start(live.data()));
     live[a*P]=1; live[b*P]=2;
     assert(!u.capture(live.data()) && u.failed && !u.restore(live.data(),0));
+    live[a*P]=0; live[b*P]=0;
+    assert(u.warm(live.data(),live.size(),pool.data(),pool.size()));
+    assert(u.start(live.data()));
+    live[a*P]=1; live[b*P]=2;
+    assert(!u.restorePending(live.data(),0) && u.failed);
     std::puts("1760 captures, 160 forks, stationary rings, overflow and ambiguous parity passed");
 }
 """)
