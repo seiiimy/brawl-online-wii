@@ -35,7 +35,16 @@ upstream licenses in all UI, patches, documentation and releases.
 
 ## Start here after compaction
 
-## Mixed emulator evidence at 05:53 Phoenix
+## Mixed emulator evidence at 05:57 Phoenix
+
+See [selected setup runs](mixed-setup-results.json) for the diagnostic
+matrix. All four role and mode combinations produced matching setup bytes
+and hashes in at least one run. Only PC-hosted Direct passed the overall
+setup test. Unranked on desktop host stage 13 accepted the bounded variant
+and matched 93838f283ff6f971. Wii-hosted Direct matched 96bab33b62795e82.
+Both failed on additional desktop memory warnings. Retest the original
+stage 33 case with variant 6. Preserve the rejection of invalid memory
+access even if the setup matches.
 
 Direct with the PC hosting matched all 457 bytes, 324 from P+ Code Menu,
 and the PowerPC implementation independently produced the desktop hash
@@ -70,7 +79,10 @@ py -3.12 tests/test_wii_staging.py --stock --new-accounts --desktop --desktop-me
 py -3.12 tests/test_wii_staging.py --stock --new-accounts --desktop --desktop-menu --unranked
 ```
 
-Run one at a time. Omitting --desktop-menu tests lobby connectivity only.
+Run one at a time. Add --pc-host or --wii-host to either command to
+select a role without changing the matchmaker. The harness assigns the
+two staging accounts using the upstream UUID digest ordering and checks
+the assigned port. Omitting --desktop-menu tests lobby connectivity only.
 The installed client runs with its own temporary profile, copied plugin
 and a private test login. Its default desktop panic handling allows
 logging the upstream Wi-Fi CSS warnings at 801491e8 and 80145bb8.

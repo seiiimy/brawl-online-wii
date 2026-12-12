@@ -3948,10 +3948,10 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..88621ce
+index 0000000..68346de
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,207 @@
+@@ -0,0 +1,220 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -4040,6 +4040,15 @@ index 0000000..88621ce
 +                    time.sleep(1)
 +
 +def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False,desktop=False):
++    forced={"--pc-host","--wii-host"}.intersection(sys.argv)
++    if forced:
++        if not desktop or len(forced)!=1:
++            raise ValueError("choose one desktop fixture host")
++        # Sarahkittyy's mm engine sorts entrants by SHA256(UUID bytes).
++        # Assign our two private profiles to the seats before either joins.
++        import uuid,hashlib
++        red,blue=sorted((red,blue),key=lambda p:hashlib.sha256(uuid.UUID(p["uid"]).bytes).digest(),
++                        reverse="--pc-host" in forced)
 +    if desktop and (classic or game or scene or controllers or jitter): raise ValueError("desktop lobby only")
 +    controllers=controllers or classic
 +    if controllers and not game: raise ValueError("controller sampling requires --game")
@@ -4123,6 +4132,10 @@ index 0000000..88621ce
 +                    raise ValueError("Wii memory fault")
 +                if "--desktop-menu" in sys.argv and "desktop match frame=" not in log:
 +                    raise ValueError("Wii gameplay entry missing")
++                if forced and f"desktop lobby host={int('--wii-host' in forced)} " not in log:
++                    raise ValueError("matchmaker assigned unexpected role")
++                if "variant accepted=0" in log:
++                    raise ValueError("host initialization mismatch")
 +                return any("[BO-Wii] desktop lobby " in l for l in relevant)
 +            if game and not any("anchor tick=600 " in l for l in relevant):
 +                raise ValueError("pad restore diagnostics missing")
