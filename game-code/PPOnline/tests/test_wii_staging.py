@@ -102,6 +102,9 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
             for page in (history,read(sessions["Blue"],"matches")):
                 row,=[m for m in page["matches"] if m["matchId"]==mid]
                 assert row["mode"]==mode and not row["ranked"]
+                if "--check-badge" in sys.argv:
+                    tagged=[p["uid"] for p in row["players"] if p.get("platform")=="wii"]
+                    assert tagged==[red["uid"]], "apply the optional Wii history patch and rebuild accounts"
                 assert {p["uid"]:p["wins"] for p in row["players"]}=={red["uid"]:2,blue["uid"]:1}
             print("PASS synthetic",mode,"2-1 score, both accounts, both sessions, retry deduplication")
     finally:

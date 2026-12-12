@@ -56,7 +56,7 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
 CXXFLAGS	:= $(CCFLAGS)
 ifeq ($(WII_NATIVE),1)
-dol_calls.o: CXXFLAGS += -DWII_NATIVE=1
+dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
 endif
 LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
 

@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..cfe8223 100644
+index 3b0d43e..642247a 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -42,7 +42,7 @@ index 3b0d43e..cfe8223 100644
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
 +ifeq ($(WII_NATIVE),1)
-+dol_calls.o: CXXFLAGS += -DWII_NATIVE=1
++dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
 +endif
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
@@ -224,6 +224,30 @@ index 0000000..92831e7
 +// Includes fragment storage. Keep this off Brawl's thread stack.
 +extern Lobby room;
 +}
+diff --git a/game-code/PPOnline/include/wii/menu.h b/game-code/PPOnline/include/wii/menu.h
+new file mode 100644
+index 0000000..0116006
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/menu.h
+@@ -0,0 +1,18 @@
++#pragma once
++#include "wii/lobby.h"
++#include "ppom.h"
++namespace wii {
++// Attach only after network startup and account validation. Configuration
++// is borrowed until detach. The owner must then close and rebind UDP.
++struct Menu {
++    Transport* net;
++    const Identity* account;
++    const char* lan;
++    TicketState ticket;
++    bool inRoom,needsClose;
++    bool attach(Transport&,const Identity&,const char*);
++    void detach();
++    void tick(PPOM::Mailbox&,unsigned ms);
++};
++extern Menu menu;
++}
 diff --git a/game-code/PPOnline/include/wii/mm.h b/game-code/PPOnline/include/wii/mm.h
 new file mode 100644
 index 0000000..b14f76f
@@ -243,6 +267,70 @@ index 0000000..b14f76f
 +// Returns JSON length excluding NUL, or zero. Discard the buffer on failure.
 +unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
 +                const char* lan, const unsigned char* code, unsigned count);
++}
+diff --git a/game-code/PPOnline/include/wii/prediction.h b/game-code/PPOnline/include/wii/prediction.h
+new file mode 100644
+index 0000000..fa346ae
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/prediction.h
+@@ -0,0 +1,25 @@
++#pragma once
++namespace wii {
++// Single remote controller. Only predict forward from a contiguous confirmed
++// prefix. The session retains older confirmed frames for replay and resimulation.
++struct Prediction {
++    enum { Window=7 };
++    struct Pad { unsigned char data[64]; };
++    struct Guess { int frame; unsigned sequence; Pad pad; };
++    Guess guesses[8];
++    Pad real,future[Window];
++    int confirmed,through;
++    unsigned debt;
++    bool ignored;
++    using Judge=unsigned (*)(const unsigned char*,const unsigned char*,const unsigned char*);
++    Judge judge;
++    void reset(Judge cost=nullptr);
++    bool suggest(int frame,unsigned seq,const unsigned char* pad);
++    const unsigned char* predict(int frame);
++    // -2 = noncontiguous, -1 = no correction, otherwise first frame to replay.
++    int confirm(int frame,const unsigned char* pad);
++private:
++    const Guess* newest(int frame,bool exact) const;
++    void fill(int frame);
++};
++}
+diff --git a/game-code/PPOnline/include/wii/rollback.h b/game-code/PPOnline/include/wii/rollback.h
+new file mode 100644
+index 0000000..191c5bc
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/rollback.h
+@@ -0,0 +1,27 @@
++#pragma once
++#include "wii/prediction.h"
++namespace wii {
++// Backend owns the seven snapshots. Each save captures the state BEFORE f.
++// In replay mode suppress all live reads and irreversible presentation events.
++struct Simulation {
++    void* ctx;
++    bool (*save)(void*,int slot,int frame);
++    bool (*restore)(void*,int slot,int frame);
++    bool (*step)(void*,int frame,const unsigned char* local,const unsigned char* remote,bool replay);
++};
++struct Rollback {
++    Prediction remote;
++    Simulation game;
++    Prediction::Pad local[Prediction::Window];
++    int next;
++    unsigned corrections,replayed,maxDepth,stalls;
++    bool fault;
++    bool begin(Simulation backend,Prediction::Judge judge=nullptr);
++    // A false return without fault is flow control, retry the same local frame.
++    bool advance(const unsigned char* pad);
++    // Caller delivers contiguous, de-duplicated frames already simulated locally.
++    bool accept(int frame,const unsigned char* pad);
++private:
++    bool run(int f,bool replay);
++};
 +}
 diff --git a/game-code/PPOnline/include/wii/setup.h b/game-code/PPOnline/include/wii/setup.h
 new file mode 100644
@@ -416,6 +504,40 @@ index 6add234..d6cf0cc 100644
 +#ifdef WII_NATIVE
 +#include "wii/dol.inc"
 +#endif
+diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
+index 132efa7..03d49d0 100644
+--- a/game-code/PPOnline/source/online.cpp
++++ b/game-code/PPOnline/source/online.cpp
+@@ -12,6 +12,9 @@
+ //                          on the controller they locked in with
+ //   ResFont code map lookup 0x8015E410 replace -> a character the font lacks is drawn as a
+ //                          fullwidth form or a lookalike it has (Text::fallbackChar)
++#ifdef WII_NATIVE
++#include "wii/menu.h"
++#endif
+ #include <gf/gf_scene.h>
+ #include <memory.h>
+ #include <mu/mu_msg.h>
+@@ -150,6 +153,19 @@ namespace Online {
+         PPOM::g_block.debug.frames++;
+         useOwnTracklists();
+         Build::publish();
++#ifdef WII_NATIVE
++        // The PowerPC time base runs at 60.75 MHz. Accumulate deltas so
++        // the low word wrapping every 70 seconds does not reset timeouts.
++        static unsigned last,ms,rest;
++        unsigned tick;
++        asm volatile("mftb %0" : "=r"(tick));
++        unsigned elapsed=tick-last;
++        last=tick;
++        ms+=elapsed/60750;
++        rest+=elapsed%60750;
++        if(rest>=60750) { ++ms; rest-=60750; }
++        wii::menu.tick(PPOM::g_block.mailbox,ms);
++#endif
+         OnlineMenu::tick();
+         StageLegal::tick();
+         SssPortraits::tick();
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
 index 0000000..a0d8808
@@ -803,6 +925,117 @@ index 0000000..6ea2dbb
 +    state=Left;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/menu.cpp b/game-code/PPOnline/source/wii/menu.cpp
+new file mode 100644
+index 0000000..6910129
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/menu.cpp
+@@ -0,0 +1,105 @@
++#include "wii/menu.h"
++namespace wii {
++Menu menu;
++namespace {
++void text(unsigned short* dst,const char* src,unsigned max) {
++    unsigned i=0;
++    for(;src && src[i] && i+1<max;++i) dst[i]=unsigned(src[i])<128?src[i]:'?';
++    dst[i]=0;
++}
++}
++bool Menu::attach(Transport& t,const Identity& id,const char* endpoint) {
++    if(net || t.state()!=Searching || !id.uid || !*id.uid || !id.playKey || !*id.playKey ||
++       !id.connectCode || !id.displayName || !endpoint || !*endpoint) return false;
++    net=&t; account=&id; lan=endpoint;
++    ticket=Off; inRoom=needsClose=false;
++    return true;
++}
++void Menu::detach() {
++    if(net) {
++        if(inRoom && room.state!=Left && room.state!=Silent) room.leave();
++        cancelTicket();
++    }
++    inRoom=false; needsClose=false;
++    ticket=Off; net=nullptr; account=nullptr; lan=nullptr;
++}
++void Menu::tick(PPOM::Mailbox& mb,unsigned ms) {
++    if(net && !needsClose && ticket!=Off) {
++        if(!inRoom) {
++            ticket=pollTicket(ms);
++            if(ticket==Matched) ticket=beginPeer(ms);
++            if(ticket==RawReady) {
++                inRoom=room.start(*net,ms);
++                if(!inRoom) needsClose=true;
++            } else if(ticket>=Cancelled && ticket<=IoError) needsClose=true;
++        }
++        if(inRoom) {
++            RoomState s=room.step(ms);
++            if(s==Silent || s==Left) needsClose=true;
++        }
++    }
++    if(mb.reqRead==mb.reqWrite || mb.respCount!=mb.respSeen) return;
++    const PPOM::Request& req=mb.req[mb.reqRead%PPOM::REQ_SLOTS];
++    if(req.seq!=mb.reqRead+1) { mb.reqRead=mb.reqWrite; needsClose=true; return; }
++    ++mb.reqRead;
++    if(req.cmd==PPOM::CMD_CLEANUP_CONNECTION) {
++        if(net && ticket!=Off) {
++            if(inRoom && room.state!=Left && room.state!=Silent) room.leave();
++            cancelTicket(); needsClose=true; inRoom=false;
++        }
++        return;
++    }
++    PPOM::Response& r=mb.resp;
++    r.seq=req.seq; r.cmd=req.cmd; r.status=0;
++    for(auto& b:r.payload) b=0;
++    if(req.cmd==PPOM::CMD_GET_ONLINE_STATUS) {
++        auto& status=*(PPOM::OnlineStatus*)r.payload;
++        if(account) {
++            status.state=1;
++            text(status.name,account->displayName,PPOM::NAME_LEN);
++            text(status.code,account->connectCode,PPOM::CODE_LEN);
++        }
++    } else if(req.cmd==PPOM::CMD_SEARCH_GAMES) {
++        auto& games=*(PPOM::SearchGamesInfo*)r.payload;
++        games.only=games.count=1;
++    } else if(req.cmd==PPOM::CMD_FIND_OPPONENT || req.cmd==PPOM::CMD_GET_MATCH_STATE) {
++        r.cmd=PPOM::CMD_GET_MATCH_STATE;
++        auto& status=*(PPOM::MatchState*)r.payload;
++        const char* error=nullptr;
++        if(req.cmd==PPOM::CMD_FIND_OPPONENT) {
++            const auto& q=*(const PPOM::FindOpponent*)req.payload;
++            unsigned char encoded[32];
++            unsigned count=0;
++            if(q.mode!=PPOM::MODE_DIRECT && q.mode!=PPOM::MODE_UNRANKED)
++                error="Only Direct and Unranked are supported.";
++            else if(!account || !net) error="Wii sign-in required.";
++            else if(ticket!=Off || needsClose) error="Close the previous session first.";
++            else {
++                if(q.mode==PPOM::MODE_DIRECT) {
++                    char code[PPOM::CODE_LEN+1]={};
++                    for(int i=0;i<PPOM::CODE_LEN && q.code[i];++i)
++                        code[i]=q.code[i]<128?char(q.code[i]):'?';
++                    count=lookupBytes(code,encoded,sizeof(encoded));
++                    if(!count || code[PPOM::CODE_LEN-1]) error="Invalid connect code.";
++                }
++                if(!error) {
++                    ticket=beginTicket(*net,ms,*account,q.mode==PPOM::MODE_DIRECT?Direct:Unranked,
++                                       lan,encoded,count);
++                    if(ticket!=Connecting) needsClose=true;
++                }
++            }
++        }
++        if(!error && needsClose) error="Connection ended.";
++        if(error) {
++            status.mmState=PPOM::MM_ERROR;
++            text(status.errorText,error,PPOM::ERROR_LEN);
++        } else if(inRoom && (room.state==Present || room.state==BothLocked)) {
++            status.mmState=PPOM::MM_CONNECTION_SUCCESS;
++            status.role=room.match.host?1:2;
++            status.sessionPhase=3;
++        } else if(ticket>=Matched) status.mmState=PPOM::MM_OPPONENT_CONNECTING;
++        else if(ticket!=Off) status.mmState=PPOM::MM_MATCHMAKING;
++    } else r.status=1;
++    ++mb.respCount;
++}
++}
 diff --git a/game-code/PPOnline/source/wii/mm.cpp b/game-code/PPOnline/source/wii/mm.cpp
 new file mode 100644
 index 0000000..311d654
@@ -900,6 +1133,74 @@ index 0000000..311d654
 +    if (!w.remaining) { *out = 0; return 0; }
 +    w.put(0);
 +    return capacity - w.remaining - 1;
++}
++}
+diff --git a/game-code/PPOnline/source/wii/prediction.cpp b/game-code/PPOnline/source/wii/prediction.cpp
+new file mode 100644
+index 0000000..6ce4ec1
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/prediction.cpp
+@@ -0,0 +1,62 @@
++#include "wii/prediction.h"
++namespace wii {
++void Prediction::reset(Judge cost) {
++    confirmed=through=-1;
++    for(auto& g:guesses) g.frame=-1;
++    for(auto& b:real.data) b=0;
++    ignored=false;
++    debt=0;
++    judge=cost;
++}
++bool Prediction::suggest(int f,unsigned seq,const unsigned char* pad) {
++    if(!pad || ignored || f<=confirmed || unsigned(f)-unsigned(confirmed)>64) return false;
++    Guess* slot=guesses;
++    for(auto& g:guesses) if(g.frame>confirmed && g.sequence==seq) return false;
++    for(auto& g:guesses) {
++        if(g.frame<=confirmed) { slot=&g; break; }
++        if(g.sequence<slot->sequence) slot=&g;
++    }
++    slot->frame=f;
++    slot->sequence=seq;
++    for(unsigned i=0;i<64;++i) slot->pad.data[i]=pad[i];
++    return true;
++}
++const Prediction::Guess* Prediction::newest(int f,bool exact) const {
++    if(ignored) return nullptr;
++    const Guess* best=nullptr;
++    for(auto& g:guesses)
++        if(g.frame>confirmed && g.frame<=f && (!exact || g.frame==f) &&
++           (!best || g.sequence>best->sequence)) best=&g;
++    return best;
++}
++void Prediction::fill(int f) {
++    const Guess* g=newest(f,false);
++    future[f%Window]=g?g->pad:real;
++}
++const unsigned char* Prediction::predict(int f) {
++    if(f<0 || f<confirmed || f>=0x7fffffff || f>through+1 || f-confirmed>Window) return nullptr;
++    if(f==confirmed) return real.data;
++    if(f>through) fill(++through);
++    return future[f%Window].data;
++}
++int Prediction::confirm(int f,const unsigned char* pad) {
++    if(!pad || f!=confirmed+1 || f>=0x7fffffff) return -2;
++    if(judge && confirmed>=0 && !ignored) {
++        if(debt) --debt;
++        const Guess* g=newest(f,true);
++        if(g) {
++            debt+=judge(real.data,g->pad.data,pad)*200;
++            ignored=debt>3000;
++        }
++    }
++    bool wrong=false;
++    for(unsigned i=0;i<64;++i) {
++        if(f<=through && future[f%Window].data[i]!=pad[i]) wrong=true;
++        real.data[i]=pad[i];
++    }
++    confirmed=f;
++    if(through<f) through=f;
++    if(wrong) for(int p=f+1;p<=through;++p) fill(p);
++    return wrong?f:-1;
 +}
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
@@ -1284,6 +1585,54 @@ index 0000000..a759a4b
 +    return StateMessage;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/rollback.cpp b/game-code/PPOnline/source/wii/rollback.cpp
+new file mode 100644
+index 0000000..9b51b91
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/rollback.cpp
+@@ -0,0 +1,42 @@
++#include "wii/rollback.h"
++namespace wii {
++bool Rollback::begin(Simulation backend,Prediction::Judge judge) {
++    game=backend;
++    next=0;
++    corrections=replayed=maxDepth=stalls=0;
++    remote.reset(judge);
++    fault=!game.save || !game.restore || !game.step;
++    return !fault;
++}
++bool Rollback::run(int f,bool replay) {
++    int slot=f%Prediction::Window;
++    auto other=remote.predict(f);
++    if(!other || !game.save(game.ctx,slot,f) ||
++       !game.step(game.ctx,f,local[slot].data,other,replay)) fault=true;
++    return !fault;
++}
++bool Rollback::advance(const unsigned char* pad) {
++    if(fault || !pad) return false;
++    if(next-remote.confirmed>Prediction::Window) { ++stalls; return false; }
++    for(unsigned i=0;i<64;++i) local[next%Prediction::Window].data[i]=pad[i];
++    if(!run(next,false)) return false;
++    ++next;
++    return true;
++}
++bool Rollback::accept(int f,const unsigned char* pad) {
++    if(fault || f>=next) return false;
++    int fix=remote.confirm(f,pad);
++    if(fix<0) return fix==-1;
++    if(!game.restore(game.ctx,fix%Prediction::Window,fix)) {
++        fault=true;
++        return false;
++    }
++    ++corrections;
++    if(unsigned(next-fix)>maxDepth) maxDepth=next-fix;
++    for(int p=fix;p<next;++p) {
++        if(!run(p,true)) return false;
++        ++replayed;
++    }
++    return true;
++}
++}
 diff --git a/game-code/PPOnline/source/wii/setup.cpp b/game-code/PPOnline/source/wii/setup.cpp
 new file mode 100644
 index 0000000..c86a3e5
@@ -1621,6 +1970,76 @@ index 0000000..3fb0b43
 +    return nullptr;
 +}
 +}
+diff --git a/game-code/PPOnline/tests/prepare_dolphin_wii.py b/game-code/PPOnline/tests/prepare_dolphin_wii.py
+new file mode 100644
+index 0000000..e236472
+--- /dev/null
++++ b/game-code/PPOnline/tests/prepare_dolphin_wii.py
+@@ -0,0 +1,64 @@
++"""Make an isolated stock Dolphin user folder for testing. No profiles or keys."""
++import argparse
++from hashlib import sha256
++import json
++from pathlib import Path
++import shutil
++import subprocess
++import sys
++import tempfile
++
++root=Path(__file__).resolve().parents[3]
++sys.path.insert(0,str(root/"tools/sdcard"))
++import fat32
++import patch_sd
++
++def prepare(netplay,iso,plugin,out):
++    if out.exists() or out.is_symlink():
++        raise SystemExit("Choose a new test folder. Existing profiles are never overwritten.")
++    with iso.open("rb") as disc:
++        if disc.read(8) not in (b"RSBE01\x00\x01",b"RSBE01\x00\x02"):
++            raise SystemExit("Expected an uncompressed NTSC-U Brawl Rev 1 or 2 disc image")
++    user=netplay/"User"
++    template=user/"Wii/sd.raw"
++    with template.open("rb") as f:
++        digest=sha256(fat32.Fat32(f).read_file("/Project+/NETPLAY.GCT")).hexdigest()
++    versions=json.loads((root/"launcher/src/dolphin/install/pplus_build_fingerprints.json").read_text())
++    builds=[v["release"] for v in versions if v["netplayGct"]==digest]
++    if "v3.2.1" not in builds:
++        raise SystemExit("Expected the 3.2.1 family codeset. Found "+repr(builds))
++    subprocess.run([sys.executable,root/"tools/gamecode/reltool.py","check",plugin],check=True)
++    data=plugin.read_bytes()
++    out.parent.mkdir(parents=True,exist_ok=True)
++    with tempfile.TemporaryDirectory(dir=out.parent) as tmp:
++        d=Path(tmp)/"user"
++        (d/"Config").mkdir(parents=True)
++        shutil.copytree(netplay/"pplus/NetplaySave/title",d/"Wii/title")
++        shutil.copyfile(user/"Launcher/Project+ Netplay Launcher.dol",d/"boot.dol")
++        raw=d/"Wii/sd.raw"
++        shutil.copyfile(template,raw)
++        for line in patch_sd.patch_image(raw,[(data,"/Project+/pf/plugins/PPOnline.rel")]):
++            print(line)
++        (d/"Config/Dolphin.ini").write_text(f"""[Core]
++DefaultISO = {iso}
++WiiSDCard = True
++WiiSDCardAllowWrites = False
++CPUThread = False
++[Interface]
++ConfirmStop = False
++[General]
++WiiSDCardPath = {out/'Wii/sd.raw'}
++[DSP]
++Volume = 0
++""",encoding="utf8")
++        (d/"build.json").write_text(json.dumps(dict(codeset=digest,candidates=builds,
++            pluginSha256=sha256(data).hexdigest(),hardwareReady=False),indent=2))
++        d.rename(out)
++    print("Stock Dolphin only. Use -b -u",f'"{out}" -e "{out / "boot.dol"}"')
++
++if __name__=="__main__":
++    parser=argparse.ArgumentParser(description=__doc__)
++    for key in ("netplay","iso","plugin","out"):
++        parser.add_argument(key,type=Path)
++    a=parser.parse_args()
++    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
 diff --git a/game-code/PPOnline/tests/test_wii_inputs.py b/game-code/PPOnline/tests/test_wii_inputs.py
 new file mode 100644
 index 0000000..3b36285
@@ -1758,6 +2177,148 @@ index 0000000..7ba9687
 +            assert not run(buf,size,k) and not buf.value and buf[size]==b'!'
 +    assert not run(buf,1024,3)
 +    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
+diff --git a/game-code/PPOnline/tests/test_wii_prediction.py b/game-code/PPOnline/tests/test_wii_prediction.py
+new file mode 100644
+index 0000000..246533a
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_prediction.py
+@@ -0,0 +1,65 @@
++"""Run the same stream against the native predictor and Sarah's real InputBuffer."""
++from pathlib import Path
++import tempfile
++import subprocess
++
++g=Path("../../dolphin/Source/Core/Core/Brawlback/include/gekkonet/GekkoLib")
++with tempfile.TemporaryDirectory() as tmp:
++    d=Path(tmp)
++    log=d/"Common/Logging/Log.h"
++    log.parent.mkdir(parents=True)
++    log.write_text("#define WARN_LOG_FMT(...)\n")
++    src=d/"compare.cpp"
++    src.write_text("""
++#include <cassert>
++#include <cstring>
++#include <random>
++#include <cstdio>
++#include "input.h"
++#include "wii/prediction.h"
++unsigned judge(const u8* prev,const u8* hint,const u8* real) {
++    return prev[2]==real[2] && hint[2]!=real[2]?3:0;
++}
++int main() {
++    std::mt19937 rng(500);
++    int corrections=0;
++    for(int run=0;run<100;++run) {
++        Gekko::InputBuffer peer;
++        peer.Init(0,7,64);
++        wii::Prediction w;
++        auto cost=run%2?judge:nullptr;
++        gekko_set_suggestion_judge(cost);
++        w.reset(cost);
++        u8 pad[64]={};
++        assert(!w.predict(2) && w.confirm(1,pad)==-2);
++        for(int f=0;f<10000;++f) {
++            for(unsigned n=0;n<3;++n) {
++                int t=f+int(rng()%10)-1;
++                unsigned seq=f*3+(rng()%3);
++                pad[2]=rng()%5;
++                peer.AddSuggestion(t,seq,pad);
++                w.suggest(t,seq,pad);
++            }
++            for(int p=f;p<f+6;++p) {
++                auto ref=peer.GetInput(p,true);
++                auto ours=w.predict(p);
++                assert(ref->frame==p && ours && !memcmp(ref->input.get(),ours,64));
++            }
++            pad[2]=rng()%5;
++            peer.AddInput(f,pad);
++            int fix=w.confirm(f,pad);
++            assert(fix==peer.GetIncorrectPredictionFrame());
++            corrections+=fix>=0;
++            assert(!memcmp(w.predict(f),pad,64));
++            peer.ClearIncorrectFrames(f);
++        }
++    }
++    assert(corrections>0);
++    printf("PASS 1000000 confirmations, 6000000 predicted pads, %d corrections vs GekkoNet",corrections);
++}
++""")
++    exe=d/"compare.exe"
++    subprocess.run(["g++","-std=c++17","-O2","-DGEKKONET_STATIC","-Iinclude","-I"+str(d),
++                    "-I"+str(g/"include"),"-I"+str(g/"include/private"),src,g/"src/input.cpp",
++                    "source/wii/prediction.cpp","-o",exe],check=True)
++    subprocess.run([exe],check=True)
+diff --git a/game-code/PPOnline/tests/test_wii_rollback.py b/game-code/PPOnline/tests/test_wii_rollback.py
+new file mode 100644
+index 0000000..9dd6e7a
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_rollback.py
+@@ -0,0 +1,65 @@
++"""Exercise snapshot/replay ordering and prediction corrections with a deterministic test simulation."""
++from pathlib import Path
++import subprocess
++import tempfile
++with tempfile.TemporaryDirectory() as tmp:
++    src=Path(tmp)/"exercise.cpp"
++    src.write_text("""
++#include "wii/rollback.h"
++#include <cassert>
++#include <cstdio>
++#include <random>
++using namespace wii;
++struct State { unsigned value; int frame; };
++State game{},truth{},save[7];
++unsigned shown;
++bool bad;
++void apply(State& s,int f,unsigned a,unsigned b) {
++    assert(s.frame==f);
++    s.value=1664525*s.value+1013904223+(a*31+b);
++    ++s.frame;
++}
++bool capture(void*,int i,int f) { assert(game.frame==f); save[i]=game; return true; }
++bool restore(void*,int i,int f) {
++    assert(save[i].frame==f);
++    game=save[i];
++    return !bad;
++}
++bool simulate(void*,int f,const unsigned char* a,const unsigned char* b,bool replay) {
++    apply(game,f,a[2],b[2]);
++    shown+=!replay;
++    return true;
++}
++int main() {
++    Rollback r{};
++    Simulation sim{nullptr,capture,restore,simulate};
++    assert(!r.begin({}) && r.begin(sim));
++    std::mt19937 gen(42);
++    unsigned char a[64]={},b[7][64]={},hint[64]={};
++    for(int base=0;base<700000;base+=7) {
++        for(int i=0;i<7;++i) {
++            a[2]=gen(); b[i][2]=gen();
++            hint[2]=(gen()%2)?b[i][2]:gen();
++            r.remote.suggest(base+i,base+i,hint);
++            apply(truth,base+i,a[2],b[i][2]);
++            assert(r.advance(a));
++        }
++        assert(!r.advance(a) && !r.fault);
++        assert(!r.accept(base+1,b[1]));
++        for(int i=0;i<7;++i) assert(r.accept(base+i,b[i]));
++        assert(game.value==truth.value && game.frame==truth.frame);
++        assert(shown==unsigned(base+7));
++    }
++    assert(r.maxDepth==7 && r.stalls==100000);
++    printf("PASS 700000 fixture frames, %u corrections, %u replayed, depth %u",r.corrections,r.replayed,r.maxDepth);
++    bad=true;
++    game={};
++    assert(r.begin(sim) && r.advance(a));
++    b[0][2]=1;
++    assert(!r.accept(0,b[0]) && r.fault && !r.advance(a));
++}
++""")
++    exe=src.with_suffix(".exe")
++    subprocess.run(["g++","-std=c++17","-O2","-Iinclude",src,"source/wii/rollback.cpp",
++                    "source/wii/prediction.cpp","-o",exe],check=True)
++    subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnline/tests/test_wii_setup.py b/game-code/PPOnline/tests/test_wii_setup.py
 new file mode 100644
 index 0000000..5cfacd5
@@ -1809,10 +2370,10 @@ index 0000000..5cfacd5
 +print("PASS 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..5b11ff8
+index 0000000..decfba7
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,116 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -1917,6 +2478,9 @@ index 0000000..5b11ff8
 +            for page in (history,read(sessions["Blue"],"matches")):
 +                row,=[m for m in page["matches"] if m["matchId"]==mid]
 +                assert row["mode"]==mode and not row["ranked"]
++                if "--check-badge" in sys.argv:
++                    tagged=[p["uid"] for p in row["players"] if p.get("platform")=="wii"]
++                    assert tagged==[red["uid"]], "apply the optional Wii history patch and rebuild accounts"
 +                assert {p["uid"]:p["wins"] for p in row["players"]}=={red["uid"]:2,blue["uid"]:1}
 +            print("PASS synthetic",mode,"2-1 score, both accounts, both sessions, retry deduplication")
 +    finally:
@@ -1928,10 +2492,10 @@ index 0000000..5b11ff8
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..8f9f2a2
+index 0000000..98b9f9a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,409 @@
+@@ -0,0 +1,444 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -1949,9 +2513,10 @@ index 0000000..8f9f2a2
 +lib=root/"dolphin/Externals/enet/enet"
 +temp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 +p=Path(temp.name)
++(p/"types.h").write_text("#define NULL 0\ntypedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32; typedef short s16; typedef float f32;")
 +wrapper=p/"driver.cpp"
 +wrapper.write_text(r"""
-+#include "wii/lobby.h"
++#include "wii/menu.h"
 +using namespace wii;
 +static Transport net;
 +static Lobby& lobby=wii::room;
@@ -2027,6 +2592,45 @@ index 0000000..8f9f2a2
 +    unsigned count=mode==Direct ? lookupBytes(blue?"RED#1":"BLUE#1",code,sizeof(code)) : 0;
 +    return beginTicket(net,ms,id,(Request)mode,lan,code,count);
 +}
++static PPOM::Mailbox mb;
++static Identity profile;
++static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
++    mb.respSeen=mb.respCount;
++    auto& req=mb.req[mb.reqWrite%PPOM::REQ_SLOTS];
++    req.seq=++mb.reqWrite;
++    req.cmd=cmd;
++    if(cmd==PPOM::CMD_FIND_OPPONENT) {
++        auto& q=*(PPOM::FindOpponent*)req.payload;
++        q.mode=mode;
++        const char* code=blue?"RED#1":"BLUE#1";
++        for(int i=0;i<PPOM::CODE_LEN;++i) q.code[i]=*code?*code++:0;
++    }
++    menu.tick(mb,ms);
++}
++API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan) {
++    net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
++    net.server={0x7f000001,(unsigned short)remote};
++    net.port=(unsigned short)local;
++    net.set(Searching);
++    command(100,PPOM::CMD_GET_ONLINE_STATUS);
++    if(mb.resp.payload[0]!=0) return -1;
++    profile={uid,key,blue?"BLUE#1":"RED#1",blue?"Blue":"Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
++    if(!menu.attach(net,profile,lan)) return -2;
++    command(100,PPOM::CMD_GET_ONLINE_STATUS);
++    if(mb.resp.payload[0]!=1) return -3;
++    command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_RANKED);
++    if(mb.resp.payload[0]!=PPOM::MM_ERROR || net.tx.front() || menu.ticket!=Off) return -4;
++    command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_DIRECT);
++    return mb.resp.cmd==PPOM::CMD_GET_MATCH_STATE && mb.resp.payload[0]==PPOM::MM_MATCHMAKING;
++}
++API int menuTick(unsigned now) {
++    command(now,PPOM::CMD_GET_MATCH_STATE);
++    if(!menu.inRoom) return menu.needsClose?-10:-1;
++    lobby.inputs.hint=receiveHint;
++    lobby.inputs.clearGone=true;
++    if(lobby.state==Present && mb.resp.payload[0]!=PPOM::MM_CONNECTION_SUCCESS) return -11;
++    return lobby.state;
++}
 +API int punch(unsigned ms) { return beginPeer(ms); }
 +API int poll(unsigned ms) { return pollTicket(ms); }
 +API void cancel() { cancelTicket(); }
@@ -2078,12 +2682,12 @@ index 0000000..8f9f2a2
 +}
 +""")
 +units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","inputs"))
++units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","inputs","menu"))
 +objs=[]
 +for f in [wrapper,runtime,*units]:
 +    obj=p/(f.stem+".obj")
 +    subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32","-DWII_TEST_MMCLIENT",
-+        "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude",
++        "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude","-I"+str(p),
 +        "-I"+str(lib/"include"),"-c",f,"-o",obj],check=True)
 +    objs.append(obj)
 +dll=p/"test.dll"
@@ -2267,14 +2871,15 @@ index 0000000..8f9f2a2
 +    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
 +        sockets=[a,b]
 +        buf=c.create_string_buffer(1472)
++        identities=[]
 +        for cl,sock,user in zip(clients,sockets,[red,blue]):
 +            cl.matchId.restype=c.c_char_p
 +            cl.token.restype=c.c_uint
 +            sock.bind((loop,0))
 +            sock.setblocking(False)
 +            port=sock.getsockname()[1]
-+            assert cl.begin(100,port,mm_port,2,user["uid"].encode(),user["playKey"].encode(),
-+                            f"127.0.0.1:{port}".encode())==1
++            identities.append((user["uid"].encode(),user["playKey"].encode(),f"127.0.0.1:{port}".encode()))
++            assert cl.menuStart(port,mm_port,*identities[-1])==1
 +        dest=[mm_port,mm_port]
 +        room=[None,None]
 +        start=time.monotonic()
@@ -2284,19 +2889,13 @@ index 0000000..8f9f2a2
 +        while time.monotonic()-start<14:
 +            now=100+int((time.monotonic()-start)*1000)
 +            for i,(cl,sock) in enumerate(zip(clients,sockets)):
-+                if room[i] is None:
-+                    phase=cl.poll(now)
-+                    assert phase in (1,2,3,4,5,13,14,15), (i,phase)
-+                    if phase==5:
-+                        dest[i]=cl.peerPort()
-+                        assert dest[i]==sockets[1-i].getsockname()[1]
-+                        assert cl.punch(now)==13
-+                    if phase==15:
-+                        assert cl.startRoom(now)
-+                        room[i]=0
-+                if room[i] is not None:
-+                    room[i]=cl.room(now)
-+                    assert room[i]!=4,"silent"
++                current=cl.menuTick(now)
++                assert -1<=current<4, current
++                if current>=0:
++                    room[i]=current
++                if cl.peerPort():
++                    dest[i]=cl.peerPort()
++                    assert dest[i]==sockets[1-i].getsockname()[1]
 +                while True:
 +                    size=cl.readTx(buf)
 +                    if not size: break
@@ -2453,12 +3052,55 @@ index 0000000..7a47980
 +        run(5)
 +        assert not run(1) and local.fileno()==-1
 +        print("PASS UDP loopback, queue bounds, handoff, sender filter, MTU, wrap, close")
+diff --git a/game-code/PPOnlineLoader/Makefile b/game-code/PPOnlineLoader/Makefile
+index c97a209..81a507c 100644
+--- a/game-code/PPOnlineLoader/Makefile
++++ b/game-code/PPOnlineLoader/Makefile
+@@ -126,6 +126,9 @@ $(OFILES_SOURCES) : $(HFILES)
+ # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
+ # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
+ # a link-time -mattr does not change that (each function carries its own target features).
++ifeq ($(WII_NATIVE),1)
++CXXFLAGS += -DWII_NATIVE=1
++endif
+ FLAGS_STAMP := $(DEPSDIR)/flags.stamp
+ FLAGS_NOW := $(strip $(CC) $(CXXFLAGS) $(LDFLAGS) $(LDFILES))
+ ifneq ($(strip $(shell cat '$(FLAGS_STAMP)' 2>/dev/null)),$(FLAGS_NOW))
+diff --git a/game-code/PPOnlineLoader/source/loader.cpp b/game-code/PPOnlineLoader/source/loader.cpp
+index 7cb6e89..11b825f 100644
+--- a/game-code/PPOnlineLoader/source/loader.cpp
++++ b/game-code/PPOnlineLoader/source/loader.cpp
+@@ -306,6 +306,12 @@ namespace Loader {
+     const u32 MEM2_BAT_END = 0x93800000;      // Wii/Dolphin MEM2 BAT ends at 56 MiB (32 + 16 + 8)
+     static void* pluginHeap()
+     {
++#if defined(WII_NATIVE)
++        // The desktop allocator starts past the game-visible MEM2 end. IOS
++        // owns that area on a console. Only use the existing game allocator;
++        // fail closed on builds without it. Do not shrink costume buffers.
++        return gfHeapManager::getHeap(Heaps::Network);
++#else
+         u32 mem2Size = *(u32*)0x80003118;
+         u32 mem2End = *(u32*)0x80003120;
+         u32 arenaEnd = *(u32*)0x80003128;
+@@ -341,6 +347,7 @@ namespace Loader {
+             }
+         }
+         return net;
++#endif
+     }
+ 
+     // The plugin file, as sy_core reads it ("%s/%s" with "plugins"; P+'s file patch serves it from
 diff --git a/game-code/build.sh b/game-code/build.sh
-index bf65f4e..32a2ff2 100644
+index bf65f4e..01a1f82 100644
 --- a/game-code/build.sh
 +++ b/game-code/build.sh
-@@ -34,7 +34,7 @@ fi
- $MK -C PPOnlineLoader
+@@ -31,10 +31,10 @@ if [ "$1" = "all" ]; then
+   $MK -s -C PPOnline clean
+   $MK -s -C PPOnlineLoader clean
+ fi
+-$MK -C PPOnlineLoader
++$MK -C PPOnlineLoader WII_NATIVE="${WII_NATIVE:-0}"
  PY="${PYTHON:-$(command -v python || command -v python3)}"   # Debian/Ubuntu only have python3
  over=0
 -$MK -C PPOnline

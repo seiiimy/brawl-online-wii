@@ -1,0 +1,422 @@
+[
+  {
+    "session": "baseline",
+    "preset": "typical",
+    "delay": 2,
+    "index": 0,
+    "setup": {
+      "chars": [
+        "fox",
+        "falco"
+      ],
+      "stage": "battlefield"
+    },
+    "gameSetFrame": null,
+    "traceDiverged": null,
+    "checksums": {
+      "compared": 4806,
+      "from": 0,
+      "to": 4805,
+      "mismatches": 0,
+      "first_mismatch": null,
+      "first_rows": null
+    },
+    "pads": {
+      "compared": 4799,
+      "mismatches": 0,
+      "first": [],
+      "first_rows": null
+    },
+    "peers": [
+      {
+        "current_frame": 4821,
+        "region_bytes": 59962084,
+        "frames_resimulated": 0,
+        "rollbacks": 0,
+        "desyncs_detected": 0,
+        "end_reason": "",
+        "max_rollback_frames": 0,
+        "suggest": {
+          "changed": 0,
+          "checked": 81,
+          "crossings": 150,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 0,
+          "hurt": 0,
+          "ignored": 0,
+          "local_changes": 150,
+          "received": 130,
+          "reports": 79013,
+          "sample_gap_us": 80368323,
+          "sample_gap_us_max": 40675,
+          "sample_gap_us_sq": 92799854133,
+          "sample_gaps": 79012,
+          "sample_us": 2101163,
+          "sample_us_max": 8508,
+          "samples": 79013,
+          "sent": 150,
+          "shown_wrong": 0,
+          "stale": 0,
+          "too_late": 63,
+          "undecoded": 0,
+          "worse": 0,
+          "wrong": 0
+        }
+      },
+      {
+        "current_frame": 4821,
+        "region_bytes": 59962084,
+        "frames_resimulated": 0,
+        "rollbacks": 0,
+        "desyncs_detected": 0,
+        "end_reason": "",
+        "max_rollback_frames": 0,
+        "suggest": {
+          "changed": 3,
+          "checked": 94,
+          "crossings": 131,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 3,
+          "hurt": 0,
+          "ignored": 0,
+          "local_changes": 131,
+          "received": 150,
+          "reports": 78883,
+          "sample_gap_us": 80371488,
+          "sample_gap_us_max": 43718,
+          "sample_gap_us_sq": 94455813256,
+          "sample_gaps": 78882,
+          "sample_us": 2431230,
+          "sample_us_max": 10146,
+          "samples": 78883,
+          "sent": 131,
+          "shown_wrong": 0,
+          "stale": 0,
+          "too_late": 156,
+          "undecoded": 0,
+          "worse": 0,
+          "wrong": 0
+        }
+      }
+    ]
+  },
+  {
+    "session": "stress",
+    "preset": "bad_wifi",
+    "delay": 0,
+    "index": 0,
+    "setup": {
+      "chars": [
+        "fox",
+        "falco"
+      ],
+      "stage": "battlefield"
+    },
+    "gameSetFrame": null,
+    "traceDiverged": null,
+    "checksums": {
+      "compared": 4075,
+      "from": 0,
+      "to": 4074,
+      "mismatches": 0,
+      "first_mismatch": null,
+      "first_rows": null
+    },
+    "pads": {
+      "compared": 4064,
+      "mismatches": 0,
+      "first": [],
+      "first_rows": null
+    },
+    "peers": [
+      {
+        "current_frame": 4090,
+        "region_bytes": 59962084,
+        "frames_resimulated": 157,
+        "rollbacks": 51,
+        "desyncs_detected": 0,
+        "end_reason": "",
+        "max_rollback_frames": 5,
+        "suggest": {
+          "changed": 38,
+          "checked": 4031,
+          "crossings": 71,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 9,
+          "hurt": 1,
+          "ignored": 0,
+          "local_changes": 67,
+          "received": 63,
+          "reports": 67101,
+          "sample_gap_us": 68357651,
+          "sample_gap_us_max": 31592,
+          "sample_gap_us_sq": 74879123659,
+          "sample_gaps": 67100,
+          "sample_us": 1946465,
+          "sample_us_max": 3374,
+          "samples": 67101,
+          "sent": 71,
+          "shown_wrong": 100,
+          "stale": 0,
+          "too_late": 65,
+          "undecoded": 0,
+          "worse": 1,
+          "wrong": 51
+        }
+      },
+      {
+        "current_frame": 4090,
+        "region_bytes": 59962084,
+        "frames_resimulated": 135,
+        "rollbacks": 46,
+        "desyncs_detected": 0,
+        "end_reason": "",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 54,
+          "checked": 3935,
+          "crossings": 63,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 12,
+          "hurt": 0,
+          "ignored": 0,
+          "local_changes": 59,
+          "received": 67,
+          "reports": 67101,
+          "sample_gap_us": 68378445,
+          "sample_gap_us_max": 30758,
+          "sample_gap_us_sq": 76659191891,
+          "sample_gaps": 67100,
+          "sample_us": 1954207,
+          "sample_us_max": 6026,
+          "samples": 67101,
+          "sent": 63,
+          "shown_wrong": 97,
+          "stale": 0,
+          "too_late": 167,
+          "undecoded": 0,
+          "worse": 0,
+          "wrong": 47
+        }
+      }
+    ]
+  },
+  {
+    "session": "rematch",
+    "preset": "bad_wifi",
+    "delay": 1,
+    "index": 0,
+    "setup": {
+      "chars": [
+        "fox",
+        "falco"
+      ],
+      "stage": "battlefield"
+    },
+    "gameSetFrame": 3814,
+    "traceDiverged": null,
+    "checksums": {
+      "compared": 3698,
+      "from": 0,
+      "to": 3697,
+      "mismatches": 0,
+      "first_mismatch": null,
+      "first_rows": null
+    },
+    "pads": {
+      "compared": 3685,
+      "mismatches": 0,
+      "first": [],
+      "first_rows": null
+    },
+    "peers": [
+      {
+        "current_frame": 3713,
+        "region_bytes": 59962084,
+        "frames_resimulated": 700,
+        "rollbacks": 331,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 285,
+          "checked": 3407,
+          "crossings": 447,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 90,
+          "hurt": 3,
+          "ignored": 0,
+          "local_changes": 439,
+          "received": 432,
+          "reports": 60220,
+          "sample_gap_us": 61983920,
+          "sample_gap_us_max": 119031,
+          "sample_gap_us_sq": 88872123224,
+          "sample_gaps": 60219,
+          "sample_us": 2025755,
+          "sample_us_max": 29713,
+          "samples": 60220,
+          "sent": 447,
+          "shown_wrong": 535,
+          "stale": 0,
+          "too_late": 523,
+          "undecoded": 0,
+          "worse": 2,
+          "wrong": 336
+        }
+      },
+      {
+        "current_frame": 3713,
+        "region_bytes": 59962084,
+        "frames_resimulated": 599,
+        "rollbacks": 310,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 6,
+        "suggest": {
+          "changed": 244,
+          "checked": 3235,
+          "crossings": 441,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 93,
+          "hurt": 2,
+          "ignored": 0,
+          "local_changes": 441,
+          "received": 436,
+          "reports": 59581,
+          "sample_gap_us": 61945307,
+          "sample_gap_us_max": 173336,
+          "sample_gap_us_sq": 111702680243,
+          "sample_gaps": 59580,
+          "sample_us": 2046461,
+          "sample_us_max": 43310,
+          "samples": 59581,
+          "sent": 441,
+          "shown_wrong": 468,
+          "stale": 0,
+          "too_late": 640,
+          "undecoded": 0,
+          "worse": 0,
+          "wrong": 313
+        }
+      }
+    ]
+  },
+  {
+    "session": "rematch",
+    "preset": "bad_wifi",
+    "delay": 1,
+    "index": 1,
+    "setup": {
+      "chars": [
+        "mario",
+        "marth"
+      ],
+      "stage": "final_destination"
+    },
+    "gameSetFrame": 3814,
+    "traceDiverged": null,
+    "checksums": {
+      "compared": 3698,
+      "from": 0,
+      "to": 3697,
+      "mismatches": 0,
+      "first_mismatch": null,
+      "first_rows": null
+    },
+    "pads": {
+      "compared": 3686,
+      "mismatches": 0,
+      "first": [],
+      "first_rows": null
+    },
+    "peers": [
+      {
+        "current_frame": 3713,
+        "region_bytes": 59955232,
+        "frames_resimulated": 632,
+        "rollbacks": 310,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 233,
+          "checked": 3268,
+          "crossings": 468,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 85,
+          "hurt": 4,
+          "ignored": 0,
+          "local_changes": 453,
+          "received": 426,
+          "reports": 61011,
+          "sample_gap_us": 64244553,
+          "sample_gap_us_max": 43186,
+          "sample_gap_us_sq": 74368223925,
+          "sample_gaps": 63042,
+          "sample_us": 1701731,
+          "sample_us_max": 10491,
+          "samples": 63043,
+          "sent": 468,
+          "shown_wrong": 492,
+          "stale": 0,
+          "too_late": 337,
+          "undecoded": 0,
+          "worse": 0,
+          "wrong": 315
+        }
+      },
+      {
+        "current_frame": 3713,
+        "region_bytes": 59955232,
+        "frames_resimulated": 674,
+        "rollbacks": 332,
+        "desyncs_detected": 0,
+        "end_reason": "game set",
+        "max_rollback_frames": 7,
+        "suggest": {
+          "changed": 285,
+          "checked": 3339,
+          "crossings": 439,
+          "enabled": true,
+          "follow_ups": 0,
+          "held_back": 0,
+          "helped": 90,
+          "hurt": 3,
+          "ignored": 0,
+          "local_changes": 429,
+          "received": 457,
+          "reports": 60606,
+          "sample_gap_us": 64247943,
+          "sample_gap_us_max": 19237,
+          "sample_gap_us_sq": 72663608787,
+          "sample_gaps": 62635,
+          "sample_us": 1647273,
+          "sample_us_max": 4788,
+          "samples": 62636,
+          "sent": 439,
+          "shown_wrong": 503,
+          "stale": 0,
+          "too_late": 610,
+          "undecoded": 0,
+          "worse": 1,
+          "wrong": 334
+        }
+      }
+    ]
+  }
+]

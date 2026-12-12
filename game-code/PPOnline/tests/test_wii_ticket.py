@@ -15,9 +15,10 @@ bin_dir=next((root/"toolchains").glob("kuribo-llvm-*/bin"))
 lib=root/"dolphin/Externals/enet/enet"
 temp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
 p=Path(temp.name)
+(p/"types.h").write_text("#define NULL 0\ntypedef unsigned char u8; typedef unsigned short u16; typedef unsigned u32; typedef short s16; typedef float f32;")
 wrapper=p/"driver.cpp"
 wrapper.write_text(r"""
-#include "wii/lobby.h"
+#include "wii/menu.h"
 using namespace wii;
 static Transport net;
 static Lobby& lobby=wii::room;
@@ -93,6 +94,45 @@ API int begin(unsigned ms, unsigned local, unsigned remote, int mode, const char
     unsigned count=mode==Direct ? lookupBytes(blue?"RED#1":"BLUE#1",code,sizeof(code)) : 0;
     return beginTicket(net,ms,id,(Request)mode,lan,code,count);
 }
+static PPOM::Mailbox mb;
+static Identity profile;
+static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
+    mb.respSeen=mb.respCount;
+    auto& req=mb.req[mb.reqWrite%PPOM::REQ_SLOTS];
+    req.seq=++mb.reqWrite;
+    req.cmd=cmd;
+    if(cmd==PPOM::CMD_FIND_OPPONENT) {
+        auto& q=*(PPOM::FindOpponent*)req.payload;
+        q.mode=mode;
+        const char* code=blue?"RED#1":"BLUE#1";
+        for(int i=0;i<PPOM::CODE_LEN;++i) q.code[i]=*code?*code++:0;
+    }
+    menu.tick(mb,ms);
+}
+API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan) {
+    net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
+    net.server={0x7f000001,(unsigned short)remote};
+    net.port=(unsigned short)local;
+    net.set(Searching);
+    command(100,PPOM::CMD_GET_ONLINE_STATUS);
+    if(mb.resp.payload[0]!=0) return -1;
+    profile={uid,key,blue?"BLUE#1":"RED#1",blue?"Blue":"Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
+    if(!menu.attach(net,profile,lan)) return -2;
+    command(100,PPOM::CMD_GET_ONLINE_STATUS);
+    if(mb.resp.payload[0]!=1) return -3;
+    command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_RANKED);
+    if(mb.resp.payload[0]!=PPOM::MM_ERROR || net.tx.front() || menu.ticket!=Off) return -4;
+    command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_DIRECT);
+    return mb.resp.cmd==PPOM::CMD_GET_MATCH_STATE && mb.resp.payload[0]==PPOM::MM_MATCHMAKING;
+}
+API int menuTick(unsigned now) {
+    command(now,PPOM::CMD_GET_MATCH_STATE);
+    if(!menu.inRoom) return menu.needsClose?-10:-1;
+    lobby.inputs.hint=receiveHint;
+    lobby.inputs.clearGone=true;
+    if(lobby.state==Present && mb.resp.payload[0]!=PPOM::MM_CONNECTION_SUCCESS) return -11;
+    return lobby.state;
+}
 API int punch(unsigned ms) { return beginPeer(ms); }
 API int poll(unsigned ms) { return pollTicket(ms); }
 API void cancel() { cancelTicket(); }
@@ -144,12 +184,12 @@ void* memset(void* d,int value,size_t n) {
 }
 """)
 units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
-units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","inputs"))
+units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket","lobby","setup","inputs","menu"))
 objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")
     subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32","-DWII_TEST_MMCLIENT",
-        "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude",
+        "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude","-I"+str(p),
         "-I"+str(lib/"include"),"-c",f,"-o",obj],check=True)
     objs.append(obj)
 dll=p/"test.dll"
@@ -333,14 +373,15 @@ def two_peers(red,blue,mm_port):
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
         sockets=[a,b]
         buf=c.create_string_buffer(1472)
+        identities=[]
         for cl,sock,user in zip(clients,sockets,[red,blue]):
             cl.matchId.restype=c.c_char_p
             cl.token.restype=c.c_uint
             sock.bind((loop,0))
             sock.setblocking(False)
             port=sock.getsockname()[1]
-            assert cl.begin(100,port,mm_port,2,user["uid"].encode(),user["playKey"].encode(),
-                            f"127.0.0.1:{port}".encode())==1
+            identities.append((user["uid"].encode(),user["playKey"].encode(),f"127.0.0.1:{port}".encode()))
+            assert cl.menuStart(port,mm_port,*identities[-1])==1
         dest=[mm_port,mm_port]
         room=[None,None]
         start=time.monotonic()
@@ -350,19 +391,13 @@ def two_peers(red,blue,mm_port):
         while time.monotonic()-start<14:
             now=100+int((time.monotonic()-start)*1000)
             for i,(cl,sock) in enumerate(zip(clients,sockets)):
-                if room[i] is None:
-                    phase=cl.poll(now)
-                    assert phase in (1,2,3,4,5,13,14,15), (i,phase)
-                    if phase==5:
-                        dest[i]=cl.peerPort()
-                        assert dest[i]==sockets[1-i].getsockname()[1]
-                        assert cl.punch(now)==13
-                    if phase==15:
-                        assert cl.startRoom(now)
-                        room[i]=0
-                if room[i] is not None:
-                    room[i]=cl.room(now)
-                    assert room[i]!=4,"silent"
+                current=cl.menuTick(now)
+                assert -1<=current<4, current
+                if current>=0:
+                    room[i]=current
+                if cl.peerPort():
+                    dest[i]=cl.peerPort()
+                    assert dest[i]==sockets[1-i].getsockname()[1]
                 while True:
                     size=cl.readTx(buf)
                     if not size: break

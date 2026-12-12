@@ -31,7 +31,7 @@ if [ "$1" = "all" ]; then
   $MK -s -C PPOnline clean
   $MK -s -C PPOnlineLoader clean
 fi
-$MK -C PPOnlineLoader
+$MK -C PPOnlineLoader WII_NATIVE="${WII_NATIVE:-0}"
 PY="${PYTHON:-$(command -v python || command -v python3)}"   # Debian/Ubuntu only have python3
 over=0
 $MK -C PPOnline WII_NATIVE="${WII_NATIVE:-0}"
