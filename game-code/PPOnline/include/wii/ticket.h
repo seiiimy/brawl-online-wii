@@ -1,0 +1,21 @@
+#pragma once
+#include "wii/mm.h"
+#include "wii/udp.h"
+namespace wii {
+enum TicketState { Off, Connecting, AwaitingAck, InQueue, Draining, Matched,
+                   Cancelled, Timeout, Disconnected, Rejected, InvalidReply, NoMemory, IoError };
+struct Match {
+    Endpoint opponent;
+    unsigned localPort, remotePort; // controller slots, one-based
+    bool host;
+    char id[128];
+};
+// Single owner. Call after the UDP worker has bound its port. Time in monotonic ms.
+// Poll until terminal, then close UDP on failure or keep the same socket on success.
+TicketState beginTicket(Transport& net, unsigned now, const Identity& user, Request mode,
+                        const char* lan, const unsigned char* code, unsigned count);
+TicketState pollTicket(unsigned now);
+void cancelTicket();
+const Match* ticketResult();
+TicketState parseReply(const char* bytes, unsigned n, TicketState stage, const char* uid, Match& result);
+}

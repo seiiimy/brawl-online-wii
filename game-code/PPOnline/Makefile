@@ -1,6 +1,9 @@
 # PPOnline: Slippi-style online menus for P+ (Syriinge 0.6 plugin). Based on Brawlback-Online/Makefile;
 # the dependency rule is fixed so incremental builds work (upstream writes the linked object into the .d file).
 include $(TOPDIR)/lib/base_rules
+ifeq ($(WII_NATIVE),1)
+.DEFAULT_GOAL := $(if $(filter build,$(notdir $(CURDIR))),$(OUTPUT).rel,build)
+endif
 
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
@@ -23,6 +26,18 @@ SOURCES		:=	source $(filter-out source/wii,$(wildcard source/*)) ../lib/BrawlHea
 INCLUDES	:=	include
 ifeq ($(WII_NATIVE),1)
 SOURCES += source/wii
+ENET_DIR := $(TOPDIR)/../dolphin/Externals/enet/enet
+ifeq ($(wildcard $(ENET_DIR)/protocol.c),)
+$(error Initialize the dolphin/Externals/enet/enet submodule for WII_NATIVE=1)
+endif
+ENET_UNITS := host list packet peer protocol
+ENET_FLAGS := -Oz -I$(TOPDIR)/PPOnline/include/wii/compat -I$(ENET_DIR)/include
+ifeq ($(BUILD),$(notdir $(CURDIR)))
+$(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))): wii_enet_%.o: $(ENET_DIR)/%.c
+	$(CC) $(CCFLAGS) $(ENET_FLAGS) -MMD -MP -MF $(DEPSDIR)/wii_enet_$*.d -c $< -o $@
+endif
+ticket.o: CXXFLAGS += $(ENET_FLAGS)
+udp.o dwc_udp.o response.o mm.o: CXXFLAGS += -Oz
 endif
 
 #---------------------------------------------------------------------------------
@@ -73,7 +88,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 #---------------------------------------------------------------------------------
 
 export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
-export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
+export OFILES_SOURCES := $(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
 export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
 
 export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))

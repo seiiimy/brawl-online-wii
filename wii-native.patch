@@ -1,8 +1,18 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..d0f0cc3 100644
+index 3b0d43e..ae5517d 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
-@@ -19,8 +19,11 @@ include $(TOPDIR)/lib/base_rules
+@@ -1,6 +1,9 @@
+ # PPOnline: Slippi-style online menus for P+ (Syriinge 0.6 plugin). Based on Brawlback-Online/Makefile;
+ # the dependency rule is fixed so incremental builds work (upstream writes the linked object into the .d file).
+ include $(TOPDIR)/lib/base_rules
++ifeq ($(WII_NATIVE),1)
++.DEFAULT_GOAL := $(if $(filter build,$(notdir $(CURDIR))),$(OUTPUT).rel,build)
++endif
+ 
+ #---------------------------------------------------------------------------------
+ # Clear the implicit built in rules
+@@ -19,8 +22,23 @@ include $(TOPDIR)/lib/base_rules
  TARGET		:=	PPOnlineMain
  RELID		:=  20560
  BUILD		:=	build
@@ -11,11 +21,23 @@ index 3b0d43e..d0f0cc3 100644
  INCLUDES	:=	include
 +ifeq ($(WII_NATIVE),1)
 +SOURCES += source/wii
++ENET_DIR := $(TOPDIR)/../dolphin/Externals/enet/enet
++ifeq ($(wildcard $(ENET_DIR)/protocol.c),)
++$(error Initialize the dolphin/Externals/enet/enet submodule for WII_NATIVE=1)
++endif
++ENET_UNITS := host list packet peer protocol
++ENET_FLAGS := -Oz -I$(TOPDIR)/PPOnline/include/wii/compat -I$(ENET_DIR)/include
++ifeq ($(BUILD),$(notdir $(CURDIR)))
++$(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))): wii_enet_%.o: $(ENET_DIR)/%.c
++	$(CC) $(CCFLAGS) $(ENET_FLAGS) -MMD -MP -MF $(DEPSDIR)/wii_enet_$*.d -c $< -o $@
++endif
++ticket.o: CXXFLAGS += $(ENET_FLAGS)
++udp.o dwc_udp.o response.o mm.o: CXXFLAGS += -Oz
 +endif
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +40,9 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,9 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
@@ -25,7 +47,16 @@ index 3b0d43e..d0f0cc3 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -77,7 +83,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -67,7 +88,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+ #---------------------------------------------------------------------------------
+ 
+ export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
+-export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
++export OFILES_SOURCES := $(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
+ export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
+ 
+ export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
+@@ -77,7 +98,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -34,7 +65,7 @@ index 3b0d43e..d0f0cc3 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +140,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +155,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -48,6 +79,57 @@ index 3b0d43e..d0f0cc3 100644
  FLAGS_STAMP := $(DEPSDIR)/flags.stamp
  FLAGS_NOW := $(strip $(CC) $(CXXFLAGS) $(LDFLAGS) $(LDFILES) $(DOL_NAMES))
  ifneq ($(strip $(shell cat '$(FLAGS_STAMP)' 2>/dev/null)),$(FLAGS_NOW))
+diff --git a/game-code/PPOnline/include/wii/compat/enet/unix.h b/game-code/PPOnline/include/wii/compat/enet/unix.h
+new file mode 100644
+index 0000000..1054bfe
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/compat/enet/unix.h
+@@ -0,0 +1,17 @@
++#pragma once
++// Minimal ENet platform header. Supplied only to the five ENet units and adapter.
++typedef int ENetSocket;
++typedef int ENetSocketSet;
++#define ENET_SOCKET_NULL -1
++#define ENET_CALLBACK
++#define ENET_API extern
++typedef struct { void* data; size_t dataLength; } ENetBuffer;
++#if __BYTE_ORDER__ == __ORDER_BIG_ENDIAN__
++#define ENET_HOST_TO_NET_16(x) (x)
++#define ENET_HOST_TO_NET_32(x) (x)
++#else
++#define ENET_HOST_TO_NET_16(x) __builtin_bswap16(x)
++#define ENET_HOST_TO_NET_32(x) __builtin_bswap32(x)
++#endif
++#define ENET_NET_TO_HOST_16 ENET_HOST_TO_NET_16
++#define ENET_NET_TO_HOST_32 ENET_HOST_TO_NET_32
+diff --git a/game-code/PPOnline/include/wii/compat/stdio.h b/game-code/PPOnline/include/wii/compat/stdio.h
+new file mode 100644
+index 0000000..ff26251
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/compat/stdio.h
+@@ -0,0 +1 @@
++// ENet debug printing is disabled on the console.
+diff --git a/game-code/PPOnline/include/wii/compat/stdlib.h b/game-code/PPOnline/include/wii/compat/stdlib.h
+new file mode 100644
+index 0000000..a5b67b3
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/compat/stdlib.h
+@@ -0,0 +1,5 @@
++#pragma once
++typedef __SIZE_TYPE__ size_t;
++#ifndef NULL
++#define NULL 0
++#endif
+diff --git a/game-code/PPOnline/include/wii/compat/string.h b/game-code/PPOnline/include/wii/compat/string.h
+new file mode 100644
+index 0000000..d7d60a7
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/compat/string.h
+@@ -0,0 +1,4 @@
++#pragma once
++#include <stdlib.h>
++void* memcpy(void*, const void*, size_t);
++void* memset(void*, int, size_t);
 diff --git a/game-code/PPOnline/include/wii/dol.inc b/game-code/PPOnline/include/wii/dol.inc
 new file mode 100644
 index 0000000..37145b5
@@ -66,10 +148,10 @@ index 0000000..37145b5
 +DOL(OSJoinThread)
 diff --git a/game-code/PPOnline/include/wii/mm.h b/game-code/PPOnline/include/wii/mm.h
 new file mode 100644
-index 0000000..c34cadd
+index 0000000..b14f76f
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/mm.h
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,14 @@
 +#pragma once
 +namespace wii {
 +struct Identity {
@@ -77,10 +159,39 @@ index 0000000..c34cadd
 +    const char *version, *engineVersion, *game;
 +};
 +enum Request { Hello, Unranked, Direct };
++// Encode a normalized ASCII connect code into caller-owned bytes. Zero on failure.
++unsigned lookupBytes(const char* code, unsigned char* out, unsigned capacity);
 +// Direct takes the full-width Shift-JIS lookup bytes from the keypad.
 +// Returns JSON length excluding NUL, or zero. Discard the buffer on failure.
 +unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
 +                const char* lan, const unsigned char* code, unsigned count);
++}
+diff --git a/game-code/PPOnline/include/wii/ticket.h b/game-code/PPOnline/include/wii/ticket.h
+new file mode 100644
+index 0000000..e2db25e
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/ticket.h
+@@ -0,0 +1,21 @@
++#pragma once
++#include "wii/mm.h"
++#include "wii/udp.h"
++namespace wii {
++enum TicketState { Off, Connecting, AwaitingAck, InQueue, Draining, Matched,
++                   Cancelled, Timeout, Disconnected, Rejected, InvalidReply, NoMemory, IoError };
++struct Match {
++    Endpoint opponent;
++    unsigned localPort, remotePort; // controller slots, one-based
++    bool host;
++    char id[128];
++};
++// Single owner. Call after the UDP worker has bound its port. Time in monotonic ms.
++// Poll until terminal, then close UDP on failure or keep the same socket on success.
++TicketState beginTicket(Transport& net, unsigned now, const Identity& user, Request mode,
++                        const char* lan, const unsigned char* code, unsigned count);
++TicketState pollTicket(unsigned now);
++void cancelTicket();
++const Match* ticketResult();
++TicketState parseReply(const char* bytes, unsigned n, TicketState stage, const char* uid, Match& result);
 +}
 diff --git a/game-code/PPOnline/include/wii/udp.h b/game-code/PPOnline/include/wii/udp.h
 new file mode 100644
@@ -263,10 +374,10 @@ index 0000000..a0d8808
 +}
 diff --git a/game-code/PPOnline/source/wii/mm.cpp b/game-code/PPOnline/source/wii/mm.cpp
 new file mode 100644
-index 0000000..44505d6
+index 0000000..311d654
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mm.cpp
-@@ -0,0 +1,70 @@
+@@ -0,0 +1,93 @@
 +#include "wii/mm.h"
 +
 +namespace wii {
@@ -300,6 +411,29 @@ index 0000000..44505d6
 +    }
 +};
 +}
++// core/src/Online/Matchmaking.cpp, EncodeConnectCode. Limit the Wii keypad
++// to the ASCII letters, digits and separator supported by Direct.
++unsigned lookupBytes(const char* code, unsigned char* out, unsigned capacity) {
++    if (!code || !out) return 0;
++    unsigned n = 0;
++    bool separator = false;
++    for (; *code; ++code) {
++        if (n + 2 > capacity || n >= 32) return 0;
++        unsigned char ch = *code, lead = 0x82, tail;
++        if (ch >= '0' && ch <= '9') tail = 0x4f + ch - '0';
++        else if (!separator && ch >= 'A' && ch <= 'Z') tail = 0x60 + ch - 'A';
++        else if (!separator && ch >= 'a' && ch <= 'z') tail = 0x81 + ch - 'a';
++        else if (ch == '#' && !separator && n && code[1]) {
++            separator = true;
++            lead = 0x81;
++            tail = 0x94;
++        } else return 0;
++        out[n++] = lead;
++        out[n++] = tail;
++    }
++    return separator ? n : 0;
++}
++
 +unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
 +                const char* lan, const unsigned char* code, unsigned count) {
 +    if (!out || !capacity) return 0;
@@ -336,6 +470,403 @@ index 0000000..44505d6
 +    w.put(0);
 +    return capacity - w.remaining - 1;
 +}
++}
+diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
+new file mode 100644
+index 0000000..67c0564
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/response.cpp
+@@ -0,0 +1,200 @@
++#include "wii/ticket.h"
++
++namespace wii {
++namespace {
++// Bounded JSON cursor. Protocol identifiers are ASCII without escapes.
++// Unknown nested fields (rules, chat, ranks) are consumed, never searched for keys.
++struct Text {
++    const char* p;
++    unsigned n;
++    bool eq(const char* s) const {
++        for(unsigned i=0;i<n;++i) if(!s[i] || s[i]!=p[i]) return false;
++        return !s[n];
++    }
++    bool same(Text x) const {
++        if(n!=x.n) return false;
++        for(unsigned i=0;i<n;++i) if(p[i]!=x.p[i]) return false;
++        return true;
++    }
++    bool token() const {
++        if(!n) return false;
++        for(unsigned i=0;i<n;++i) if(p[i]<33 || p[i]>126 || p[i]=='\\') return false;
++        return true;
++    }
++};
++bool digit(char c) { return c>='0' && c<='9'; }
++struct Cursor {
++    const char *p,*end;
++    void ws() { while(p<end && (*p==' ' || *p=='\r' || *p=='\n' || *p=='\t')) ++p; }
++    bool eat(char c) { if(p==end || *p!=c) return false; ++p; return true; }
++    bool take(char c) { ws(); return eat(c); }
++    bool literal(const char* s) {
++        const char* q=p;
++        while(*s) if(q==end || *q++!=*s++) return false;
++        p=q; return true;
++    }
++    bool boolean(bool& value) {
++        ws(); value=literal("true"); return value || literal("false");
++    }
++    bool string(Text& t) {
++        if(!take('"')) return false;
++        t.p=p;
++        while(p<end) {
++            unsigned char c=*p++;
++            if(c=='"') { t.n=(unsigned)(p-1-t.p); return true; }
++            if(c<32) return false;
++            if(c=='\\') {
++                if(p==end) return false;
++                char e=*p++;
++                if(e=='u') {
++                    for(int i=0;i<4;++i) {
++                        if(p==end) return false;
++                        char h=*p++;
++                        if(!digit(h) && !(h>='a'&&h<='f') && !(h>='A'&&h<='F')) return false;
++                    }
++                } else if(e!='"' && e!='\\' && e!='/' && e!='b' && e!='f' &&
++                          e!='n' && e!='r' && e!='t') return false;
++            }
++        }
++        return false;
++    }
++    bool digits() {
++        const char* start=p;
++        while(p<end && digit(*p)) ++p;
++        return p!=start;
++    }
++    bool skip(unsigned depth=0) {
++        ws();
++        if(p==end || depth>10) return false;
++        Text t;
++        if(*p=='"') return string(t);
++        bool obj=*p=='{';
++        if(obj || *p=='[') {
++            ++p;
++            char close=obj?'}':']';
++            if(take(close)) return true;
++            do {
++                if(obj && (!string(t) || !take(':'))) return false;
++                if(!skip(depth+1)) return false;
++            } while(take(','));
++            return take(close);
++        }
++        if(literal("true") || literal("false") || literal("null")) return true;
++        eat('-');
++        if(!eat('0') && !digits()) return false;
++        if(eat('.') && !digits()) return false;
++        if(eat('E') || eat('e')) {
++            if(!eat('+')) eat('-');
++            if(!digits()) return false;
++        }
++        return true;
++    }
++    bool number(unsigned& value,unsigned limit) {
++        value=0;
++        if(p==end || !digit(*p)) return false;
++        if(eat('0')) return true;
++        while(p<end && digit(*p)) {
++            value=value*10+(*p++-'0');
++            if(value>limit) return false;
++        }
++        return true;
++    }
++};
++bool address(Text t,Endpoint& out) {
++    if(!t.n) return false;
++    Cursor c={t.p,t.p+t.n};
++    unsigned x;
++    out.ip=0;
++    for(int i=0;i<4;++i) {
++        if(!c.number(x,255) || !c.eat(i==3?':':'.')) return false;
++        out.ip=(out.ip<<8)|x;
++    }
++    if(!c.number(x,65535) || c.p!=c.end) return false;
++    out.port=(unsigned short)x;
++    return out.valid();
++}
++bool once(unsigned& mask,unsigned flag) {
++    if(mask&flag) return false;
++    mask|=flag; return true;
++}
++struct Player {
++    Text uid;
++    Endpoint external,lan;
++    unsigned slot;
++    bool local,hasLan;
++    bool parse(Cursor& c) {
++        unsigned mask=0;
++        hasLan=false;
++        if(!c.take('{')) return false;
++        do {
++            Text key,t;
++            if(!c.string(key) || !key.token() || !c.take(':')) return false;
++            if(key.eq("uid")) {
++                if(!once(mask,1) || !c.string(uid) || !uid.token()) return false;
++            } else if(key.eq("port")) {
++                c.ws();
++                if(!once(mask,2) || !c.number(slot,4) || !slot) return false;
++            } else if(key.eq("isLocalPlayer")) {
++                if(!once(mask,4) || !c.boolean(local)) return false;
++            } else if(key.eq("ipAddress")) {
++                if(!once(mask,8) || !c.string(t) || !address(t,external)) return false;
++            } else if(key.eq("ipAddressLan")) {
++                if(!once(mask,16) || !c.string(t)) return false;
++                hasLan=t.n!=0;
++                if(hasLan && !address(t,lan)) return false;
++            } else if(key.eq("isBot")) {
++                bool bot;
++                if(!once(mask,32) || !c.boolean(bot) || bot) return false;
++            } else if(!c.skip()) return false;
++        } while(c.take(','));
++        return c.take('}') && (mask&15)==15;
++    }
++};
++}
++
++TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char* uid,Match& result) {
++    if(!bytes || !uid || !n || n>8192) return InvalidReply;
++    Cursor c={bytes,bytes+n};
++    Text type={},id={};
++    unsigned mask=0;
++    Player pair[2];
++    bool host=false;
++    if(!c.take('{')) return InvalidReply;
++    do {
++        Text key;
++        if(!c.string(key) || !key.token() || !c.take(':')) return InvalidReply;
++        if(key.eq("type")) {
++            if(!once(mask,1) || !c.string(type)) return InvalidReply;
++        } else if(key.eq("error")) {
++            Text reason;
++            if(!once(mask,2) || !c.string(reason) || !reason.n) return InvalidReply;
++        } else if(key.eq("matchId")) {
++            if(!once(mask,4) || !c.string(id) || !id.token() || id.n>=sizeof(result.id)) return InvalidReply;
++        } else if(key.eq("isHost")) {
++            if(!once(mask,8) || !c.boolean(host)) return InvalidReply;
++        } else if(key.eq("players")) {
++            if(!once(mask,16) || !c.take('[') || !pair[0].parse(c) || !c.take(',') ||
++               !pair[1].parse(c) || !c.take(']')) return InvalidReply;
++        } else if(!c.skip()) return InvalidReply;
++    } while(c.take(','));
++    if(!c.take('}')) return InvalidReply;
++    c.ws();
++    if(c.p!=c.end) return InvalidReply;
++    if(stage==AwaitingAck && type.eq("create-ticket-resp"))
++        return mask&2 ? Rejected : (mask==1 ? InQueue : InvalidReply);
++    if(stage!=InQueue || !type.eq("get-ticket-resp")) return InvalidReply;
++    if(mask&2) return Rejected;
++    if(mask!=29) return InvalidReply;
++    const Player& us=pair[pair[0].local?0:1];
++    const Player& them=pair[pair[0].local?1:0];
++    if(!us.local || them.local || !us.uid.eq(uid) || us.uid.same(them.uid) ||
++       us.slot==them.slot) return InvalidReply;
++    result.opponent=(us.external.ip==them.external.ip && them.hasLan)?them.lan:them.external;
++    result.localPort=us.slot;
++    result.remotePort=them.slot;
++    result.host=host;
++    for(unsigned i=0;i<id.n;++i) result.id[i]=id.p[i];
++    result.id[id.n]=0;
++    return Matched;
++}
++}
+diff --git a/game-code/PPOnline/source/wii/ticket.cpp b/game-code/PPOnline/source/wii/ticket.cpp
+new file mode 100644
+index 0000000..c484253
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/ticket.cpp
+@@ -0,0 +1,185 @@
++#include "wii/ticket.h"
++#include <enet/enet.h>
++#if ENET_VERSION_MAJOR != 1 || ENET_VERSION_MINOR != 3 || ENET_VERSION_PATCH != 18
++#error Use the pinned ENet 1.3.18 submodule
++#endif
++namespace {
++using namespace wii;
++struct Block { unsigned size, used; };
++alignas(8) unsigned char pool[32768];
++bool exhausted;
++Transport* transport;
++ENetHost* host;
++ENetPeer* server;
++unsigned clockMs, since, length;
++TicketState state;
++char request[2048], account[128];
++Match result;
++void copyBytes(void* dst, const void* src, unsigned n) {
++    for(unsigned i=0;i<n;++i) ((unsigned char*)dst)[i]=((const unsigned char*)src)[i];
++}
++void wipe() {
++    volatile char* p=request;
++    for(unsigned i=0;i<sizeof(request);++i) p[i]=0;
++    volatile unsigned char* q=pool;
++    for(unsigned i=0;i<sizeof(pool);++i) q[i]=0;
++}
++TicketState finish(TicketState next) {
++    if(host) {
++        if(server && server->state == ENET_PEER_STATE_CONNECTED)
++            enet_peer_disconnect_now(server,0);
++        enet_host_destroy(host);
++    }
++    host=nullptr;
++    server=nullptr;
++    wipe();
++    state=next;
++    since=clockMs;
++    return next;
++}
++}
++// Single ENet host, one network thread consumer (Transport::step).
++// The ENet socket handle borrows the already-bound socket and never closes it.
++extern "C" {
++void* enet_malloc(size_t size) {
++    if(size && size <= sizeof(pool)-sizeof(Block)) {
++        unsigned need=((unsigned)size+7u)&~7u;
++        need+=sizeof(Block);
++        for(unsigned off=0;off<sizeof(pool);) {
++            Block* b=(Block*)(pool+off);
++            if(!b->used) {
++                while(off+b->size<sizeof(pool)) {
++                    Block* next=(Block*)(pool+off+b->size);
++                    if(next->used) break;
++                    b->size+=next->size;
++                }
++                if(b->size>=need) {
++                    if(b->size-need>=16) {
++                        Block* tail=(Block*)(pool+off+need);
++                        tail->size=b->size-need; tail->used=0; b->size=need;
++                    }
++                    b->used=1;
++                    return b+1;
++                }
++            }
++            off+=b->size;
++        }
++    }
++    exhausted=true;
++    return nullptr;
++}
++void enet_free(void* ptr) { if(ptr) ((Block*)ptr)[-1].used=0; }
++enet_uint32 enet_time_get() { return clockMs; }
++enet_uint32 enet_host_random_seed() { return clockMs ^ (transport->port<<15); }
++ENetSocket enet_socket_create(ENetSocketType kind) {
++    return kind==ENET_SOCKET_TYPE_DATAGRAM ? 1 : ENET_SOCKET_NULL;
++}
++int enet_socket_bind(ENetSocket,const ENetAddress* a) { return a->port==transport->port ? 0 : -1; }
++int enet_socket_get_address(ENetSocket,ENetAddress* a) {
++    a->host=ENET_HOST_ANY; a->port=transport->port; return 0;
++}
++int enet_socket_set_option(ENetSocket,ENetSocketOption,int) { return 0; }
++void enet_socket_destroy(ENetSocket) {}
++int enet_socket_wait(ENetSocket,enet_uint32* condition,enet_uint32) {
++    *condition=0; return 0; // host_service always uses timeout 0
++}
++int enet_socket_send(ENetSocket,const ENetAddress* a,const ENetBuffer* v,size_t count) {
++    if(!a || ENET_NET_TO_HOST_32(a->host)!=transport->server.ip ||
++       a->port!=transport->server.port || transport->state()!=wii::Searching) return -1;
++    wii::Packet* packet=transport->tx.reserve();
++    if(!packet) return 0; // ENet retries reliable messages
++    unsigned n=0;
++    for(size_t i=0;i<count;++i) {
++        if(v[i].dataLength>wii::MaxUdp-n) return -1;
++        copyBytes(packet->bytes+n,v[i].data,(unsigned)v[i].dataLength);
++        n+=(unsigned)v[i].dataLength;
++    }
++    packet->size=n;
++    transport->tx.publish();
++    return (int)n;
++}
++int enet_socket_receive(ENetSocket,ENetAddress* a,ENetBuffer* v,size_t count) {
++    const wii::Packet* packet=transport->receive();
++    if(!packet) return 0;
++    unsigned n=packet->size;
++    if(!count || n>v[0].dataLength) { transport->release(); return -1; }
++    a->host=ENET_HOST_TO_NET_32(packet->source.ip);
++    a->port=packet->source.port;
++    copyBytes(v[0].data,packet->bytes,n);
++    transport->release();
++    return (int)n;
++}
++}
++
++namespace wii {
++TicketState beginTicket(Transport& net,unsigned now,const Identity& user,Request mode,
++                        const char* lan,const unsigned char* code,unsigned count) {
++    if(host || state==Draining) return state;
++    clockMs=since=now;
++    if(net.state()!=Searching || (mode!=Direct && mode!=Unranked)) return finish(IoError);
++    transport=&net;
++    length=encode(request,sizeof(request),user,mode,lan,code,count);
++    if(!length) return finish(IoError);
++    unsigned i=0;
++    while(user.uid[i] && i+1<sizeof(account)) { account[i]=user.uid[i]; ++i; }
++    if(user.uid[i]) return finish(IoError);
++    account[i]=0;
++    exhausted=false;
++    ((Block*)pool)->size=sizeof(pool);
++    ((Block*)pool)->used=0;
++    ENetAddress local={ENET_HOST_ANY,net.port};
++    host=enet_host_create(&local,1,3,0,0);
++    if(!host) return finish(exhausted?NoMemory:IoError);
++    host->maximumPacketSize=8192;
++    host->maximumWaitingData=12288;
++    ENetAddress remote={ENET_HOST_TO_NET_32(net.server.ip),net.server.port};
++    server=enet_host_connect(host,&remote,3,0);
++    if(!server || exhausted) return finish(NoMemory);
++    state=Connecting;
++    return state;
++}
++TicketState pollTicket(unsigned now) {
++    clockMs=now;
++    if(state==Draining) {
++        if(transport->state()==Playing) state=Matched;
++        else if(transport->state()!=Switching || now-since>=5000) state=IoError;
++        return state;
++    }
++    if(!host) return state;
++    if(transport->state()!=Searching) return finish(IoError);
++    if((state==Connecting && now-since>=10000) ||
++       (state==AwaitingAck && now-since>=5000)) return finish(Timeout);
++    for(unsigned budget=0;budget<8;++budget) {
++        ENetEvent ev;
++        int rc=enet_host_service(host,&ev,0);
++        if(exhausted) return finish(NoMemory);
++        if(rc<0) return finish(IoError);
++        if(!rc) break;
++        if(ev.type==ENET_EVENT_TYPE_DISCONNECT) return finish(Disconnected);
++        if(ev.type==ENET_EVENT_TYPE_CONNECT && state==Connecting) {
++            ENetPacket* pkt=enet_packet_create(request,length,ENET_PACKET_FLAG_RELIABLE);
++            if(!pkt || enet_peer_send(server,0,pkt)<0) {
++                if(pkt) enet_packet_destroy(pkt);
++                return finish(NoMemory);
++            }
++            since=now;
++            state=AwaitingAck;
++        } else if(ev.type==ENET_EVENT_TYPE_RECEIVE) {
++            TicketState next=ev.channelID==0 ? parseReply((const char*)ev.packet->data,
++                (unsigned)ev.packet->dataLength,state,account,result) : InvalidReply;
++            enet_packet_destroy(ev.packet);
++            if(next==Matched) {
++                enet_host_flush(host);
++                finish(Draining);
++                if(!transport->handoff(result.opponent)) state=IoError;
++                return state;
++            }
++            if(next!=InQueue) return finish(next);
++            state=next;
++        }
++    }
++    return state;
++}
++void cancelTicket() { finish(Cancelled); }
++const Match* ticketResult() { return state==Matched ? &result : nullptr; }
 +}
 diff --git a/game-code/PPOnline/source/wii/udp.cpp b/game-code/PPOnline/source/wii/udp.cpp
 new file mode 100644
@@ -426,6 +957,313 @@ index 0000000..7ba9687
 +            assert not run(buf,size,k) and not buf.value and buf[size]==b'!'
 +    assert not run(buf,1024,3)
 +    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
+diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
+new file mode 100644
+index 0000000..b959521
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_staging.py
+@@ -0,0 +1,77 @@
++"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
++Run from PPOnline under Windows after building the server debug binaries.
++"""
++import json
++from pathlib import Path
++import secrets
++import subprocess
++import sys
++import tempfile
++import time
++import urllib.request
++
++root=Path("../..").resolve()
++sys.path[:0]=[str(root/"tools/staging"),str(Path("tests").resolve())]
++import staging as s
++from test_wii_ticket import staging_pair
++
++(root/"run").mkdir(exist_ok=True)
++with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_errors=True) as base:
++    s.STAGE=Path(base)
++    s.LOGS=s.STAGE/"logs"
++    s.LOGS.mkdir()
++    (s.STAGE/'pgdata').mkdir()
++    cfg=dict(s.DEFAULTS,lan_ip="127.0.0.1",pg_password=secrets.token_hex(16),
++             play_key_secret=secrets.token_hex(32),pg_port=55479,accounts_port=18184,
++             mm_port=43314,mm_status_port=43315,games_store=False)
++    services=[]
++    s.say=lambda msg:None
++    def launch(name,**params):
++        with (s.LOGS/(name+".log")).open("wb") as f:
++            proc=subprocess.Popen([root/"server/target/debug"/(name+".exe")],cwd=root/"server",
++                env=dict(s.server_env(cfg),**params),stdout=f,stderr=subprocess.STDOUT,
++                creationflags=subprocess.CREATE_NO_WINDOW)
++        services.append(proc)
++        for _ in range(150):
++            time.sleep(.1)
++            if proc.poll() is not None: raise RuntimeError(name+" exited: "+str(proc.returncode))
++            if name=="accounts" and s.accounts_healthy(cfg): return
++            if name=="mm" and b"mm listening" in (s.LOGS/"mm.log").read_bytes(): return
++        raise RuntimeError(name+" did not start")
++    def identity(name):
++        auth=s.account_login(cfg,name)
++        assert auth, "staging login failed"
++        req=urllib.request.Request("http://127.0.0.1:18184/v1/me/user-json",
++            headers={"Authorization":"Bearer "+auth["token"]})
++        with urllib.request.urlopen(req,timeout=5) as response:
++            return json.load(response)
++    try:
++        pw=s.STAGE/"pgpass.tmp"
++        pw.write_text(cfg["pg_password"])
++        s.run([str(s.PG_BIN/"initdb.exe"),"-D",str(s.STAGE/"pgdata"),"-U","pp","-A","scram-sha-256",
++               "--pwfile="+str(pw),"-E","UTF8","--locale=C"],log=s.LOGS/"initdb.log")
++        pw.unlink()
++        with (s.LOGS/"pg.log").open("wb") as log:
++            pg=subprocess.Popen([s.PG_BIN/"postgres.exe","-D",s.STAGE/"pgdata","-p","55479",
++                "-c","listen_addresses=127.0.0.1"],stdout=log,stderr=subprocess.STDOUT,
++                creationflags=subprocess.CREATE_NO_WINDOW)
++        for _ in range(100):
++            time.sleep(.1)
++            if pg.poll() is not None: raise RuntimeError((s.LOGS/"pg.log").read_text(errors="replace")[-400:])
++            if subprocess.call([s.PG_BIN/"pg_isready.exe","-h","127.0.0.1","-p","55479","-U","pp",
++                "-d","postgres","-q"])==0: break
++        else: raise RuntimeError("Postgres startup timeout")
++        s.ensure_database(cfg)
++        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
++        launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
++        red,blue=identity("Red"),identity("Blue")
++        staging_pair(red,blue,cfg["mm_port"],2)
++        time.sleep(2.2)  # mm limits create-ticket per account
++        staging_pair(red,blue,cfg["mm_port"],1)
++    finally:
++        for proc in reversed(services):
++            if proc.poll() is None: proc.terminate()
++            proc.wait(timeout=10)
++        if "pg" in locals() and pg.poll() is None:
++            if s.pg_ctl("-m","fast","-w","stop",check=False): pg.terminate()
++            pg.wait(timeout=10)
+diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
+new file mode 100644
+index 0000000..bf3c3f0
+--- /dev/null
++++ b/game-code/PPOnline/tests/test_wii_ticket.py
+@@ -0,0 +1,218 @@
++"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
++All UDP traffic stays on loopback. No credentials or external services required.
++"""
++import ctypes as c
++import json
++from pathlib import Path
++import socket
++import subprocess
++import tempfile
++import time
++import enet
++
++root=Path("../..").resolve()
++bin_dir=next((root/"toolchains").glob("kuribo-llvm-*/bin"))
++lib=root/"dolphin/Externals/enet/enet"
++temp=tempfile.TemporaryDirectory(ignore_cleanup_errors=True)
++p=Path(temp.name)
++wrapper=p/"driver.cpp"
++wrapper.write_text(r"""
++#include "wii/ticket.h"
++using namespace wii;
++static Transport net;
++#define API extern "C" __declspec(dllexport)
++API int begin(unsigned ms, unsigned local, unsigned remote, int mode, const char* uid, const char* key, const char* lan) {
++    net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
++    net.server={0x7f000001,(unsigned short)remote};
++    net.port=(unsigned short)local;
++    net.set(Searching);
++    Identity id={uid,key,"RED#1","Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
++    unsigned char code[32];
++    unsigned count=mode==Direct ? lookupBytes("BLUE#1",code,sizeof(code)) : 0;
++    return beginTicket(net,ms,id,(Request)mode,lan,code,count);
++}
++API int poll(unsigned ms) { return pollTicket(ms); }
++API void cancel() { cancelTicket(); }
++API int readTx(char* buf) {
++    Packet* q=net.tx.front();
++    if(!q) {
++        if(net.state()==Switching) net.set(Playing);
++        return 0;
++    }
++    int n=q->size;
++    for(int i=0;i<n;i++) buf[i]=q->bytes[i];
++    net.tx.pop();
++    return n;
++}
++API int writeRx(char* buf,unsigned n) {
++    Packet* q=net.rx.reserve();
++    if(!q || n>MaxUdp) return 0;
++    q->source=net.server;
++    q->size=n;
++    for(unsigned i=0;i<n;i++) q->bytes[i]=buf[i];
++    net.rx.publish();
++    return 1;
++}
++API int endpoint() {
++    const Match* m=ticketResult();
++    return m && m->localPort==1 && m->remotePort==2 && m->host &&
++        m->opponent.same(net.peer) && net.peer.ip==0x7f000001 ? net.peer.port : 0;
++}
++API unsigned peerPort() {
++    const Match* m=ticketResult();
++    return m && m->opponent.same(net.peer) && net.peer.ip==0x7f000001 ? net.peer.port : 0;
++}
++API const char* matchId() { return ticketResult()?ticketResult()->id:nullptr; }
++API int parse(char* buf,unsigned n) {
++    Match match;
++    return parseReply(buf,n,InQueue,"red",match);
++}
++""")
++runtime=p/"memory.c"
++runtime.write_text("""
++#include <string.h>
++void* memcpy(void* d,const void* s,size_t n) {
++    for(size_t i=0;i<n;i++) ((char*)d)[i]=((const char*)s)[i];
++    return d;
++}
++void* memset(void* d,int value,size_t n) {
++    for(size_t i=0;i<n;i++) ((char*)d)[i]=(char)value;
++    return d;
++}
++""")
++units=[lib/(name+".c") for name in ("host","list","packet","peer","protocol")]
++units.extend(Path("source/wii")/(name+".cpp") for name in ("mm","udp","response","ticket"))
++objs=[]
++for f in [wrapper,runtime,*units]:
++    obj=p/(f.stem+".obj")
++    subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32",
++        "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude",
++        "-I"+str(lib/"include"),"-c",f,"-o",obj],check=True)
++    objs.append(obj)
++dll=p/"test.dll"
++subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib",
++                "/out:"+str(dll),*objs],check=True)
++client=c.CDLL(str(dll))
++loop="127.0.0.1"
++address=enet.Address(loop.encode(),0)
++host=enet.Host(address,4,3,0,0)
++port=host.address.port
++print("Local ENet server",port)
++players=[
++    dict(uid="blue",port=2,isLocalPlayer=False,ipAddress="203.0.113.2:42002",
++         ipAddressLan="127.0.0.1:43002",chatMessages=["z"*110]*16),
++    dict(uid="red",port=1,isLocalPlayer=True,ipAddress="203.0.113.2:42001")]
++match=dict(type="get-ticket-resp",matchId="local-1",isHost=True,players=players,
++           stages=[1,2,3],rules={"teams":False,"names":["blue","red"]})
++ack=dict(type="create-ticket-resp")
++def data(obj):
++    return json.dumps(obj,separators=(",",":")).encode()
++def parse(obj):
++    raw=data(obj) if isinstance(obj,dict) else obj
++    return client.parse(raw,len(raw))
++assert parse(match)==5
++for bad in [dict(match,players=players[:1]),dict(match,players=players*2),
++            dict(match,players=[dict(players[0],isLocalPlayer=True),players[1]]),
++            dict(match,players=[players[0],dict(players[1],uid="alien")]),
++            dict(match,players=[dict(players[0],port=1),players[1]]),
++            dict(match,players=[dict(players[0],ipAddress="256.0.0.1:65536"),players[1]]),
++            data(match)[:-1],data(match)+b'!',b'{"type":"get-ticket-resp","type":"a"}']:
++    assert parse(bad)==10, bad
++def exercise(mode,replies,expected,drop=False):
++    with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
++        sock.bind((loop,0))
++        sock.setblocking(False)
++        local=sock.getsockname()[1]
++        start=time.monotonic()
++        state=client.begin(100,local,port,mode,b"red",b"fake",f"127.0.0.1:{local}".encode())
++        assert state==1,state
++        sent=False
++        buf=c.create_string_buffer(1472)
++        while time.monotonic()-start<4:
++            now=100+int(1000*(time.monotonic()-start))
++            state=client.poll(now)
++            while True:
++                size=client.readTx(buf)
++                if not size: break
++                if drop: drop=False
++                else: sock.sendto(buf.raw[:size],(loop,port))
++            event=host.service(1)
++            if event.type==enet.EVENT_TYPE_RECEIVE:
++                assert event.channelID==0 and event.peer.address.port==local
++                req=json.loads(event.packet.data)
++                assert req["type"]=="create-ticket" and req["netcode"]==2
++                assert req["platform"]=="wii" and req["engine"]=="wii-native"
++                assert req["search"]==dict(mode=mode,connectCode=list("ＢＬＵＥ＃１".encode("shift_jis")) if mode==2 else [])
++                assert not sent
++                sent=True
++                for r in replies:
++                    event.peer.send(0,enet.Packet(data(r),enet.PACKET_FLAG_RELIABLE))
++                host.flush()
++            for _ in range(4):
++                try: payload,src=sock.recvfrom(1600)
++                except BlockingIOError: break
++                assert src==(loop,port)
++                assert client.writeRx(payload,len(payload))
++            if state>=5: break
++            if expected==7 and sent and not replies:
++                state=client.poll(now+5001)
++                break
++        assert sent and state==expected,(sent,state,expected)
++        assert client.endpoint()==(43002 if expected==5 else 0)
++        client.cancel()
++exercise(2,[ack,match],5,True)
++exercise(1,[dict(ack,error="denied")],9)
++exercise(2,[match],10)
++exercise(1,[ack,dict(type="get-ticket-resp",error="declined")],9)
++exercise(2,[],7)
++exercise(1,[ack,match],5)
++assert client.begin(0xffffff00,42001,port,2,b"red",b"fake",b"")==1
++assert client.poll(10000)==7
++client.cancel()
++assert client.poll(10001)==6
++print("PASS Direct, Unranked, loss, fragmentation, LAN, rejection, malformed replies, timeouts, cancel")
++# Run only with an isolated, local staging instance and disposable users.
++def staging_pair(red,blue,mm_port,mode):
++    client.matchId.restype=c.c_char_p
++    with tempfile.TemporaryDirectory() as d, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as sock:
++        user=Path(d)/"blue.json"
++        user.write_text(json.dumps(blue),encoding="utf8")
++        sock.bind((loop,0))
++        local=sock.getsockname()[1]
++        sock.setblocking(False)
++        assert red["connectCode"]=="RED#1" and blue["connectCode"]=="BLUE#1"
++        assert client.begin(100,local,mm_port,mode,red["uid"].encode(),red["playKey"].encode(),
++                            f"127.0.0.1:{local}".encode())==1
++        args=[root/"server/target/debug/mmclient.exe","search","--server",f"{loop}:{mm_port}",
++              "--user-json",user,"--lan-ip",loop,"--timeout-secs","12","--mode",
++              "direct" if mode==2 else "unranked"]
++        if mode==2: args+=["--code","RED#1"]
++        buf=c.create_string_buffer(1472)
++        start=time.monotonic()
++        with subprocess.Popen(args,stdout=subprocess.PIPE,stderr=subprocess.PIPE) as proc:
++            phases=[]
++            while time.monotonic()-start<13:
++                state=client.poll(100+int(1000*(time.monotonic()-start)))
++                if not phases or state!=phases[-1]: phases.append(state)
++                while True:
++                    size=client.readTx(buf)
++                    if not size: break
++                    sock.sendto(buf.raw[:size],(loop,mm_port))
++                for _ in range(4):
++                    try: payload,src=sock.recvfrom(1600)
++                    except BlockingIOError: break
++                    assert src==(loop,mm_port)
++                    assert client.writeRx(payload,len(payload))
++                if state>=5: break
++                time.sleep(0.002)
++            out,err=proc.communicate(timeout=15)
++            print("staging",mode,"states",phases,"mmclient exit",proc.returncode,flush=True)
++            if out and proc.returncode: print(json.loads(out).get("error"))
++            assert proc.returncode==0 and state==5
++            other=json.loads(out)
++            ticket=other["ticketResponse"]
++            assert ticket["matchId"]==client.matchId().decode()
++            assert client.peerPort()==other["localPort"]
++            assert any(p["uid"]==red["uid"] and p["ipAddress"]==f"{loop}:{local}" for p in ticket["players"])
++            print("PASS same match ID and both UDP endpoints",flush=True)
++            client.cancel()
 diff --git a/game-code/PPOnline/tests/test_wii_udp.py b/game-code/PPOnline/tests/test_wii_udp.py
 new file mode 100644
 index 0000000..7a47980

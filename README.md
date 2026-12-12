@@ -2,7 +2,7 @@
 
 Prototipo experimental de Project+ para Wii. Todavía no permite jugar en línea.
 
-El parche `wii-native.patch` contiene los cambios de compilación, el codificador de mensajes JSON para hello, Direct y Unranked y el transporte UDP experimental con sus pruebas en Windows. La carpeta `game-code` incluye los archivos modificados para revisarlos por separado.
+El parche `wii-native.patch` contiene los cambios de compilación, el codificador de mensajes JSON para hello, Direct y Unranked y el transporte UDP y el cliente ENet de búsqueda 1v1 con sus pruebas en Windows. La carpeta `game-code` incluye los archivos modificados para revisarlos por separado.
 
 ## Aplicar sobre el código original
 
@@ -12,7 +12,7 @@ Desde la raíz de este repositorio, con Git y un shell POSIX, ejecuta
 git clone https://github.com/sarahkittyy/brawlonline.net.git upstream
 cd upstream
 git switch -c wii-native 8a80bbbc37117056c940709a917b05b4c3c7bb7d
-git submodule update --init --recursive game-code/lib/BrawlHeaders
+git submodule update --init --recursive game-code/lib/BrawlHeaders dolphin/Externals/enet/enet
 git apply --check ../wii-native.patch
 git apply ../wii-native.patch
 python tools/gamecode/setup_toolchain.py
@@ -21,13 +21,13 @@ WII_NATIVE=1 sh game-code/build.sh
 
 Se requiere GNU Make. Para probar el codificador en Windows, ejecuta `python tests/test_wii_mm.py` desde `upstream/game-code/PPOnline`.
 
-El REL experimental aún usa el cargador de escritorio. No lo instales en la consola. Faltan ENet, la integración con el juego, el rollback y las pruebas de sincronización contra PC.
+El REL experimental aún usa el cargador de escritorio. No lo instales en la consola. Faltan la integración con el juego, el rollback y las pruebas de sincronización contra PC.
 
 ## Transporte y conexión
 
 Referencia de Melee en [yg-ranked](https://github.com/seiiimy/melee-wii-yougame/tree/682b5daf33576e7acc8e559a7184ef2038388048/wii/src/slippi). En so_mmws.h Slippi busca por WebSocket. En so_ygws.h YouGame maneja sesión, sala y candidatos. so_client.c coordina el paso a netplay. so_socket.h documenta las demoras de IOS y el uso de un único hilo para Wi-Fi.
 
-Brawl Online usa ENet para la búsqueda. No se envían credenciales de Melee ni mensajes de sus proveedores. El adaptador nuevo se limita a IPv4 y a un destino a la vez. No hay inicio automático ni una opción jugable en el menú.
+Brawl Online usa ENet para la búsqueda. No se envían credenciales de Melee ni mensajes de sus proveedores. El adaptador se limita a IPv4 y a un destino a la vez. No hay inicio automático ni una opción jugable en el menú.
 
 1. Cuando la red del juego esté disponible, iniciar startUdp desde el controlador de sesión. Consultar state hasta Searching o Failed.
 2. Un solo productor envía datagramas con send. El mismo controlador lee con receive y devuelve cada paquete con release. Hay cuatro espacios de 1472 bytes por sentido. Al llenarse la cola de envío, send devuelve false. Solo el hilo de red llama a DWC.
@@ -35,3 +35,32 @@ Brawl Online usa ENet para la búsqueda. No se envían credenciales de Melee ni 
 4. Llamar a stopUdp fuera del bucle de fotogramas antes de descargar el REL. Esperar el cierre antes de volver a iniciar.
 
 Desde game-code/PPOnline, ejecutar también `python tests/test_wii_udp.py`. La prueba usa el código C++ de las colas con sockets locales de Windows. No ejecuta el hilo de Wii ni comprueba DWC, NAT, la asignación de memoria de la consola, el servidor de pruebas o la sincronización de partidas.
+
+## Matchmaking 1v1
+
+El cliente compila cinco unidades del submódulo ENet 1.3.18 de Dolphin. El backend utiliza una reserva fija de 32 KiB y las colas de UDP. La conexión de ticket usa tres canales y JSON fiable por el canal 0. La sesión de presencia con hello es independiente y aún no está conectada.
+
+Con UDP en Searching, usar lookupBytes para el código Direct y llamar a beginTicket. Pasar milisegundos monotónicos a pollTicket en cada actualización. Al recibir create-ticket-resp el cliente espera get-ticket-resp. Valida los dos usuarios, los puertos de mando y la dirección rival. Si comparten IP pública, prefiere la dirección LAN anunciada. Tras vaciar la cola hacia el servidor, ticketResult devuelve el ID y el destino del rival. Matched no significa que se haya conectado el rival. Todavía falta la negociación P2P, establecer las reglas del encuentro y aplicar la configuración antes de jugar. Cerrar el transporte tras cancelar o fallar antes de volver a buscar.
+
+### Prueba local en Windows x64
+
+Usar Python 3.12 con pyenet 1.3.17 para el servidor simulado. El cliente utiliza el submódulo 1.3.18. Para la prueba de integración también se necesitan Rust y los binarios portátiles de PostgreSQL en run/postgres-portable/pgsql según server/README.md. Desde la raíz del código parcheado, ejecutar
+
+```sh
+python -m pip install pyenet==1.3.17
+(cd server && cargo build --locked -p accounts -p mm -p mmclient)
+cd game-code/PPOnline
+python tests/test_wii_mm.py
+python tests/test_wii_udp.py
+python tests/test_wii_staging.py
+```
+
+La última prueba ejecuta también test_wii_ticket.py, crea una base temporal y levanta accounts y mm en 127.0.0.1. Usa RED#1 y BLUE#1 desechables y el cliente Rust mmclient como segundo participante. Los puertos locales son 55479, 18184, 43314 y 43315. No usar credenciales reales.
+
+Resultados en PC con el código de Wii compilado para x64 y un adaptador de sockets de prueba
+
+- Direct y Unranked aceptados por el servidor original local. Coincidieron el matchId y ambos puertos UDP.
+- El servidor simulado cubre pérdida inicial, fragmentación, cancelación, rechazos y tiempos de espera.
+- REL nativo experimental de 372096 bytes. Solicitud de memoria de 371500 bytes según plugin_asks.py. reltool.py check pasó y el REL de escritorio conservó el SHA-256 original.
+
+Estas pruebas usan una clave de compilación sintética para Project+ y no ejecutan el juego, la interfaz de la Wii ni el cliente Dolphin. No prueban el servidor público o la compatibilidad entre tarjetas.

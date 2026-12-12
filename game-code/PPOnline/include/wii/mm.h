@@ -5,6 +5,8 @@ struct Identity {
     const char *version, *engineVersion, *game;
 };
 enum Request { Hello, Unranked, Direct };
+// Encode a normalized ASCII connect code into caller-owned bytes. Zero on failure.
+unsigned lookupBytes(const char* code, unsigned char* out, unsigned capacity);
 // Direct takes the full-width Shift-JIS lookup bytes from the keypad.
 // Returns JSON length excluding NUL, or zero. Discard the buffer on failure.
 unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
