@@ -24,17 +24,28 @@ static bool stagePath(const char* path,char (&tmp)[160]) {
     struct stat st;
     return stat(parent,&st)==0 && S_ISDIR(st.st_mode);
 }
-static bool eligible() {
-    bool missing=false;
-    for(const auto &asset:menuAssets) {
+// Count missing files separately from custom files and I/O conflicts.
+// Only the explicitly requested range can be staged.
+struct Plan {
+    unsigned missing=0,bytes=0;
+    const char *blocked=nullptr;
+    bool ready() const { return missing && !blocked; }
+};
+static Plan inspect(bool extra) {
+    Plan plan;
+    for(unsigned i=extra?coreMenuCount:0;i<(extra?totalMenuCount:coreMenuCount);++i) {
+        const auto &asset=menuAssets[i];
         if(absent(asset.path)) {
             char tmp[160];
-            if(!stagePath(asset.path,tmp)) return false;
-            missing=true;
+            if(!stagePath(asset.path,tmp)) { plan.blocked=asset.label; break; }
+            ++plan.missing;
+            plan.bytes+=asset.size;
+        } else if(!matches(asset.path,asset.digest)) {
+            plan.blocked=asset.label;
+            break;
         }
-        else if(!matches(asset.path,asset.digest)) return false;
     }
-    return missing;
+    return plan;
 }
 static bool restore(unsigned id) {
     const auto &asset=menuAssets[id];
@@ -64,10 +75,11 @@ static bool restore(unsigned id) {
     }
     return matches(asset.path,asset.digest);
 }
-static bool run() {
-    if(!eligible()) return false;
-    for(unsigned i=0;i<sizeof(menuAssets)/sizeof(menuAssets[0]);++i)
+static bool run(bool extra=false) {
+    if(!inspect(extra).ready()) return false;
+    for(unsigned i=extra?coreMenuCount:0;i<(extra?totalMenuCount:coreMenuCount);++i)
         if(!restore(i)) return false;
-    return !checkMenus();
+    auto finalPlan=inspect(extra);
+    return !finalPlan.missing && !finalPlan.blocked && !checkMenus();
 }
 }
