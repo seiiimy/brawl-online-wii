@@ -10,3 +10,11 @@ fallthrough = true
 [[kv_namespaces]]
 binding = "REPORTS"
 id = "YOUR_PRIVATE_REPORT_KV_ID"
+
+[[durable_objects.bindings]]
+name = "RELEASES"
+class_name = "WiiPublisher"
+
+[[migrations]]
+tag = "publisher-v1"
+new_sqlite_classes = ["WiiPublisher"]

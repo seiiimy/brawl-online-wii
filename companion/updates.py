@@ -4,6 +4,7 @@ import ctypes, hashlib, json, os, subprocess, sys
 from console_check import BASE, VERSION, atomic
 
 PIN=bytes.fromhex("dee4d2abf0f5630111a2abfe76985765acc258d3c8113c362f2b0da0b377124c721819982eb084a283923cffe267a0966350d2c155fe4eb0836dd0bb8f0531ba")
+HOSTED=bytes.fromhex("355ece57aa47246720708a3d5303e36c3e65d248e18aa982152195f22ec2eb3ecc0a264fb77c537ba58b6b63cf84299e09fed54dcfdf06fa3f36bff24e829d1d")
 REPO="repos/seiiimy/brawl-online-wii/releases"
 CHANNEL="wii-321-"
 NAMES={b"BWC1":"checker.bwc",b"BWG1":"game.bwg"}
@@ -26,7 +27,7 @@ def verify_signature(data):
     try:
         if lib.BCryptOpenAlgorithmProvider(ctypes.byref(alg),"ECDSA_P256",None,0):
             raise ValueError("Windows signature provider unavailable")
-        blob=b"ECS1\x20\0\0\0"+PIN
+        blob=b"ECS1\x20\0\0\0"+(HOSTED if data[:4]==b"BWC1" and v>=12 else PIN)
         if lib.BCryptImportKeyPair(alg,None,"ECCPUBLICBLOB",ctypes.byref(key),blob,len(blob),0):
             raise ValueError("Invalid public key")
         if lib.BCryptVerifySignature(key,None,h,len(h),data[8:72],64,0):

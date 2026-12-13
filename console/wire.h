@@ -50,8 +50,11 @@ inline bool signedBuild(const Byte* reply,unsigned n,unsigned current,bool game=
     mbedtls_ecp_point_init(&pub);
     mbedtls_mpi_init(&r);
     mbedtls_mpi_init(&s);
+    // The hosted signer can advance only the checker after the root-signed bridge.
+    static constexpr Byte HostedCheck[]={4,53,94,206,87,170,71,36,103,32,112,138,61,83,3,227,108,62,101,210,72,225,138,169,130,21,33,149,242,46,194,235,62,204,10,38,79,183,124,83,123,165,139,107,99,207,132,41,158,9,254,213,77,207,223,6,250,63,54,191,242,78,130,157,29};
+    const Byte* pin=(!game && load(reply+4)>=12)?HostedCheck:CheckPublic;
     ok=!mbedtls_ecp_group_load(&group,MBEDTLS_ECP_DP_SECP256R1) &&
-       !mbedtls_ecp_point_read_binary(&group,&pub,CheckPublic,sizeof CheckPublic) &&
+       !mbedtls_ecp_point_read_binary(&group,&pub,pin,sizeof CheckPublic) &&
        !mbedtls_ecp_check_pubkey(&group,&pub) &&
        !mbedtls_mpi_read_binary(&r,reply+20,32) &&
        !mbedtls_mpi_read_binary(&s,reply+52,32) &&
