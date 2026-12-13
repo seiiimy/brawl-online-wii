@@ -16,6 +16,7 @@ static int mediaStat(const char *name,struct stat *entry) {
 #include "media.h"
 #undef stat
 #include <assert.h>
+#include <initializer_list>
 int main(int argc,char **argv) {
     assert(argc==2);
     assert(media::layout("sd:/wbfs/RSBE01/RSBE01.iso",false));
@@ -49,7 +50,17 @@ int main(int argc,char **argv) {
     media::Scan hidden,named,duplicate;
     budget=256;
     assert(media::scan("fixtures/hidden",budget,hidden)==media::US);
-    assert(!hidden.autoName && hidden.sizesOk==1 && !hidden.partial);
+    assert(hidden.anyName && !hidden.autoName && hidden.sizesOk==1 && !hidden.partial);
+    for(const char* path:{"fixtures/no_match","fixtures/lower"}) {
+        media::Scan info;
+        budget=256;
+        assert(media::scan(path,budget,info)==media::US);
+        assert(!info.anyName && !info.autoName && !info.partial && info.sizesOk==1);
+    }
+    media::Scan unplugged;
+    budget=256;
+    assert(media::scan("fixtures/absent",budget,unplugged)==media::Unknown);
+    assert(unplugged.unavailable && unplugged.partial);
     budget=256;
     assert(media::scan("fixtures/named",budget,named)==media::US);
     assert(named.autoName && named.sizesOk==1 && !named.partial);

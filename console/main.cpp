@@ -131,6 +131,8 @@ static const char *spaceIssue(unsigned bytes,unsigned files) {
 static bool syncPart(int fd) { return fsync(fd)==0; }
 #include "guard.h"
 static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len,unsigned attempt) {
+    unsigned total=menuAssets[id].size;
+    if(!total || pos>total || len>total-pos) return false;
     Byte msg[64]={};
     memcpy(msg,"BWM1",4);
     wire::store(msg+4,321);
@@ -144,7 +146,15 @@ static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len,unsigned attempt
     ui::draw("Keep power on. Do not remove the SD.");
     ui::percent=-1;
     if(attempt) usleep(250000u*attempt);
-    return direct::request(msg) && wire::load(reply+4)==pos && wire::load(reply+16)==len;
+    if(!direct::request(msg) || wire::load(reply+4)!=pos || wire::load(reply+16)!=len)
+        return false;
+    unsigned now=pos+len;
+    snprintf(ui::game,sizeof ui::game,"%s %u/%u KB",menuAssets[id].label,
+             (now+1023)/1024,(total+1023)/1024);
+    ui::percent=int(100ull*now/total);
+    ui::draw("Received. Checking file data...");
+    ui::percent=-1;
+    return true;
 }
 #include "repair.h"
 static void syncLab(const bench::Metrics& m,bool game=false) {
@@ -265,7 +275,7 @@ static bool sendDiagnostic(const bench::Metrics& m,unsigned reason) {
     ui::draw("Sending a tester report...");
     bool ok=direct::request(msg) && wire::load(reply+16)==0;
     if(ok) snprintf(ui::report,sizeof ui::report,"Report sent. Receipt %08x",wire::load(msg+12));
-    else snprintf(ui::report,sizeof ui::report,"Report failed. Press B to try again.");
+    else snprintf(ui::report,sizeof ui::report,"Report failed. B then 1/X flags an issue.");
     return ok;
 }
 // Only query drive cover state. No spin-up, reset, IOS reload or title reads.
@@ -291,14 +301,14 @@ static void findMedia() {
     ui::draw("Reading USB headers and part sizes...");
     auto drive=media::scan("usb:/",usbBudget,usbInfo);
     ui::usbAutoMiss=loadmethod::suggestUsb(method,usbInfo.copies,usbInfo.sizesOk,
-                                          usbInfo.partial,usbInfo.autoName);
+                                          usbInfo.partial,usbInfo.anyName);
     ui::sdInfo=sdInfo.summary(card);
     ui::usbInfo=usbInfo.summary(drive);
     bool loaderOk=matches(sdlaunch::source,sdlaunch::loaderHash);
     ui::loader=guard::absent(guard::app)?"Launcher missing":
         loaderOk?"3.2.1 loader matches":"Loader missing or changed";
     ui::autoInfo=loadmethod::guidance(method,usbInfo.copies,usbInfo.sizesOk,
-                                      usbInfo.partial,usbInfo.autoName);
+                                      usbInfo.partial,usbInfo.autoName,usbInfo.anyName,usbInfo.unavailable);
     const char *disc=discPresence();
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
@@ -325,9 +335,11 @@ static void findMedia() {
 // A manual retry reuses the timing result. Do not resend launch telemetry,
 // rewrite last.txt or repeat the paired PC fallback on button presses.
 static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+    updateIssue=nullptr;
+    ui::context=ui::controls=nullptr;
     ui::report[0]=0;
     ui::allowDetails=ui::details=false;
-    ui::refresh=ui::usbAutoMiss=ui::verified=ui::showScan=false;
+    ui::refresh=ui::usbAutoMiss=ui::verified=false;
     ui::pc[0]=ui::game[0]=ui::sources[0]=0;
     ui::guardHint=sdHint=menuIssue=nullptr;
     offerSd=false;
@@ -348,7 +360,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         if(!m.failures && !cloudCheck(m) && first && exists("pair.bin")) {
             syncLab(m);
             if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
-            else syncLab(m,true);
+            else if(!updateIssue) syncLab(m,true);
         }
         if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
     } else {
@@ -387,19 +399,32 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     bool canRepair=proposal.ready();
     bool canScan=ui::verified;
     bool restored=false,confirmGuard=false,attemptedWrite=false;
-    bool canGuard=canScan && guard::absent(guard::backup) && guard::stock();
+    bool launcherMissing=canScan && guard::absent(guard::app);
+    bool guardFailed=false;
+    bool canGuard=canScan && !launcherMissing && guard::absent(guard::backup) && guard::stock();
     if(ui::guardHint) canGuard=false;
     else ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
-    ui::showScan=canScan;
+    const bool canReport=sd && !ui::restart;
     auto finish=[&](){
+        ui::context=canRepair?"Only missing files will be restored.":nullptr;
+        ui::controls=!canReport?"HOME / START   Exit":
+            canRepair && extra?"B   Cancel      HOME / START   Exit":
+            canScan && !canRepair?"B   Reports     2/Y   Menus     HOME/START   Exit":
+            "B   Reports      HOME / START   Exit";
         ui::allowDetails=ui::sources[0] && !canRepair && !confirmGuard && !attemptedWrite;
         ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
         ui::draw(ui::restart?"Exit and open Wii Check again.":
             restored?"Reopen Wii Check to finish.":
-            canRepair && extra?"A: Restore missing files   B: Cancel":
+            canRepair && extra?"A: Restore extra menu files":
             canRepair?"A: Restore missing menu files online":
             ui::verified && sdHint?sdHint:
-            ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
+            guardFailed?"Reopen Wii Check before Play.":
+            launcherMissing?"Check Project+ on SD before Play.":
+            updateIssue?"Review the update error before Play.":
+            ui::verified?"Homebrew Channel > Project+ Launcher":
+            !sd?"Check SD and reopen Wii Check.":
+            m.failures?"Restart Wii and run the check again.":
+            "Check the messages above before Play.",true);
     };
     finish();
     bool options=false;
@@ -407,6 +432,9 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
+        // A simultaneous cancel must never confirm a write or enable reports.
+        bool cancel=(w&WPAD_BUTTON_B) || (p&PAD_BUTTON_B);
+        if(cancel) {w=WPAD_BUTTON_B;p=0;}
         if(ui::details) {
             if((w&(WPAD_BUTTON_B|WPAD_BUTTON_1)) || (p&(PAD_BUTTON_B|PAD_BUTTON_X))) {
                 ui::details=false;
@@ -433,6 +461,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 ui::draw("Installing launcher fix. Keep power on.");
                 attemptedWrite=true;
                 bool ok=guard::install();
+                guardFailed=!ok;
+                launcherMissing=guard::absent(guard::app);
                 ui::report[0]=0;
                 ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Wii Check.";
                 finish();
@@ -440,8 +470,10 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         } else if(canGuard && !options && !canRepair && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))) {
             ui::allowDetails=ui::refresh=false;
             confirmGuard=true;
-            snprintf(ui::report,sizeof ui::report,"A: Back up and replace launcher   B: Cancel");
-            ui::draw("Update will exit to Homebrew.",true);
+            ui::context="This changes Update only. Play stays the same.";
+            ui::controls="B   Cancel      HOME / START   Exit";
+            snprintf(ui::report,sizeof ui::report,"Update will exit to Homebrew.");
+            ui::draw("A: Back up and replace launcher",true);
         } else if(offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             offerSd=false;
             attemptedWrite=true;
@@ -454,17 +486,16 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             describePlan();
             if(proposal.ready()) {
                 extra=canRepair=true;
-                ui::showScan=false;
             }
             finish();
         } else if(extra && canRepair && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
             extra=canRepair=false;
-            ui::showScan=true;
             ui::note(true,"Cancelled. Files kept.");
             finish();
         } else if(canRepair && !options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             canRepair=false;
-            canScan=ui::showScan=false;
+            canScan=canGuard=false;
+            ui::guardHint=nullptr;
             ui::draw("Rechecking SD before repair...");
             attemptedWrite=true;
             const char *error=compatible()?repair::run(proposal):"Base changed";
@@ -473,12 +504,14 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Wii Check.",error);
             else ui::note(true,"Menu verified. Exit and reopen.");
             finish();
-        } else if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
+        } else if(canReport && cancel) {
             options=!options;
             if(options) {
                 ui::allowDetails=ui::refresh=false;
-                snprintf(ui::report,sizeof ui::report,"Send versions + check counts to developers.");
-                ui::draw(ui::consent?"A: Stop auto reports     1/X: Flag a game issue":"A: Auto reports on     1/X: Flag a game issue",true);
+                ui::context="Tester reports are optional.";
+                ui::controls="B   Back      HOME / START   Exit";
+                snprintf(ui::report,sizeof ui::report,"Sends versions and check counts.");
+                ui::draw(ui::consent?"A: Stop auto reports    1/X: Send issue":"A: Enable & send    1/X: Send issue",true);
             } else {ui::report[0]=0;finish();}
         } else if(options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             bool ok=(ui::consent?remove("reports.opt")==0:writeExact("reports.opt",(const Byte*)"YES1",4));

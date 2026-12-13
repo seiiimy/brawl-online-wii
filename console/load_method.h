@@ -10,6 +10,8 @@ static const char* heading="Project+   /   Wii";
 // Read only the simple elements used by Project+ 3.2.1. Reject unsupported
 // syntax instead of guessing a setting from a comment or Dolphin section.
 static Mode parse(const char* p) {
+    // TinyXML2 accepts a UTF-8 BOM written by desktop editors.
+    if(!strncmp(p,"\xef\xbb\xbf",3)) p+=3;
     char stack[16][48];
     unsigned depth=0;
     bool root=false,launcher=false,config=false,global=false,wii=false;
@@ -81,18 +83,21 @@ static Mode parse(const char* p) {
     return seen[1]?overrideMode:common;
 }
 
-inline bool suggestUsb(Mode mode,unsigned copies,unsigned sized,bool partial,bool named) {
-    return mode==Auto && copies==1 && sized==1 && !partial && !named;
+inline bool suggestUsb(Mode mode,unsigned copies,unsigned sized,bool partial,bool anyName) {
+    return mode==Auto && copies==1 && sized==1 && !partial && !anyName;
 }
 
-inline const char* guidance(Mode mode,unsigned copies,unsigned sized,bool partial,bool named) {
+inline const char* guidance(Mode mode,unsigned copies,unsigned sized,bool partial,
+                            bool named,bool anyName=false,bool unavailable=false) {
     if(mode==Unknown) return "Check Settings > Load Method.";
     if(mode==Disc) return "Disc selected. USB not selected.";
+    if(unavailable) return mode==USB?"Check USB connection, then retry.":"No USB access. Check disc or drive.";
     if(partial) return "USB scan incomplete. Check drive.";
     if(!copies) return mode==USB?"USB selected. No US image found.":"Auto. No US image found on USB.";
     if(copies>1) return "Multiple images. Check selection.";
     if(!sized) return "Check image size and split parts.";
     if(mode==USB) return "USB selected. Auto filter unused.";
+    if(!named && anyName) return "Auto matched another USB entry.";
     return named?"Auto name matches. Boot untested.":"Auto may miss USB. Try USB mode.";
 }
 

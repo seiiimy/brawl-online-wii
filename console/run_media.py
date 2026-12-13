@@ -19,11 +19,13 @@ with tempfile.TemporaryDirectory() as scratch:
         f.write(b"WBFS" + bytes(4) + bytes([9,21,0,0,1]))
         f.seek(512)
         f.write(header)
-    for case in ("hidden", "named", "duplicate"):
+    for case in ("hidden", "named", "duplicate", "no_match", "lower"):
         wbfs = root / case / "wbfs"
-        (wbfs / "RSBE01").mkdir(parents=True)
-        location = wbfs / ("title" if case == "hidden" else "RSBE01")
-        location.mkdir(exist_ok=True)
+        if case == "hidden":
+            (wbfs / "RSBE01").mkdir(parents=True)
+        folder = {"hidden":"title", "no_match":"title", "lower":"rsbe01"}.get(case, "RSBE01")
+        location = wbfs / folder
+        location.mkdir(parents=True, exist_ok=True)
         with (location / "game.wbfs").open("wb") as f:
             f.write(b"WBFS" + (64).to_bytes(4, "big") + bytes([9,15,0,0,1]))
             f.seek(512)

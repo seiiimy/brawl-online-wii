@@ -19,16 +19,17 @@ Byte reply[64]={},channel[32]={};
 namespace bench { struct Metrics {unsigned count=120,savePeak=0,loadPeak=0,failures=0;}; }
 namespace media { enum { None }; int sdState=0; }
 namespace ui {
-bool details,allowDetails,verified,usbAutoMiss,refresh,showScan,restart,consent=true;
+bool details,allowDetails,verified,usbAutoMiss,refresh,restart,consent=true;
 char game[100],pc[100],sources[96],report[96];
-const char *guardHint,*autoInfo="Auto";
-void draw(const char*,bool=false){}
+const char *context,*controls,*guardHint,*autoInfo="Auto";
+const char *action;
+void draw(const char* text,bool=false){action=text;}
 void note(bool g,const char *s){snprintf(g?game:pc,100,"%s",s);}
 }
 namespace guard {
 const char *app="app",*backup="backup",*fixed="";
 bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6;}
-bool install(){assert(false);return false;} bool recover(){return mode==5;}
+bool install(){assert(mode==8);return false;} bool recover(){return mode==5;}
 }
 namespace sdlaunch {bool install(){assert(false);return false;}}
 namespace repair {
@@ -40,19 +41,19 @@ namespace direct {
 int stage=4;
 bool pull(bool game,unsigned){
     reply[4]=game?3:10;
-    reply[16]=(!game && mode==2)||(game && mode==3);
+    reply[16]=(!game && (mode==2 || mode==9))||(game && mode==3);
     return mode!=1 && !(game && mode==4);
 }
 }
 const char* updateIssue=nullptr;
-bool apply(unsigned,Byte*){return true;}
+bool apply(unsigned,Byte*){if(mode==9){updateIssue="Backup exists."; return false;} return true;}
 bool compatible(){return true;}
 bool exists(const char*){return false;}
 bool matches(const char*,const char*){return true;}
 bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}
 bool installGame(unsigned,unsigned){return false;}
 unsigned gameVersion(){return 3;}
-void findMedia(){ui::sources[0]=1;}
+void findMedia(){ui::sources[0]=1; offerSd=mode==7;}
 const char *checkMenus(){return nullptr;}
 void syncLab(const bench::Metrics&,bool=false){++lan;}
 void sendDiagnostic(const bench::Metrics&,unsigned){++reports;}
@@ -84,9 +85,22 @@ int main(){
     assert(!run(0,32,8,1) && ui::details);
     assert(!run(0,32,2,1) && ui::details);
     assert(!run(0,32,32,1) && !ui::details);
+    assert(run(0,4,8|16,2)); // B wins over A in launcher confirmation
+    assert(run(0,64,8|(16<<8),2)); // mixed controllers cancel menu repair
+    assert(run(7,8|16,16,2)); // no SD install
+    assert(run(0,16,8|16,2)); // no report opt-in
+    assert(!run(2,16,8) && !strstr(ui::controls,"Reports"));
+    assert(!run(0,4,1) && strstr(ui::controls,"Cancel") && strstr(ui::action,"Back up"));
+    assert(!run(0,16,1) && strstr(ui::controls,"Back"));
+    assert(!run(0,64,1) && strstr(ui::controls,"Cancel"));
+    indexKey=0;buttons[0]=1;
+    assert(!checkScreen(false,{},false) && !strstr(ui::controls,"Reports") && strstr(ui::action,"SD"));
     assert(reports==1 && lan==0);
     assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
-    assert(!run(6,1) && strstr(ui::guardHint,"missing"));
+    assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
+    assert(!run(8,4,8,1) && strstr(ui::action,"before Play"));
+    assert(!run(9,1) && strstr(ui::action,"update error"));
+    assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }
 """
 parser=argparse.ArgumentParser(description=__doc__)

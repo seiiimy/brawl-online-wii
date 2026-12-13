@@ -19,6 +19,11 @@ int main(int argc,char** argv) {
     assert(config("<global></wii>")==Unknown);
     assert(config("<!DOCTYPE x><wii/>")==Unknown);
     assert(parse("")==Unknown);
+    assert(parse("\xef\xbb\xbf<root><launcher><config><wii><loadMethod>USB</loadMethod></wii></config></launcher></root>")==USB);
+    assert(parse("\xef\xbb")==Unknown);
+    assert(config("<wii><loadMethod>auto</loadMethod><loadMethod>usb</loadMethod></wii>")==Unknown);
+    assert(config("<global/><wii><loadMethod>uSb</loadMethod></wii>")==USB);
+    assert(config("<global/><wii><loadMethod> usb </loadMethod></wii>")==Unknown);
     assert(scan("missing-config-does-not-exist")==Unknown);
     for(Mode m:{Auto,Disc,USB,Unknown}) {
         assert(suggestUsb(m,1,1,false,false)==(m==Auto));
@@ -28,6 +33,8 @@ int main(int argc,char** argv) {
         assert(!suggestUsb(m,1,0,false,false));
         assert((strstr(guidance(m,1,1,false,false),"Try USB")!=nullptr)==(m==Auto));
     }
+    assert(strstr(guidance(Auto,1,1,false,false,true),"another"));
+    assert(strstr(guidance(USB,0,0,true,false,false,true),"connection"));
     assert(strstr(guidance(USB,1,1,false,false),"USB selected"));
     assert(strstr(guidance(Auto,1,0,false,false),"split parts"));
     assert(!strcmp(heading,"Load Method: Unknown"));
