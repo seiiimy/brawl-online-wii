@@ -49,6 +49,7 @@ static char sources[96],diag[96],pc[100],game[100];
 static bool restart=false,refresh=false,usbAutoMiss=false;
 static bool verified=false;
 static bool consent=false,details=false,allowDetails=false;
+static const char *boot="Launcher / loader";
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
 static int percent=-1;
 static char report[96];
@@ -129,7 +130,7 @@ static void draw(const char* action,bool done=false) {
         box(180,20,460,72,Page);
         line(188,27,"Before Play",233,true);
         line(188,59,"Local checks only. Game launch untested.",205);
-        names[0]="SD image"; names[1]="USB image"; names[2]="Launcher / loader";
+        names[0]="SD image"; names[1]="USB image"; names[2]=boot;
         messages[0]=sdInfo; messages[1]=usbInfo; messages[2]=loader;
     }
     for(int k=0;k<3;k++) {

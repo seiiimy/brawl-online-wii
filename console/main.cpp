@@ -289,6 +289,8 @@ static const char *discPresence() {
     if(rc!=1) return "?";
     return (out[0]&2)?"in":"-";
 }
+#include "play_check.h"
+static playcheck::Result play;
 static bool offerSd=false;
 static const char* sdHint=nullptr;
 static void findMedia() {
@@ -304,15 +306,17 @@ static void findMedia() {
                                           usbInfo.partial,usbInfo.anyName);
     ui::sdInfo=sdInfo.summary(card);
     ui::usbInfo=usbInfo.summary(drive);
-    bool loaderOk=matches(sdlaunch::source,sdlaunch::loaderHash);
-    ui::loader=guard::absent(guard::app)?"Launcher missing":
-        loaderOk?"3.2.1 loader matches":"Loader missing or changed";
+    play=playcheck::inspect();
+    bool loaderOk=play.loaderOk;
+    ui::boot=play.boot;
+    ui::loader=play.loader;
+    if(play.issue) ui::usbAutoMiss=false;
     ui::autoInfo=loadmethod::guidance(method,usbInfo.copies,usbInfo.sizesOk,
                                       usbInfo.partial,usbInfo.autoName,usbInfo.anyName,usbInfo.unavailable);
     const char *disc=discPresence();
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
-    if(!ui::verified) return;
+    if(!ui::verified || play.issue) return;
     if(sdInfo.partial) { sdHint="SD scan incomplete. Check SD."; return; }
     if(sdInfo.copies>1) { sdHint="Multiple SD copies. No selection."; return; }
     switch(media::sdState) {
@@ -342,6 +346,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     ui::refresh=ui::usbAutoMiss=ui::verified=false;
     ui::pc[0]=ui::game[0]=ui::sources[0]=0;
     ui::guardHint=sdHint=menuIssue=nullptr;
+    play={};
     offerSd=false;
     media::sdState=media::None;
     if(sd) {
@@ -397,17 +402,20 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         describePlan();
     }
     bool canRepair=proposal.ready();
-    bool canScan=ui::verified;
+    bool canScan=ui::verified && !play.issue;
+    bool confirmPlay=false,playFinished=false;
     bool restored=false,confirmGuard=false,attemptedWrite=false;
-    bool launcherMissing=canScan && guard::absent(guard::app);
+    bool launcherMissing=ui::sources[0] && guard::absent(guard::app);
     bool guardFailed=false;
-    bool canGuard=canScan && !launcherMissing && guard::absent(guard::backup) && guard::stock();
-    if(ui::guardHint) canGuard=false;
-    else ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
+    bool canGuard=canScan && !launcherMissing && guard::absent(playcheck::archived) &&
+        guard::absent(guard::backup) && guard::stock();
+    if(play.issue) {ui::guardHint=play.issue; canGuard=false;}
+    else if(ui::guardHint) canGuard=false;
+    else ui::guardHint=canGuard?"Launcher OK. + / Z fixes Update only.":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
     const bool canReport=sd && !ui::restart;
     auto finish=[&](){
         ui::context=canRepair?"Only missing files will be restored.":nullptr;
-        ui::controls=!canReport?"HOME / START   Exit":
+        ui::controls=playFinished || !canReport?"HOME / START   Exit":
             canRepair && extra?"B   Cancel      HOME / START   Exit":
             canScan && !canRepair?"B   Reports     2/Y   Menus     HOME/START   Exit":
             "B   Reports      HOME / START   Exit";
@@ -417,10 +425,13 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             restored?"Reopen Wii Check to finish.":
             canRepair && extra?"A: Restore extra menu files":
             canRepair?"A: Restore missing menu files online":
+            playFinished?"Reopen Wii Check before Play.":
+            play.issue && ui::allowDetails?"Check Project+ before Play. 1 / X: Details":
             ui::verified && sdHint?sdHint:
             guardFailed?"Reopen Wii Check before Play.":
             launcherMissing?"Check Project+ on SD before Play.":
             updateIssue?"Review the update error before Play.":
+            play.action==playcheck::RestoreOriginal && ui::allowDetails?"1 / X: Review original launcher backup":
             ui::verified?"Homebrew Channel > Project+ Launcher":
             !sd?"Check SD and reopen Wii Check.":
             m.failures?"Restart Wii and run the check again.":
@@ -432,13 +443,41 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
+        if(playFinished) { VIDEO_WaitVSync(); continue; }
         // A simultaneous cancel must never confirm a write or enable reports.
         bool cancel=(w&WPAD_BUTTON_B) || (p&PAD_BUTTON_B);
         if(cancel) {w=WPAD_BUTTON_B;p=0;}
+        if(confirmPlay) {
+            if(cancel) {
+                confirmPlay=false;
+                finish();
+            } else if((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A)) {
+                confirmPlay=false;
+                attemptedWrite=true;
+                canGuard=canScan=offerSd=false;
+                ui::draw("Restoring files. Keep power on.");
+                bool ok=playcheck::restore(play.action);
+                ui::guardHint=ok?"File restored and verified. Skip Update.":"Restore failed. Check SD before Play.";
+                ui::report[0]=0;
+                playFinished=true;
+                finish();
+            }
+            VIDEO_WaitVSync();
+            continue;
+        }
         if(ui::details) {
             if((w&(WPAD_BUTTON_B|WPAD_BUTTON_1)) || (p&(PAD_BUTTON_B|PAD_BUTTON_X))) {
                 ui::details=false;
                 finish();
+            } else if(play.action!=playcheck::None && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+                confirmPlay=true;
+                ui::allowDetails=false;
+                ui::details=false;
+                ui::controls="B   Cancel      HOME / START   Exit";
+                bool loader=play.action==playcheck::RestoreLoader;
+                ui::context=loader?"Copy verified loader from Brawl SD Test?":"Save current launcher and restore original?";
+                snprintf(ui::report,sizeof ui::report,"%s",loader?"Original copy stays in SD Test.":"Skip Project+ Update after restore.");
+                ui::draw(loader?"A: Restore missing loader.dol":"A: Back up and restore original boot.dol",true);
             }
             VIDEO_WaitVSync();
             continue;
@@ -447,7 +486,9 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
            ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
             ui::refresh=false;
             ui::details=true;
-            ui::draw(ui::autoInfo,true);
+            ui::draw(play.action==playcheck::RestoreLoader?"A: Review loader restore":
+                play.action==playcheck::RestoreOriginal?"A: Review original launcher restore":
+                play.issue?"Keep files. Check Project+ 3.2.1 on SD.":ui::autoInfo,true);
             VIDEO_WaitVSync();
             continue;
         }
@@ -474,7 +515,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             ui::controls="B   Cancel      HOME / START   Exit";
             snprintf(ui::report,sizeof ui::report,"Update will exit to Homebrew.");
             ui::draw("A: Back up and replace launcher",true);
-        } else if(offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+        } else if(!play.issue && offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             offerSd=false;
             attemptedWrite=true;
             ui::draw("Adding a separate SD test app...");
@@ -539,7 +580,8 @@ int main() {
     VIDEO_Flush(); VIDEO_WaitVSync();
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();
     PAD_Init(); WPAD_Init();
-    bool sd=fatInitDefault() && chdir(root)==0;
+    bool mounted=fatInitDefault();
+    bool sd=mounted && chdir(root)==0;
     if(sd) {
         ui::themed=readExact("theme.bin",(Byte*)ui::custom,sizeof ui::custom);
         if(ui::themed) for(auto& g:ui::custom) if(g[0]<1 || g[0]>25) ui::themed=false;
@@ -555,6 +597,15 @@ int main() {
         m.count,m.failures,unsigned(ticks_to_microsecs(m.loadPeak)));
     bool first=true;
     while(checkScreen(sd,m,first)) first=false;
-    if(sd) {chdir("sd:/");fatUnmount("sd:");}
+    // Release both volumes scanned by fatInitDefault before returning to Homebrew.
+    if(mounted) {
+        chdir("sd:/");
+        fatUnmount("usb:");
+        fatUnmount("sd:");
+    }
+    WPAD_Shutdown();
+    VIDEO_SetBlack(true);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
     return 0;
 }
