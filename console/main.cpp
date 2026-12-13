@@ -229,7 +229,7 @@ int main() {
         unsigned installed=gameVersion();
         if(installed && installed!=~0u) {
             ui::verified=true;
-            snprintf(ui::game,sizeof ui::game,"Game %u verified on SD. Menu test only.",installed);
+            snprintf(ui::game,sizeof ui::game,"Plugin %u OK. Brawl needs disc or USB.",installed);
         } else if(!installed) {
             ui::note(true,"Plugin missing. Check internet and retry.");
         } else ui::note(true,"Plugin unverified. Files kept.");
