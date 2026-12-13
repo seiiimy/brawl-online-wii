@@ -6,6 +6,7 @@
 #include <stdio.h>
 #include <unistd.h>
 #include <malloc.h>
+#include "media.h"
 #include "bench.h"
 #include "wire.h"
 
@@ -175,6 +176,28 @@ static bool sendDiagnostic(const bench::Metrics& m,unsigned reason) {
     else snprintf(ui::report,sizeof ui::report,"Report failed. Press B to try again.");
     return ok;
 }
+// Only query drive cover state. No spin-up, reset, IOS reload or title reads.
+static const char *discPresence() {
+    alignas(32) static const char device[]="/dev/di";
+    alignas(32) unsigned int in[8]={},out[8]={};
+    int fd=IOS_Open(device,2);
+    if(fd<0) return "?";
+    int rc=IOS_Ioctl(fd,0x88,in,sizeof in,out,sizeof out);
+    IOS_Close(fd);
+    if(rc!=1) return "?";
+    return (out[0]&2)?"in":"-";
+}
+static bool sdOnlyHint=false;
+static void findMedia() {
+    ui::draw("Checking SD, USB and disc...");
+    int sdBudget=512,usbBudget=512;
+    auto card=media::scan("sd:/",sdBudget);
+    auto drive=media::scan("usb:/",usbBudget);
+    const char *disc=discPresence();
+    snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
+             media::label(card),media::label(drive),disc);
+    sdOnlyHint=card==media::US && drive!=media::US && strcmp(disc,"in");
+}
 int main() {
     VIDEO_Init();
     GXRModeObj* mode=VIDEO_GetPreferredMode(nullptr);
@@ -234,8 +257,10 @@ int main() {
             ui::note(true,"Plugin missing. Check internet and retry.");
         } else ui::note(true,"Plugin unverified. Files kept.");
     }
+    if(sd && !ui::restart && !m.failures) findMedia();
     auto finish=[](){
         ui::draw(ui::restart?"Exit and open Wii Check again.":
+            ui::verified && sdOnlyHint?"SD image found. Use USB or a disc.":
             ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
     };
     finish();
