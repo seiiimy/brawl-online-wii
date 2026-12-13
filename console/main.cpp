@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include "media.h"
+#include "load_method.h"
 #include "bench.h"
 #include "wire.h"
 
@@ -267,6 +268,8 @@ static bool offerSd=false;
 static const char* sdHint=nullptr;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
+    loadmethod::scan();
+    ui::savedMethod=loadmethod::heading;
     int sdBudget=512,usbBudget=512;
     auto card=media::scan("sd:/",sdBudget);
     auto drive=media::scan("usb:/",usbBudget);
