@@ -14,8 +14,8 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download wii-321-g2-c6 -R "$GITHUB_REPOSITORY" -p BrawlWii-Mac-Manual.zip
-          echo '6a23cd051eb319656a7ea7cb6cc55b349ce1d2d988e4d18a47647c694f939158  BrawlWii-Mac-Manual.zip' | shasum -a 256 -c -
+          gh release download wii-321-g3-c9 -R "$GITHUB_REPOSITORY" -p BrawlWii-Mac-Manual.zip
+          echo '957d864f74870cfa6a26e6e83bce6920284b005b8f17f5a10ce5e973d5d9bb83  BrawlWii-Mac-Manual.zip' | shasum -a 256 -c -
           unzip -q BrawlWii-Mac-Manual.zip -d "Mac package"
       - name: Run the shipped helper in an empty test home
         run: |
@@ -23,8 +23,11 @@ jobs:
           export HOME="$RUNNER_TEMP/Temporary Home"
           mkdir -p "$HOME"
           test -x "./Prepare Wii SD.command"
+          test -x "./Prepare Brawl ISO.command"
+          bash -n "./Prepare Brawl ISO.command"
+          python3 -m py_compile brawl_sd.py
           "./Prepare Wii SD.command"
           cd "$HOME"/BrawlWii.*/"Project+ v3.2.1 (Wii Lite)"
           test -s apps/project+/loader.dol
           test -s Project+/RSBE01.GCT
-          echo '96697299af869928f5a4f3ccf39f6cd64aca715d642f5e28910c8b1ef891668e  apps/brawl-wii-check/boot.dol' | shasum -a 256 -c -
+          echo 'c8af19f85d41526f7c8ab8ec0889ddc84ac3fb2a24424318f1461b8380ad34c0  apps/brawl-wii-check/boot.dol' | shasum -a 256 -c -
