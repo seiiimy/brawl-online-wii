@@ -4,7 +4,7 @@ namespace ui {
 static unsigned int* target;
 static int stride,height;
 static unsigned char gray[480][640];
-static char diag[96],pc[100],game[100];
+static char sources[96],diag[96],pc[100],game[100];
 static bool restart=false;
 static bool verified=false;
 static bool consent=false;
@@ -47,8 +47,8 @@ static void draw(const char* action,bool done=false) {
     line(25,366,consent?"On":"Off",178);
     line(188,27,"Project+   /   Wii",233,true);
     line(188,59,done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
-    const char* names[]={"Rollback timing","Update service","Game update"};
-    const char* messages[]={diag,pc,game};
+    const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Update service","Game update"};
+    const char* messages[]={done && sources[0]?sources:diag,pc,game};
     for(int k=0;k<3;k++) {
         int y=93+71*k;
         box(186,y,430,64,10);
