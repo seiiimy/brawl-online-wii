@@ -1,0 +1,93 @@
+"""Run isolated host tests on the actual check screen with stub buttons and transport."""
+import argparse
+import subprocess
+import tempfile
+from pathlib import Path
+
+src=Path(__file__).with_name("main.cpp").read_text(encoding="utf8")
+cloud=src[src.index("static bool cloudCheck("):src.index("static bool sendDiagnostic(")]
+screen=src[src.index("static bool checkScreen("):src.index("int main()")]
+stubs=r"""
+#include <stdio.h>
+#include <string.h>
+#include <assert.h>
+using Byte=unsigned char;
+unsigned Build=10,mode=0,buttons[6],indexKey=0,reports=0,lan=0;
+const char *menuIssue=nullptr,*sdHint=nullptr;
+bool offerSd=false;
+Byte reply[64]={},channel[32]={};
+namespace bench { struct Metrics {unsigned count=120,savePeak=0,loadPeak=0,failures=0;}; }
+namespace media { enum { None }; int sdState=0; }
+namespace ui {
+bool verified,usbAutoMiss,refresh,showScan,restart,consent=true;
+char game[100],pc[100],sources[96],report[96];
+const char *guardHint;
+void draw(const char*,bool=false){}
+void note(bool g,const char *s){snprintf(g?game:pc,100,"%s",s);}
+}
+namespace guard {
+const char *app="",*backup="",*fixed="";
+bool stock(){return true;} bool absent(const char*){return true;}
+bool install(){assert(false);return false;} void recover(){}
+}
+namespace sdlaunch {bool install(){assert(false);return false;}}
+namespace repair {
+struct Plan {const char *reason=nullptr,*blocked=nullptr; unsigned missing=0,bytes=512;bool ready(){return missing>0;}};
+Plan inspect(bool){Plan p;p.missing=1;return p;} const char *run(Plan){assert(false);return "";}
+}
+namespace wire {unsigned load(Byte *p){return *p;}}
+namespace direct {
+int stage=4;
+bool pull(bool game,unsigned){
+    reply[4]=game?3:10;
+    reply[16]=(!game && mode==2)||(game && mode==3);
+    return mode!=1 && !(game && mode==4);
+}
+}
+bool apply(unsigned,Byte*){return true;}
+bool compatible(){return true;}
+bool exists(const char*){return false;}
+bool matches(const char*,const char*){return true;}
+bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}
+bool installGame(unsigned,unsigned){return false;}
+unsigned gameVersion(){return 3;}
+void findMedia(){}
+const char *checkMenus(){return nullptr;}
+void syncLab(const bench::Metrics&,bool=false){++lan;}
+void sendDiagnostic(const bench::Metrics&,unsigned){++reports;}
+enum {WPAD_BUTTON_HOME=1,WPAD_BUTTON_MINUS=2,WPAD_BUTTON_PLUS=4,WPAD_BUTTON_A=8,
+WPAD_BUTTON_B=16,WPAD_BUTTON_1=32,WPAD_BUTTON_2=64,PAD_BUTTON_START=1,
+PAD_TRIGGER_L=2,PAD_TRIGGER_Z=4,PAD_BUTTON_A=8,PAD_BUTTON_B=16,PAD_BUTTON_X=32,PAD_BUTTON_Y=64};
+void VIDEO_WaitVSync(){} void WPAD_ScanPads(){} void PAD_ScanPads(){}
+unsigned WPAD_ButtonsDown(int){assert(indexKey<6);return buttons[indexKey]&255;}
+unsigned PAD_ButtonsDown(int){return buttons[indexKey++]>>8;}
+"""
+tests=r"""
+static bool run(unsigned state,unsigned a,unsigned b=1,unsigned c=1,bool first=false){
+    mode=state;indexKey=0;buttons[0]=a;buttons[1]=b;buttons[2]=c;
+    ui::restart=false;
+    return checkScreen(true,{},first);
+}
+int main(){
+    assert(run(0,2,1,1,true) && reports==1 && strstr(ui::pc,"current"));
+    assert(run(1,2<<8) && ui::verified && strstr(ui::pc,"unavailable"));
+    assert(run(4,2) && ui::verified && strstr(ui::pc,"offline"));
+    assert(!run(3,1) && strstr(ui::pc,"failed") && ui::verified);
+    assert(!run(2,2) && ui::restart && !ui::refresh);
+    assert(!run(0,4,2)); // launcher confirmation
+    assert(!run(0,16,2)); // report settings
+    assert(!run(0,64,2)); // repair confirmation
+    assert(run(0,64,16,2)); // after cancellation
+    assert(reports==1 && lan==0);
+}
+"""
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--compiler",nargs="+",default=["g++"])
+args=parser.parse_args()
+with tempfile.TemporaryDirectory() as d:
+    host=Path(d)/"screen.cpp"
+    exe=Path(d)/"screen.exe"
+    host.write_text(stubs+cloud+screen+tests,encoding="utf8")
+    subprocess.run([*args.compiler,"-std=c++17","-Wall","-Werror",str(host),"-o",str(exe)],check=True,cwd=d)
+    subprocess.run([str(exe)],check=True,cwd=d)
+print("Update screen and input tests passed with simulated I/O.")
