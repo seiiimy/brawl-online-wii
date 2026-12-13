@@ -31,9 +31,14 @@ success. A changed resource blocks repair of its own group. The original four fi
 remain the only startup gate. Once verified, press Wii Remote 2 or GameCube
 Y to inspect 13 more screens. The scan only reads files. At the size prompt,
 press A to download missing entries or B to cancel. Another press of B on
-the normal screen opens report options. A temporary .bwpart left by a
-power loss also blocks publication. Keep the original card intact and check
-the backup. The Windows base repair remains separate.
+the normal screen opens report options. Check available SD space before confirming. If the connection
+drops, reopen Wii Check and repeat the selection. Each chunk has a local
+SHA-256 pin. The checker retries each request at most twice after the first
+attempt, syncs each accepted write and rechecks the approved file set and
+resume positions. Existing .bwpart bytes must be a sequence of complete
+verified blocks or the fully verified file. A torn, empty or changed partial
+blocks its group and stays on the card. Preserve the original and inspect
+the backup on the PC. This is not filesystem recovery. The Windows base repair remains separate.
 
 The worker requests fixed compressed ranges from the official Wii Lite
 archive, checks the decompressed length and digest, and sends at most 512 KiB
@@ -52,6 +57,10 @@ matching files.
 - Run worker/test_worker.mjs with Node 22+ from worker, then run test_assets.mjs
   against the complete official Lite archive. Verify redirect handling, 206
   responses and deflate-raw support on a staging Worker with the actual runtime.
+- On Windows run `py -3.12 console/run_repair_matrix.py LITE_ZIP` with
+  a C++17 MinGW compiler and bcrypt. The host harness uses temporary paths,
+  actual pinned bytes and 38 simulated network cut points. Test real power
+  loss, statvfs, fsync and SD performance separately on spare media.
 - Compile console/test_repair.cpp with assertions enabled, run only in a new
   empty scratch directory. Run console/run_media.py with the compiled host
   media test. Run the companion suite and packaged setup smoke.
