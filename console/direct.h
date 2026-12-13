@@ -77,12 +77,16 @@ static bool request(Byte* msg) {
     stage=7;
     if(len>wire::Max) return false;
     unsigned last=0;
+    const char *item=!memcmp(msg,"BWG1",4)?"Game update":
+        !memcmp(msg,"BWL2",4)?"Launcher update":"Wii Check";
+    bool show=len && memcmp(msg,"BWM1",4);
+    if(show) ui::progress(0,len+32,last,item);
     for(unsigned pos=0;pos<len+32;) {
         unsigned part=len+32-pos;
         if(part>32768) part=32768;
         if(br_sslio_read_all(&stream,reply+20+pos,part)) return false;
         pos+=part;
-        if(len && memcmp(msg,"BWM1",4)) ui::progress(pos,len+32,last);
+        if(show) ui::progress(pos,len+32,last,item);
     }
     if(!wire::valid(channel,reply,len+20)) return false;
     stage=0;
