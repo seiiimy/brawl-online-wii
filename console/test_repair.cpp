@@ -1,4 +1,7 @@
 // Run in a fresh disposable directory only.
+#ifdef NDEBUG
+#error Host tests require assertions
+#endif
 #include <assert.h>
 #include <stdio.h>
 #include <string.h>
@@ -30,6 +33,11 @@ static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len) {
 int main() {
     assert(repair::absent("small.pac") && repair::absent("large.pac"));
     assert(repair::absent("small.pac.bwpart") && repair::absent("large.pac.bwpart"));
+    char tmp[160];
+    assert(!repair::stagePath("absent-directory/menu.pac",tmp));
+    FILE *blocked=fopen("large.pac.bwpart","wb"); assert(blocked); fclose(blocked);
+    assert(!repair::eligible() && !repair::run() && repair::absent("small.pac"));
+    assert(remove("large.pac.bwpart")==0);
     mode=2;
     assert(!repair::run() && repair::absent("small.pac"));
     mode=1;
