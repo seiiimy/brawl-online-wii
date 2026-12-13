@@ -41,7 +41,7 @@ export default {
     } else if(kind==="BPT1") {
       // A session is one menu visit or Play attempt, never a device identifier.
       const stage=view.getUint32(16);
-      if(version!==1 || stage<1 || stage>7 || !msg.slice(8,16).some(Boolean) ||
+      if(version!==1 || stage<1 || stage>13 || !msg.slice(8,16).some(Boolean) ||
          msg.slice(20,32).some(Boolean)) return deny();
       const id=Array.from(msg.slice(8,16),b=>b.toString(16).padStart(2,"0")).join("");
       await env.REPORTS.put("play-"+id,JSON.stringify({version,stage,at:new Date().toISOString()}),

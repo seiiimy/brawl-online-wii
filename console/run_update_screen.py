@@ -59,6 +59,15 @@ bool enabled(){return active;}
 bool toggle(){active=!active;return true;}
 void upload(){}
 }
+namespace usbprobe {
+struct Baseline {};
+bool baseline(Baseline&){return true;}
+bool eligible=false;
+int installs=0;
+bool ready(){return installs>0;}
+bool arm(){++installs;return true;}
+void collect(){} void disarm(){}
+}
 namespace playcheck {
 const char *archived=guard::backup;
 enum Action {None,RestoreLoader,RestoreOriginal};
@@ -68,7 +77,7 @@ bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return 
 }
 playcheck::Result play;
 void findMedia(){
-    ui::sources[0]=1; offerSd=mode==7;
+    ui::sources[0]=1; offerSd=mode==7; usbprobe::eligible=mode==13;
     if(mode==10 || mode==11) play.issue="loader.dol missing";
     if(mode==11) play.action=playcheck::RestoreLoader;
     if(mode==12) play.action=playcheck::RestoreOriginal;
@@ -127,6 +136,9 @@ int main(){
     assert(!run(0,16,64|16) && !playtrace::active);
     assert(!run(0,16,64) && playtrace::active);
     assert(!run(0,16<<8,64<<8) && !playtrace::active);
+    assert(!usbprobe::installs);
+    assert(!run(13,16,64) && usbprobe::installs==1 && strstr(ui::action,"USB Test"));
+    assert(!run(13,16,64) && !playtrace::active && usbprobe::installs==1);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }
 """

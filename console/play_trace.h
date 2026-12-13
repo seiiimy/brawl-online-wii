@@ -45,7 +45,7 @@ inline int readRecord(const char* name,Record& r) {
     fclose(f);
     if(!ok) return 0;
     for(int i=0;i<n;i++)
-        if(r.stage[i]<Menu || r.stage[i]>ReadData || (i && r.stage[i]<=r.stage[i-1])) return 0;
+        if(r.stage[i]<Menu || r.stage[i]>13 || (i && r.stage[i]<=r.stage[i-1])) return 0;
     return n;
 }
 #ifdef PLAY_TRACE_LAUNCHER
@@ -104,7 +104,9 @@ static void upload() {
         bool sent=direct::request(msg) && wire::load(reply+16)==0 &&
             wire::load(reply+4)==lastStage;
         const char *labels[]={"","Menu","Play","Leaving menu","Opening loader",
-            "Loader open failed","Loader data read","Loader read error"};
+            "Loader open failed","Loader data read","Loader read error",
+            "New debug log","USB / mount hint","IOS hint","Image / partition hint",
+            "File I/O hint","Other error hint"};
         snprintf(ui::report,sizeof ui::report,"%s / %s %08x",labels[lastStage],
                  sent?"sent":"pending",wire::load(msg+12));
         if(!sent) break;

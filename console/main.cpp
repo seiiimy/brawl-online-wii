@@ -291,6 +291,7 @@ static const char *discPresence() {
 }
 #include "play_check.h"
 #include "play_trace.h"
+#include "usb_probe.h"
 static playcheck::Result play;
 static bool offerSd=false;
 static const char* sdHint=nullptr;
@@ -315,6 +316,8 @@ static void findMedia() {
     ui::autoInfo=loadmethod::guidance(method,usbInfo.copies,usbInfo.sizesOk,
                                       usbInfo.partial,usbInfo.autoName,usbInfo.anyName,usbInfo.unavailable);
     const char *disc=discPresence();
+    usbprobe::eligible=ui::verified && !play.issue && usbInfo.copies==1 &&
+        usbInfo.sizesOk==1 && !usbInfo.partial && !strcmp(disc,"-");
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
     if(!ui::verified || play.issue) return;
@@ -347,6 +350,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     ui::refresh=ui::usbAutoMiss=ui::verified=false;
     ui::pc[0]=ui::game[0]=ui::sources[0]=0;
     ui::guardHint=sdHint=menuIssue=nullptr;
+    usbprobe::eligible=false;
     play={};
     offerSd=false;
     media::sdState=media::None;
@@ -369,7 +373,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             else if(!updateIssue) syncLab(m,true);
         }
         if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
-        if(first && !ui::restart) playtrace::upload();
+        if(first && !ui::restart) {usbprobe::collect();playtrace::upload();}
     } else {
         ui::note(false,"No Wii Check folder on the SD card.");
         ui::note(true,"Offline only.");
@@ -406,6 +410,9 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     bool canRepair=proposal.ready();
     bool canScan=ui::verified && !play.issue;
     bool confirmPlay=false,playFinished=false;
+    usbprobe::Baseline previous;
+    bool usbReady=usbprobe::eligible && playtrace::enabled() &&
+        usbprobe::baseline(previous) && usbprobe::ready();
     bool restored=false,confirmGuard=false,attemptedWrite=false;
     bool launcherMissing=ui::sources[0] && guard::absent(guard::app);
     bool guardFailed=false;
@@ -429,6 +436,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             canRepair?"A: Restore missing menu files online":
             playFinished?"Reopen Wii Check before Play.":
             play.issue && ui::allowDetails?"Check Project+ before Play. 1 / X: Details":
+            usbReady && !attemptedWrite && !updateIssue?"Homebrew Channel > Brawl USB Test":
             ui::verified && sdHint?sdHint:
             guardFailed?"Reopen Wii Check before Play.":
             launcherMissing?"Check Project+ on SD before Play.":
@@ -551,15 +559,23 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             options=!options;
             if(options) {
                 ui::allowDetails=ui::refresh=false;
-                ui::context="Optional reports. Play stages sent next check.";
+                ui::context=usbprobe::eligible && !playtrace::enabled()?"USB Test logs locally. Send stage on reopen.":"Optional reports. Play stages sent next check.";
                 ui::controls="B   Back      HOME / START   Exit";
-                snprintf(ui::report,sizeof ui::report,"2/Y: %s Play logs (stored online 7 days)",playtrace::enabled()?"Stop":"Enable");
+                snprintf(ui::report,sizeof ui::report,"2/Y: %s (online for 7 days)",playtrace::enabled()?"Stop Play logs":
+                    usbprobe::eligible?"Add USB Test + logs":"Enable Play logs");
                 ui::draw(ui::consent?"A: Stop auto reports    1/X: Send issue":"A: Enable & send    1/X: Send issue",true);
             } else {ui::report[0]=0;finish();}
         } else if(options && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
             bool ok=playtrace::toggle();
+            bool enabled=playtrace::enabled();
+            usbprobe::disarm();
+            bool setup=ok && enabled && usbprobe::eligible;
+            if(setup) ui::draw("Preparing separate USB Test. Keep SD in.");
+            bool armed=setup && usbprobe::arm();
+            usbReady=armed;
             snprintf(ui::report,sizeof ui::report,"%s",!ok?"Check SD. Review Play log setting.":
-                playtrace::enabled()?"Play logging on. Needs trace launcher.":"Play logging off.");
+                !enabled?"Play logging off.":armed?"USB Test ready. Reopen Check after Play.":
+                setup?"USB Test setup failed. Check SD.":"Play logging on. Needs trace launcher.");
             options=false; finish();
         } else if(options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             bool ok=(ui::consent?remove("reports.opt")==0:writeExact("reports.opt",(const Byte*)"YES1",4));

@@ -2,7 +2,17 @@
 
 This is a separate diagnostic build for the physical USB investigation. Wii Check 15 and the installed launcher do not include this feature. Do not put this build on a working card or replace the stock hash pins. A diagnostic boot.dol will be identified as changed and will not qualify for normal game updates. Use a disposable copy.
 
-## Build and review
+## USB comparison without removing the SD
+
+The checker candidate can create a separate Brawl USB Test entry on the Wii. It needs a verified installation, one unambiguous US USB image with matching part sizes, no disc present and enough SD space. In Reports select 2 / Y when the prompt says Add USB Test + logs. This opts into stage reporting, records a local baseline and copies the user's pinned loader into a new app folder. It leaves Project+ and the game drive alone. No trace launcher build is needed for this route.
+
+Open Brawl USB Test from Homebrew. It requests RSBE01, the Project+ codes directory and debug output using the [pinned launcher arguments](https://github.com/iGlitch/BrawlModLauncher/blob/a31931d19cb8becef0213c7296b027425e067d16/Launcher/source/main.cpp). Compare with Play on the same drive and port. A successful direct boot narrows the investigation to differences such as ID selection, mount state and loader handoff. It does not prove which difference caused the failure. The loader may update sd:/debug.txt. Reopen Wii Check after restarting.
+
+The checker classifies new content in the last 64 KiB of sd:/debug.txt, ignoring an unchanged prefix when the file grows. It cannot attribute a shared log to a specific program. Hints 8 through 13 mean new content, USB or mount error, IOS error, image or partition error, file I/O error, and other error respectively. They are keyword matches, not boot results. Identical log tails of the same length, missing logs and files over 16 MiB yield no new upload. No log text or file fingerprint leaves the SD. Turning reporting off stops collection but leaves the test app and local debug file in place. The separate entry still requests local debug when run.
+
+Run `python console/run_usb_probe.py` on a host. On physical hardware verify that Homebrew passes the arguments, the loader honors USB selection, and a new debug file appears before relying on this probe. The ordinary launcher is unchanged.
+
+## Optional instrumented menu build and review
 
 1. Prepare the pinned guarded tree as described in README.md. Run `python launcher-ui/trace_launcher.py path/to/Launcher/source/Graphics trace-out` before applying any UI overlay. Use the three generated files together in the disposable Graphics folder instead of applying the optional UI overlay.
 2. Pass `-Wl,--wrap=fopen,--wrap=fread,--wrap=fclose` to the final launcher link. Verify the map and actual call sites on the target. Only calls through these C functions are instrumented. Other APIs or calls after SD teardown can leave an earlier marker. No online connection runs in the launcher.
