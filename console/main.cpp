@@ -18,6 +18,7 @@ using wire::Byte;
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
 alignas(32) static Byte reply[wire::Max+52];
+#include "ui.h"
 static bool readExact(const char* path,Byte* out,unsigned n) {
     FILE* f=fopen(path,"rb");
     if(!f) return false;
@@ -97,20 +98,22 @@ static bool apply(unsigned n,const Byte* key) {
     else updateIssue=nullptr;
     return true;
 }
-static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
+static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=false) {
+    const unsigned total=n; unsigned last=0;
     auto start=gettime();
     while(n) {
         if(ticks_to_millisecs(gettime()-start)>15000) return false;
-        int k=sending?net_write(fd,data,n):net_read(fd,data,n);
-        if(k<=0 || unsigned(k)>n) return false;
+        unsigned chunk=payload && n>32768?32768:n;
+        int k=sending?net_write(fd,data,chunk):net_read(fd,data,chunk);
+        if(k<=0 || unsigned(k)>chunk) return false;
         n-=k; data+=k;
+        if(payload && total>32) ui::progress(total-n,total,last);
     }
     return true;
 }
 #include "game.h"
 #include "sd_launch.h"
 #include "menus.h"
-#include "ui.h"
 static const char* menuIssue;
 #include "direct.h"
 #include <sys/statvfs.h>
@@ -136,7 +139,9 @@ static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len,unsigned attempt
     wire::store(msg+20,pos);
     snprintf(ui::game,sizeof ui::game,"%s %u/%u KB  Try %u/3",menuAssets[id].label,
              pos/1024,(menuAssets[id].size+1023)/1024,attempt+1);
+    ui::percent=unsigned(100ull*pos/menuAssets[id].size);
     ui::draw("Keep power on. Do not remove the SD.");
+    ui::percent=-1;
     if(attempt) usleep(250000u*attempt);
     return direct::request(msg) && wire::load(reply+4)==pos && wire::load(reply+16)==len;
 }
@@ -165,16 +170,19 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         wire::store(request+24,m.loadPeak);
         wire::store(request+28,m.failures);
     }
-    if(!wire::mac(cfg+8,request,32,request+32)) return;
+    if(!wire::mac(cfg+8,request,32,request+32)) {
+        ui::note(false,"PC request failed. Check pairing.");
+        return;
+    }
     ui::draw(game?"Checking game updates...":"Connecting to your PC...");
     char ip[16]={};
-    if(if_config(ip,nullptr,nullptr,true,3)<0) { ui::note(game,"Check your Wii network settings."); return; }
+    if(if_config(ip,nullptr,nullptr,true,3)<0) { ui::note(false,"Check your Wii network settings."); return; }
     sockaddr_in addr{};
     addr.sin_len=sizeof addr; addr.sin_family=AF_INET;
     addr.sin_port=htons(43281);
     memcpy(&addr.sin_addr.s_addr,cfg+4,4);
     int fd=net_socket(AF_INET,SOCK_STREAM,0);
-    if(fd<0) { ui::note(game,"No network socket."); return; }
+    if(fd<0) { ui::note(false,"Network busy. Reopen Wii Check."); return; }
     timeval timeout={4,0};
     net_setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
     net_setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
@@ -182,15 +190,15 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         transfer(fd,request,64,true) && transfer(fd,reply,20,false);
     unsigned n=ok?wire::load(reply+16):0;
     ok=ok && n<=wire::Max && !memcmp(reply,"BWR1",4) &&
-       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false) &&
+       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true) &&
        wire::valid(cfg+8,reply,n+20);
     net_close(fd);
-    if(!ok) { ui::note(false,"Offline. Open the paired PC app."); return; }
+    if(!ok) { ui::note(false,"PC unavailable. Check app and Wi-Fi."); return; }
     if(game) {
         if(!n && version) snprintf(ui::game,sizeof ui::game,"Game %u installed. No update offered.",version);
         else if(!n) ui::note(true,"Enable game updates in the PC app.");
         else if(installGame(n,version)) snprintf(ui::game,sizeof ui::game,"Game %u installed successfully.",wire::load(reply+4));
-        else ui::note(false,"PC update rejected. Check SD.");
+        else ui::note(false,"PC plugin rejected. Check SD.");
         return;
     }
     ui::note(false,"PC fallback. Online check incomplete.");
@@ -202,11 +210,18 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         ui::note(false,updateIssue?updateIssue:"Wii Check updated. Reopen it once.");
     }
 }
+static void linkError(bool plugin) {
+    int code=direct::stage;
+    const char *hint=code==1?"Check Wii network":code==2?"Check DNS or network":
+        code==3?"Check Wi-Fi and clock":code==4 || (code>=100 && code<200)?"Check time and TLS":
+        code==7?"Retry download":"Server error. Retry";
+    snprintf(ui::pc,sizeof ui::pc,"%s %d. %s",plugin?"Plugin offline":"Link unavailable",code,hint);
+}
 static bool cloudCheck(const bench::Metrics& m) {
     if(m.failures) return false;
     ui::draw("Checking signed Wii updates...");
     if(!direct::pull(false,Build)) {
-        snprintf(ui::pc,sizeof ui::pc,"Update link unavailable (%d).",direct::stage);
+        linkError(false);
         ui::note(true,"Offline. Installed files kept.");
         return false;
     }
@@ -225,7 +240,7 @@ static bool cloudCheck(const bench::Metrics& m) {
     if(v==~0u) {ui::note(true,"Custom plugin found. Files kept."); return true;}
     ui::draw("Checking signed game updates...");
     if(!direct::pull(true,v)) {
-        snprintf(ui::pc,sizeof ui::pc,"Plugin check offline (%d).",direct::stage); return false;
+        linkError(true); return false;
     }
     n=wire::load(reply+16);
     unsigned offered=wire::load(reply+4);
@@ -268,19 +283,30 @@ static const char* sdHint=nullptr;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
     int sdBudget=512,usbBudget=512;
-    auto card=media::scan("sd:/",sdBudget);
-    auto drive=media::scan("usb:/",usbBudget);
-    ui::usbAutoMiss=drive==media::US && media::autoHint("usb:/wbfs")==media::NoName;
+    media::Scan sdInfo,usbInfo;
+    auto card=media::scan("sd:/",sdBudget,sdInfo);
+    ui::draw("Reading USB headers and part sizes...");
+    auto drive=media::scan("usb:/",usbBudget,usbInfo);
+    ui::usbAutoMiss=drive==media::US && !usbInfo.autoName && !usbInfo.partial;
+    ui::sdInfo=sdInfo.summary(card);
+    ui::usbInfo=usbInfo.summary(drive);
+    bool loaderOk=matches(sdlaunch::source,sdlaunch::loaderHash);
+    ui::loader=guard::absent(guard::app)?"Launcher missing":
+        loaderOk?"3.2.1 loader matches":"Loader missing or changed";
+    ui::autoInfo=usbInfo.partial?"USB scan incomplete":usbInfo.autoName?"USB name matches Auto filter":
+        media::autoHint("usb:/wbfs")==media::NameFound?"Auto name without matching US image":"No matching US image for Auto";
     const char *disc=discPresence();
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
     if(!ui::verified) return;
+    if(sdInfo.partial) { sdHint="SD scan incomplete. Check SD."; return; }
+    if(sdInfo.copies>1) { sdHint="Multiple SD copies. No selection."; return; }
     switch(media::sdState) {
     case media::Ready:
         if(!strcmp(disc,"in")) sdHint="Eject disc. Reopen for SD test.";
         else if(exists(sdlaunch::folder))
             sdHint=sdlaunch::entry(sdlaunch::folder)?"Homebrew Channel > Brawl SD Test":"Custom SD app kept. Check files.";
-        else if(!matches(sdlaunch::source,sdlaunch::loaderHash))
+        else if(!loaderOk)
             sdHint="SD test needs original 3.2.1 loader.";
         else if(spaceIssue(2461000,3)) sdHint="SD test needs 3 MB free.";
         else {offerSd=true;sdHint="A: Add Brawl SD Test (experimental)";}
@@ -295,6 +321,8 @@ static void findMedia() {
 // A manual retry reuses the timing result. Do not resend launch telemetry,
 // rewrite last.txt or repeat the paired PC fallback on button presses.
 static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+    ui::report[0]=0;
+    ui::allowDetails=ui::details=false;
     ui::refresh=ui::usbAutoMiss=ui::verified=ui::showScan=false;
     ui::pc[0]=ui::game[0]=ui::sources[0]=0;
     ui::guardHint=sdHint=menuIssue=nullptr;
@@ -312,7 +340,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         else if(guard::absent(guard::app))
             ui::guardHint="Launcher missing. Check boot.dol on SD.";
         menuIssue=checkMenus();
-        if(!cloudCheck(m) && first && exists("pair.bin")) {
+        if(m.failures) ui::note(false,"Timing test failed. Restart Wii.");
+        if(!m.failures && !cloudCheck(m) && first && exists("pair.bin")) {
             syncLab(m);
             if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
             else syncLab(m,true);
@@ -359,6 +388,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     else ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
     ui::showScan=canScan;
     auto finish=[&](){
+        ui::allowDetails=ui::sources[0] && !canRepair && !confirmGuard && !attemptedWrite;
         ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
         ui::draw(ui::restart?"Exit and open Wii Check again.":
             restored?"Reopen Wii Check to finish.":
@@ -373,6 +403,21 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
+        if(ui::details) {
+            if((w&(WPAD_BUTTON_B|WPAD_BUTTON_1)) || (p&(PAD_BUTTON_B|PAD_BUTTON_X))) {
+                ui::details=false;
+                finish();
+            }
+            VIDEO_WaitVSync();
+            continue;
+        }
+        if(ui::allowDetails && !options &&
+           ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
+            ui::details=true;
+            ui::draw(ui::autoInfo,true);
+            VIDEO_WaitVSync();
+            continue;
+        }
         if(ui::refresh && !options && !confirmGuard && !canRepair &&
            ((w&WPAD_BUTTON_MINUS) || (p&PAD_TRIGGER_L))) return true;
         if(confirmGuard) {
@@ -388,7 +433,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 finish();
             }
         } else if(canGuard && !options && !canRepair && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))) {
-            ui::refresh=false;
+            ui::allowDetails=ui::refresh=false;
             confirmGuard=true;
             snprintf(ui::report,sizeof ui::report,"A: Back up and replace launcher   B: Cancel");
             ui::draw("Update will exit to Homebrew.",true);
@@ -426,7 +471,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         } else if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
             options=!options;
             if(options) {
-                ui::refresh=false;
+                ui::allowDetails=ui::refresh=false;
                 snprintf(ui::report,sizeof ui::report,"Send versions + check counts to developers.");
                 ui::draw(ui::consent?"A: Stop auto reports     1/X: Flag a game issue":"A: Auto reports on     1/X: Flag a game issue",true);
             } else {ui::report[0]=0;finish();}

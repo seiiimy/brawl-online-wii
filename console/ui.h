@@ -7,7 +7,9 @@ static unsigned char gray[480][640];
 static char sources[96],diag[96],pc[100],game[100];
 static bool restart=false,refresh=false,usbAutoMiss=false;
 static bool verified=false,showScan=false;
-static bool consent=false;
+static bool consent=false,details=false,allowDetails=false;
+static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
+static int percent=-1;
 static char report[96];
 static const char* guardHint=nullptr;
 static unsigned char custom[190][751];
@@ -41,8 +43,11 @@ static void draw(const char* action,bool done=false) {
     box(18,157,134,36,115);
     box(20,159,130,32,75);
     box(20,159,3,32,215);
-    line(31,165,"Setup");
-    if(done && refresh) {
+    line(31,165,details?"Diagnostics":done?"Results":"Checking");
+    if(done && allowDetails) {
+        line(25,198,details?"B   Back":"1 / X   Details",220);
+    }
+    if(done && refresh && !details) {
         line(25,226,"- / L",233);
         line(25,248,"Check now",233);
     }
@@ -50,10 +55,14 @@ static void draw(const char* action,bool done=false) {
     line(25,309,"On launch",178);
     line(25,344,"Tester reports",220);
     line(25,366,consent?"On":"Off",178);
-    line(188,27,"Project+   /   Wii",233,true);
-    line(188,59,done && guardHint?guardHint:done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
+    line(188,27,details?"Before Play":"Project+   /   Wii",233,true);
+    line(188,59,details?"Local checks only. Game launch untested.":done && guardHint?guardHint:done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
     const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Online / PC updates","Installed plugin"};
     const char* messages[]={done && sources[0]?sources:diag,pc,game};
+    if(details) {
+        names[0]="SD image"; names[1]="USB image"; names[2]="Launcher / loader";
+        messages[0]=sdInfo; messages[1]=usbInfo; messages[2]=loader;
+    }
     for(int k=0;k<3;k++) {
         int y=93+71*k;
         box(186,y,430,64,10);
@@ -66,10 +75,19 @@ static void draw(const char* action,bool done=false) {
     box(188,313,426,40,145);
     box(190,315,422,36,done?100:58);
     line(201,322,action,244);
-    line(188,365,done?(showScan && !report[0]?"HOME/START Exit   B Reports   2/Y Menus":"HOME / START   Exit       B   Report options"):"Checking online. No computer needed.",206);
-    if(report[0]) line(188,389,report,215);
-    else if(done && usbAutoMiss) line(188,389,"Auto may miss USB. Try USB mode.",215);
-    else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
+    if(percent>=0) {
+        box(190,365,420,9,75);
+        box(190,365,420*percent/100,9,220);
+        line(188,383,"Keep power on and SD inserted.",206);
+    } else if(details) {
+        line(188,365,"B   Back      HOME / START   Exit",206);
+        line(188,389,"Black screen? Compare Auto and USB.",215);
+    } else {
+        line(188,365,done?(showScan && !report[0]?"HOME/START Exit   B Reports   2/Y Menus":"HOME / START   Exit       B   Report options"):"Please wait. Keep power on.",206);
+        if(report[0]) line(188,389,report,215);
+        else if(done && usbAutoMiss) line(188,389,"Auto may miss USB. Try USB mode.",215);
+        else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
+    }
     box(0,420,640,60,31);
     box(0,420,640,1,87);
     line(25,431,"Brawl Online by sarahkittyy",214);
@@ -100,6 +118,19 @@ static void draw(const char* action,bool done=false) {
         }
     }
     DCFlushRange(target,stride*height*2);
+}
+// Limit redraws on slower consoles. Count bytes received, including the envelope.
+static void progress(unsigned received,unsigned total,unsigned &last) {
+    if(!total || received>total) return;
+    unsigned value=unsigned(100ull*received/total);
+    if(value<100 && value<last+10) return;
+    last=value;
+    percent=int(value);
+    char action[64];
+    snprintf(action,sizeof action,"Download %u%%   %u / %u KB",value,
+             (received+1023)/1024,(total+1023)/1024);
+    draw(value==100?"Received. Verifying update...":action);
+    percent=-1;
 }
 static void note(bool isGame,const char* text) {
     snprintf(isGame?game:pc,100,"%s",text);

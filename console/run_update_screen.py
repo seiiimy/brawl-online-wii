@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 src=Path(__file__).with_name("main.cpp").read_text(encoding="utf8")
-cloud=src[src.index("static bool cloudCheck("):src.index("static bool sendDiagnostic(")]
+cloud=src[src.index("static void linkError("):src.index("static bool sendDiagnostic(")]
 screen=src[src.index("static bool checkScreen("):src.index("int main()")]
 stubs=r"""
 #include <stdio.h>
@@ -19,9 +19,9 @@ Byte reply[64]={},channel[32]={};
 namespace bench { struct Metrics {unsigned count=120,savePeak=0,loadPeak=0,failures=0;}; }
 namespace media { enum { None }; int sdState=0; }
 namespace ui {
-bool verified,usbAutoMiss,refresh,showScan,restart,consent=true;
+bool details,allowDetails,verified,usbAutoMiss,refresh,showScan,restart,consent=true;
 char game[100],pc[100],sources[96],report[96];
-const char *guardHint;
+const char *guardHint,*autoInfo="Auto";
 void draw(const char*,bool=false){}
 void note(bool g,const char *s){snprintf(g?game:pc,100,"%s",s);}
 }
@@ -52,7 +52,7 @@ bool matches(const char*,const char*){return true;}
 bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}
 bool installGame(unsigned,unsigned){return false;}
 unsigned gameVersion(){return 3;}
-void findMedia(){}
+void findMedia(){ui::sources[0]=1;}
 const char *checkMenus(){return nullptr;}
 void syncLab(const bench::Metrics&,bool=false){++lan;}
 void sendDiagnostic(const bench::Metrics&,unsigned){++reports;}
@@ -79,6 +79,11 @@ int main(){
     assert(!run(0,16,2)); // report settings
     assert(!run(0,64,2)); // repair confirmation
     assert(run(0,64,16,2)); // after cancellation
+    assert(run(0,32,16,2) && !ui::details);
+    assert(run(0,32<<8,16<<8,2<<8) && !ui::details);
+    assert(!run(0,32,8,1) && ui::details);
+    assert(!run(0,32,2,1) && ui::details);
+    assert(!run(0,32,32,1) && !ui::details);
     assert(reports==1 && lan==0);
     assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
     assert(!run(6,1) && strstr(ui::guardHint,"missing"));
