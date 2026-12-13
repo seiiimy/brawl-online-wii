@@ -5,7 +5,8 @@
 Open companion/Brawl-SD-Test.html locally in a modern browser. It runs offline.
 Select your own apps/project+/loader.dol from Wii 3.2.1. The page checks its
 size and SHA-256 before exporting a ZIP with a separate apps/brawl-sd-test
-entry. No game data, loader binary or signing material is included in Git.
+entry. For split WBFS, optionally select the main file and all numbered parts together.
+Consecutive numbering cannot prove the last part is present. No game data, loader binary or signing material is included in Git.
 
 On a disposable working copy only, extract the new directory into apps.
 Stop if it already exists. Do not replace apps/project+. Use US Brawl
@@ -26,7 +27,11 @@ guided installer still refuses a game drive as an installation target.
 
 Only for an otherwise compatible Wii 3.2.1 base with existing directories.
 Press A at the repair prompt. Keep power on and reopen Wii Check after
-success. A changed resource blocks the repair. A temporary .bwpart left by a
+success. A changed resource blocks repair of its own group. The original four files
+remain the only startup gate. Once verified, press Wii Remote 2 or GameCube
+Y to inspect 13 more screens. The scan only reads files. At the size prompt,
+press A to download missing entries or B to cancel. Another press of B on
+the normal screen opens report options. A temporary .bwpart left by a
 power loss also blocks publication. Keep the original card intact and check
 the backup. The Windows base repair remains separate.
 
@@ -34,14 +39,16 @@ The worker requests fixed compressed ranges from the official Wii Lite
 archive, checks the decompressed length and digest, and sends at most 512 KiB
 per authenticated BWM1 reply. The checker verifies the complete temporary
 file against its own SHA-256 pin and checks the destination before renaming.
-No supplied URLs, paths or game images are accepted. Only the HUD, training
-HUD, menu module and main menu are covered. Downloads currently repeat the
-main menu range for each chunk. Check throughput and Worker CPU limits before
+No supplied URLs, paths or game images are accepted. All 16 PAC files from info2 and menu2 plus the main menu module are covered.
+One verified public resource can be reused per warm Worker isolate. Cold starts
+can refetch a range. Check throughput and Worker CPU limits before
 release. Failures can leave already verified files installed. A retry skips
 matching files.
 
 ## Validation before release
 
+- Run `python worker/verify_catalog.py --lite LITE_ZIP --full FULL_ZIP`
+  with Python 3.12. Without arguments this compares only the two catalogs.
 - Run worker/test_worker.mjs with Node 22+ from worker, then run test_assets.mjs
   against the complete official Lite archive. Verify redirect handling, 206
   responses and deflate-raw support on a staging Worker with the actual runtime.
