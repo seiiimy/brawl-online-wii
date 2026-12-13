@@ -11,10 +11,18 @@
 <section><strong data-t="pick"></strong><br><code>apps/project+/loader.dol</code>
 <input type="file" id="file" accept=".dol" aria-label="loader.dol">
 <output id="msg" aria-live="polite"></output><button disabled id="save" data-t="save"></button></section>
+<details><summary data-t="inspect" style="cursor:pointer;color:#73e7ce"></summary>
+<p data-t="local"></p><input type="file" id="game" accept=".iso,.wbfs" aria-label="ISO / WBFS"><output id="result" aria-live="polite"></output></details>
 <h2 data-t="test"></h2><ol><li data-t="one"></li><li data-t="two"></li><li data-t="three"></li></ol>
 <small data-t="foot"></small></main>
 <script>
 const words={
+inspect:["Comprobar una ISO o WBFS (opcional)","Check an ISO or WBFS (optional)"],
+local:["Solo se lee la cabecera en este equipo. El juego no se añade al ZIP.","Only header bytes are read locally. The game stays out of the ZIP."],
+oversize:["El archivo supera el límite de FAT32. No lo copies a la SD.","This file exceeds the FAT32 limit. Do not copy it to the SD."],
+us:["Cabecera de Brawl de EE. UU. (RSBE01). No confirma que el juego esté completo ni que arranque.","US Brawl header (RSBE01). Completeness and boot remain unverified."],
+region:["El identificador no es RSBE01. Esta prueba requiere Brawl de EE. UU.","ID mismatch. This test requires US Brawl (RSBE01)."],
+invalid:["No se pudo reconocer la cabecera. Selecciona la ISO o el archivo .wbfs principal.","Header not recognized. Choose the ISO or the main .wbfs file."],
 title:["Probar Brawl desde la SD","Try Brawl from SD"],
 intro:["Prueba experimental para una Wii física. Genera una entrada independiente de Homebrew Channel con tu propio cargador. Esta página funciona sin conexión y no escribe en tu tarjeta.","Experimental test for a physical Wii. Build a separate Homebrew Channel entry with your own loader. This page runs offline and does not write to the card."],
 pick:["Selecciona el cargador de Project+ de tu copia de prueba.","Choose the Project+ loader from your test copy."],
@@ -52,9 +60,29 @@ function archive(data){
  }
  return new Blob([...files,...index,new Uint8Array([80,75,5,6,0,0,0,0,2,0,2,0,...le(total,4),...le(at,4),0,0])],{type:"application/zip"});
 }
+async function inspectGame(f){
+ if(f.size>=4294967296)return "oversize";
+ let h=new Uint8Array(await f.slice(0,32).arrayBuffer());
+ if(/\.wbfs$/i.test(f.name)){
+  if(h.length!==32||String.fromCharCode(...h.slice(0,4))!=="WBFS"||h[8]<9||h[8]>16||h[9]<15||h[9]>26||!h[12])return "invalid";
+  const pos=h[12]*2**h[9];
+  if(pos+32>f.size)return "invalid";
+  h=new Uint8Array(await f.slice(pos,pos+32).arrayBuffer());
+ }else if(!/\.iso$/i.test(f.name))return "invalid";
+ if(h.length!==32||new DataView(h.buffer).getUint32(24)!==0x5d1c9ea3)return "invalid";
+ return String.fromCharCode(...h.slice(0,6))==="RSBE01"?"us":"region";
+}
+const game=document.querySelector("#game"),result=document.querySelector("#result");
+let gameState="",gameGeneration=0;
+game.onchange=async()=>{
+ const n=++gameGeneration,f=game.files[0];gameState="";render();if(!f)return;
+ try{const status=await inspectGame(f);if(n===gameGeneration)gameState=status;}
+ catch{if(n===gameGeneration)gameState="error";}
+ render();
+};
 const file=document.querySelector("#file"),save=document.querySelector("#save"),lang=document.querySelector("#lang"),msg=document.querySelector("#msg");
 let data=null,state="wait",generation=0;
-function render(){document.documentElement.lang=lang.value;for(const e of document.querySelectorAll("[data-t]"))e.textContent=words[e.dataset.t][lang.selectedIndex];msg.textContent=words[state][lang.selectedIndex];save.disabled=!data;}
+function render(){document.documentElement.lang=lang.value;for(const e of document.querySelectorAll("[data-t]"))e.textContent=words[e.dataset.t][lang.selectedIndex];msg.textContent=words[state][lang.selectedIndex];result.textContent=gameState?words[gameState][lang.selectedIndex]:'';save.disabled=!data;}
 lang.onchange=render;render();
 file.onchange=async()=>{
  const token=++generation,f=file.files[0];data=null;state="wait";render();if(!f)return;
