@@ -1,4 +1,4 @@
-# Brawl Online Wii preview 11
+# Brawl Online Wii preview 14
 
 Brawl Online by sarahkittyy
 
@@ -13,15 +13,15 @@ Leave it and USB unplugged. Click Recover files on the original Windows PC.
 Choose a backup from before the problem. The copy opens in a new folder.
 Keep the originals. Do not format or write to the suspect card.
 
-Use an empty spare FAT32 SD. Keep Brawl on USB. Choose Brawl is on USB,
+For a healthy existing installation, leave SD and USB connected.
+For a new USB setup, keep Brawl on USB. Choose Brawl is on USB,
 select the SD, then Back up, install and pair. Lite downloads automatically
 when needed. Backups are private. Do not send them or pairing files.
 
 **Once set up** start Brawl Online Wii Check in Homebrew Channel with
 internet and a correct Wii clock before launching Project+. The package
-includes Wii Check 5. It upgrades itself to 6. Reopen Wii Check once after
-a self-update, wait for the game module result, exit and start Project+
-Launcher. No PC needed for subsequent signed Wii updates. Project+ alone
+includes Wii Check 9. Reopen Wii Check once after
+a self-update, wait for the game module result, exit and follow the media instructions below. No PC needed for subsequent signed Wii updates. Project+ alone
 does not check for updates. Builds 2 to 4 need one paired PC launch to
 migrate. An unpaired older card requires setup first.
 
@@ -32,21 +32,44 @@ versions, check counts and reason, with a 30 day lifetime. No gameplay
 crash stack or account data is collected by this route.
 
 This is a boot and update preview. Public crossplay, Wii chat and automatic
-game crash capture are unfinished. Real USB hardware and macOS are untested.
-Game 2 is unchanged. Windows helper fixes still require a new Windows EXE.
+game crash capture are unfinished. Physical Wii boot remains unverified.
+Game 3 is unchanged from preview 13. Windows helper fixes still require a new Windows EXE.
+
+## Play black screen or Update exception
+
+The menu with Play and Update belongs to Project+. Skip that Update.
+If the Wii shows a DSI exception, press RESET once. For a persistent black
+screen after Play, restart once. Keep the card inserted. Check the version
+inside Brawl Online Wii Check. Homebrew can retain an older metadata label.
+A photo of the DSI alone does not establish ISO damage or a specific build.
+
+* SD game with a verified US header and recognized file sizes ? eject any
+  disc. Press A only when offered Add Brawl SD Test. Wait for confirmation.
+  Exit and open Brawl SD Test from Homebrew. The app uses a copy of the
+  verified 3.2.1 loader with SD mode. See [SD layouts](CLAUDE-MAC.md).
+* USB game ? leave the game on USB. Use the USB launcher after the
+  checker verifies the plugin. Decline the Project+ updater.
+* Missing checker ? with Homebrew Channel set to SD, a Mac with Wiiload
+  can send the intact brawl-wii-check.zip over the local network. Use only
+  for a new install. Cancel any overwrite. The full Mac ZIP is for staging
+  on the Mac. Do not send it through Wiiload.
+* If stuck, capture the final Wii Check screen, exact Homebrew app opened,
+  last successful screen and receipt if reporting is enabled. Keep the card
+  in place. Do not change game files based on this exception alone.
 
 ## SHA-256
 
-- BrawlWiiSetupCheck.exe 8341b400136cd382181ff111a8d8f4ec0b937629ab78f5e43a5869aaabde1b31
-- BrawlWiiRecover.exe ebed6c58b6cdbd1fb4f0d888c5f131dde2483d1a2c85bd7c395b7a9dd3b1ceaf
-- BrawlWii-Mac-Manual.zip 6a23cd051eb319656a7ea7cb6cc55b349ce1d2d988e4d18a47647c694f939158
-- game.bwg 3606c1357e3f9909cc94b13347b0cb35f1613b786e0dedb5de51b912a7249151
-- checker.bwc aa9ee897b8d5897be1483aab842ecea55c20eeba7efca331e70cee5e92adb958
+- BrawlWii-Mac-Manual.zip 957d864f74870cfa6a26e6e83bce6920284b005b8f17f5a10ce5e973d5d9bb83
+- checker.bwc 9dc8be06539453b48a37bc1d02512f9c180827c0b41585bf7f0fc8e5f69c2826
+- game.bwg 9ede3d188b42a9221396cc11db6eae9d54932e808fcf38c5d26cb1be24a021bf
 - NOTICES.txt e0993d138bffa14b80ba7237639debf3287ed6b21160a45159872f6caf298b40
+- BrawlWiiRecover.exe ebed6c58b6cdbd1fb4f0d888c5f131dde2483d1a2c85bd7c395b7a9dd3b1ceaf
+- BrawlWiiSetupCheck.exe 084559f95621086187c33159dee7af1863762b81cf3097cef2917be591d76b64
+- brawl-wii-check.zip 31266802e39a4736693e1dd9e12e70f4a85dc8b769ed1f18ec87920a52078707
 
 ## Astra and Claude update to the December 12 handoff
 
-[Current release](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c6) on crossplay/input-session. This supersedes the
+[Current release](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g3-c9) on crossplay/input-session. This supersedes the
 PC-only update instructions in the older handoff. Keep the earlier gameplay
 results and limitations. [Original engineering history](ASTRA-HANDOFF.md)
 and [Mac steps](CLAUDE-MAC.md) remain available.
@@ -112,7 +135,7 @@ roots. Run console/ui_assets.ps1, console/build.sh and console/sign.ps1 on
 the authorized toolchain. Keep the checker version, signature, compiled
 pin, version labels and metadata aligned. The preview 11 EXE and manual
 ZIP were deliberately retained at bootstrap 5 to validate autonomous
-migration to 6. Current source builds 6. Do not reuse counters. If rebuilding
+migration to 6. Current source builds 9. Do not reuse counters. If rebuilding
 the Mac ZIP update the staged hashes in the .command and handoff as well.
 Windows packaging includes logo.png, game.bwg, NOTICES.txt and signed
 console assets. Exclude numpy, scipy, pandas, matplotlib and IPython.
@@ -134,7 +157,17 @@ pushes never install executable files. Review Sarah's code changes first,
 including protocol and game data changes, then build a Wii-specific release.
 Dolphin and Emissary builds cannot run on a Wii.
 
-### Evidence and remaining work
+### Preview 14 verification
+
+Seimy?s media and recovery work is included. 65 companion tests passed.
+Windows setup smoke and macOS 15 staging passed. Dolphin upgraded 8 to 9
+over the live service, then verified the exact Game 3 bytes after reboot.
+Host tests covered split lengths, a missing middle or final part and bad
+alignment. This does not confirm a physical SD boot, Wiiload transfer,
+or a fix for Project+ Play or its own update crash. The SD test bypasses
+that menu. The signed channel still requires the original signing PC.
+
+### Historical preview 11 evidence
 
 38 companion tests passed. Recovery covered complete, interrupted, malformed
 and unsafe lists with source media absent. The Windows EXE passed smoke.
