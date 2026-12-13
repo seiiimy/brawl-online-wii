@@ -43,7 +43,8 @@ class Setup(unittest.TestCase):
     def test_swap_before_boot(self):
         item=Volume(self.root,"FAT32",17,True)
         other=Volume(self.root,"FAT32",18,True)
-        with patch("volumes.volume",side_effect=[item,item,other]):
+        with patch("volumes.volume",side_effect=lambda *_:
+                   other if (self.root/"Project+/RSBE01.GCT").exists() else item):
             with self.assertRaisesRegex(ValueError,"drive changed"):
                 self.install()
         self.assertTrue((self.root/"Project+/RSBE01.GCT").exists())

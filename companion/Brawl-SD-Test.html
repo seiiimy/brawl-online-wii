@@ -33,7 +33,7 @@ bad:["No coincide con el cargador oficial de Wii 3.2.1. No se generó el ZIP.","
 error:["No se pudo leer el archivo o comprobar su huella. Prueba con Edge o Chrome.","Could not read or verify the file. Try Edge or Chrome."],
 ok:["Cargador verificado. El arranque en Wii aún no está confirmado.","Loader verified. Wii boot remains unconfirmed."],
 save:["Guardar ZIP de prueba","Save test ZIP"],
-test:["Prueba solo en una SD de repuesto","Test only on a spare SD"],
+test:["Haz una copia de seguridad antes de probar","Back up your SD before testing"],
 one:["Usa una copia sana de Project+ 3.2.1 con Brawl de EE. UU. (RSBE01) en la carpeta wbfs. FAT32 no admite archivos de 4 GiB o más. Una ISO demasiado grande no funcionará. Si ya tienes un WBFS dividido, conserva todas las partes juntas.","Use a healthy copy of Project+ 3.2.1 with US Brawl (RSBE01) under wbfs. FAT32 cannot hold files of 4 GiB or more. An oversized ISO will not work. Keep all parts of an existing split WBFS together."],
 two:["Descomprime en la PC. Copia solo la carpeta brawl-sd-test dentro de apps en la SD de prueba. Si ya existe, detente. No reemplaces archivos.","Extract on the PC. Copy only brawl-sd-test into apps on the test SD. Stop if it already exists. Never overwrite files."],
 three:["Sin disco ni USB, abre Homebrew Channel y elige Brawl SD Test. Si falla, anota la última pantalla. No aceptes formatear ni actualizar. El launcher habitual sigue disponible.","With no disc or USB connected, open Homebrew Channel and choose Brawl SD Test. If it fails, note the last screen. Decline formatting and update prompts. The usual launcher remains available."],
@@ -67,7 +67,7 @@ async function inspectGame(f){
  let h=new Uint8Array(await f.slice(0,32).arrayBuffer());
  if(/\.wbfs$/i.test(f.name)){
   if(h.length!==32||String.fromCharCode(...h.slice(0,4))!=="WBFS"||h[8]<9||h[8]>16||h[9]<15||h[9]>26||!h[12])return "invalid";
-  const pos=h[12]*2**h[9];
+  const pos=2**h[8];
   if(pos+32>f.size)return "invalid";
   h=new Uint8Array(await f.slice(pos,pos+32).arrayBuffer());
  }else if(!/\.iso$/i.test(f.name))return "invalid";

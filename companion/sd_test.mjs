@@ -8,7 +8,7 @@ const header=new Uint8Array(32);
 header.set(new TextEncoder().encode("RSBE01"));
 new DataView(header.buffer).setUint32(24,0x5d1c9ea3);
 assert.equal(await inspect(new File([header],"test.ISO")),"us");
-const block=new Uint8Array(32768);
+const block=new Uint8Array(512);
 block.set([87,66,70,83,0,0,0,0,9,15,0,0,1]);
 assert.equal(await inspect(new File([block,header],"test.wbfs")),"us");
 assert.equal(await inspect(new File([block],"bad.wbfs")),"invalid");

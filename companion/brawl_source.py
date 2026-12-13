@@ -10,13 +10,12 @@ def identify(path):
     with path.open("rb") as stream:
         header = stream.read(32)
         if path.suffix.lower() == ".wbfs":
-            # Standard single-game WBFS. Disc info starts at the first
-            # occupied disc-table slot times the WBFS block size.
+            # Single-game WBFS disc info starts one HD sector in.
             if (len(header) != 32 or header[:4] != b"WBFS" or
                     not 9 <= header[8] <= 16 or not 15 <= header[9] <= 26
                     or not header[12]):
                 return "unknown"
-            stream.seek(header[12] << header[9])
+            stream.seek(1 << header[8])
             header = stream.read(32)
     if header[24:28] != MAGIC or not header.startswith(b"RSB"):
         return "unknown"
@@ -87,4 +86,4 @@ def check_sd(root):
     result = scan(root)
     if result:
         raise ValueError(describe(result) + " Setup stopped before writing. "
-                         "Use a separate FAT32 SD for Project+ and a Brawl disc or configured USB drive for the game.")
+                         "For a configured SD with Brawl, open Wii Check on your Wii. No reinstall needed.")

@@ -12,7 +12,7 @@
 
 using wire::Byte;
 #ifndef CHECK_BUILD
-#define CHECK_BUILD 7
+#define CHECK_BUILD 8
 #endif
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
@@ -65,6 +65,7 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
     return true;
 }
 #include "game.h"
+#include "sd_launch.h"
 #include "menus.h"
 #include "ui.h"
 static const char* menuIssue;
@@ -214,7 +215,8 @@ static const char *discPresence() {
     if(rc!=1) return "?";
     return (out[0]&2)?"in":"-";
 }
-static bool sdOnlyHint=false;
+static bool offerSd=false;
+static const char* sdHint=nullptr;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
     int sdBudget=512,usbBudget=512;
@@ -223,7 +225,23 @@ static void findMedia() {
     const char *disc=discPresence();
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
-    sdOnlyHint=card==media::US && drive!=media::US && strcmp(disc,"in");
+    if(!ui::verified) return;
+    switch(media::sdState) {
+    case media::Ready:
+        if(!strcmp(disc,"in")) sdHint="Eject disc. Reopen for SD test.";
+        else if(exists(sdlaunch::folder))
+            sdHint=sdlaunch::entry(sdlaunch::folder)?"Homebrew Channel > Brawl SD Test":"Custom SD app kept. Check files.";
+        else if(!matches(sdlaunch::source,sdlaunch::loaderHash))
+            sdHint="SD test needs original 3.2.1 loader.";
+        else if(spaceIssue(2461000,3)) sdHint="SD test needs 3 MB free.";
+        else {offerSd=true;sdHint="A: Add Brawl SD Test (experimental)";}
+        break;
+    case media::WrongPath: sdHint="Use wbfs/RSBE01/RSBE01.wbfs"; break;
+    case media::Iso: sdHint="Full ISO needs split WBFS on FAT32."; break;
+    case media::Incomplete: sdHint="Check WBFS size and all .wbf parts."; break;
+    case media::Multiple: sdHint="Multiple SD copies. No selection."; break;
+    default: break;
+    }
 }
 int main() {
     VIDEO_Init();
@@ -309,7 +327,7 @@ int main() {
             restored?"Reopen Wii Check to finish.":
             canRepair && extra?"A: Restore missing files   B: Cancel":
             canRepair?"A: Restore missing menu files online":
-            ui::verified && sdOnlyHint?"SD image. SD Test is experimental.":
+            ui::verified && sdHint?sdHint:
             ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
     };
     finish();
@@ -318,7 +336,12 @@ int main() {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
-        if(canScan && !options && !canRepair && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
+        if(offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+            offerSd=false;
+            ui::draw("Adding a separate SD test app...");
+            sdHint=sdlaunch::install()?"Homebrew Channel > Brawl SD Test":"Could not add test. Original kept.";
+            finish();
+        } else if(canScan && !options && !canRepair && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
             ui::draw("Checking extra menus. No writes...");
             proposal=repair::inspect(true);
             describePlan();

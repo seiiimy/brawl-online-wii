@@ -16,6 +16,6 @@ with tempfile.TemporaryDirectory() as scratch:
     (root / "bad.wbfs").write_bytes(b"WBFS" + bytes(4) + bytes([9,255,0,0,1]) + bytes(20))
     with (title / "disc.wbfs").open("wb") as f:
         f.write(b"WBFS" + bytes(4) + bytes([9,21,0,0,1]))
-        f.seek(1 << 21)
+        f.seek(512)
         f.write(header)
     subprocess.run([str(Path(sys.argv[1]).resolve()), "fixtures"], cwd=scratch, check=True)

@@ -14,7 +14,11 @@ using Byte=unsigned char;
 static Byte reply[1048628];
 static BCRYPT_ALG_HANDLE alg;
 static int mbedtls_sha256_ret(Byte* bytes,unsigned n,Byte* digest,int) {
-    return BCryptHash(alg,nullptr,0,bytes,n,digest,32);
+    BCRYPT_HASH_HANDLE hash=nullptr;
+    if(BCryptCreateHash(alg,&hash,nullptr,0,nullptr,0,0)) return -1;
+    int failed=BCryptHashData(hash,bytes,n,0) || BCryptFinishHash(hash,digest,32,0);
+    BCryptDestroyHash(hash);
+    return failed;
 }
 static bool matches(const char *path,const Byte *expected) {
     FILE *f=fopen(path,"rb");

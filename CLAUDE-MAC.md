@@ -3,30 +3,58 @@
 Brawl Online by sarahkittyy
 Wii port by Hero88go and Seimy
 
-## Paste this into Claude with the ZIP
+## Already set up? Start on the Wii
 
-Help me set up the attached BrawlWii-Mac-Manual.zip for a Wii on a Mac. Use a NEW EMPTY spare FAT32 SD only. Leave my Melee SD and Brawl USB untouched. Do not erase, format, repair, delete, overwrite or merge any existing card. Work in a new folder on the Mac first. Read this file and inspect the script before running it. Confirm the target and free space with me before copying. If any directory entry is unreadable or any hash differs, stop and preserve the originals. Verify copied files before ejecting. I want the direct automatic updater and no permanent Mac process.
+Use your **one existing card**. Leave it in the Wii. Open Homebrew Channel >
+Brawl Online Wii Check with internet. After an update, exit and reopen it.
+Look for **Wii Check 8** and **Plugin 3 verified**.
 
-## Choose one setup method
+If it offers **A: Add Brawl SD Test**, remove any disc and press A.
+Wait until the screen says **Homebrew Channel > Brawl SD Test**.
+Press HOME or START. Open that new app from Homebrew Channel.
+If it already exists, just open it. The normal Project+ Launcher only
+offers USB or disc. The SD path is experimental. If the new app returns
+to Homebrew, loads regular Brawl, asks to format or shows Wiimmfi, stop.
+Send the last screen and Wii Check screen to Walter. Never format or
+replace anything. This is a boot test, public matchmaking is unfinished.
 
-1. Optional Mac helper. Extract the ZIP onto the Mac. Inspect Prepare Wii SD.command. It uses the Mac's curl, shasum and unzip to verify the official Wii Lite 3.2.1 download, then opens a new local folder in Finder. It never selects a drive or writes to a card. Allow about 6 GB on the Mac. If macOS blocks it, use the manual method. Do not turn off Gatekeeper.
-2. Manual. Download [official Project+ 3.2.1 Wii Lite](https://github.com/Project-Plus-Development-Team/PPlusReleases/releases/download/v3.2.1/Project+.v3.2.1.Wii.Lite.zip). SHA-256 1691cc998b1244604e9ff3b0d82ac07111d6e388ffcc618e58d788b7be5012df. Extract into a new Mac folder. From the archive's Wii Lite folder keep apps and Project+ together. Add only the supplied SD/apps/brawl-wii-check folder inside the staged apps folder. Do not replace apps/project+ or copy the private folder. Neither method needs Windows, Python or a GitHub sign-in.
+## Only if Wii Check asks for split WBFS or cannot find the game
 
-## Copy once
+A full dual-layer ISO cannot fit as one FAT32 file. This is the one case
+where you need your Mac to prepare the image. A filename ending in .iso
+does not prove a complete dump. Do not rename it to .wbfs.
 
-Use a healthy, empty spare FAT32 SD. A full backup must precede any changes to an existing drive. This guide never targets a populated drive. Keep the existing USB and Melee setup separate. Copy the two staged folders apps and Project+ to the root, without an extra parent. Confirm these paths and SHA-256 values on the actual card.
+1. Back up your existing card to your Mac and verify the copy. Leave Melee,
+   apps, custom content and saves intact. Allow 9 GB free on the Mac in
+   addition to the backup and 9 GB on the card. Stop on read errors.
+2. If you already have split US Brawl files, keep them together. Otherwise
+   open **Prepare Brawl ISO.command** from the extracted ZIP. Choose your
+   own full US Brawl ISO on your Mac. It requires Python 3.8+ and Finder.
+   It creates and verifies a new folder on the Mac. It never edits the ISO.
+3. Open the card's wbfs folder (create it if missing). Copy only the **new
+   RSBE01 folder** there. If RSBE01 or another Brawl copy already exists,
+   stop and compare the files first. No Replace or Merge. Verify all parts
+   against the originals before ejecting. Expected paths start at
+   wbfs/RSBE01/RSBE01.wbfs and continue through RSBE01.wbf7 for this helper.
+4. Safely eject and use the Wii steps above. Normal Wii updates need no Mac.
 
-- apps/brawl-wii-check/boot.dol 96697299af869928f5a4f3ccf39f6cd64aca715d642f5e28910c8b1ef891668e
-- apps/project+/boot.dol ccf42b99dc2d25b7b18886c3843441c4a8fed227244cc0e2860ccdd0874d4e08
-- apps/project+/loader.dol 2e03afac0c83289660f6d3c25ba32b1fc0c1c83aadaf378e3b88a182d74e9edd
-- Project+/RSBE01.GCT bd3ecff31f6e44e94d191dd8d6e4ea8c15736234f038872b60bdf7c81dbfe525
+## Paste into Claude with this ZIP
 
-Safely eject. Insert the SD and leave the existing Brawl USB in place. Both disc and USB use Project+ Launcher. Do not change cIOS or loader settings. Actual hardware boot from USB is still unverified.
+I have one FAT32 SD with existing Melee and Project+ files. First tell me
+whether the Wii-only steps above apply. If needed, verify my backup, check
+the selected volume, free space, Brawl ID and split set. Use brawl_sd.py
+on my Mac only for a full US Brawl ISO. Compare SHA-256 for every copied
+part. Do not format, delete, rename, replace or merge existing files. Do
+not send my image or personal files anywhere. Stop on conflicts or errors.
 
-## Each time on Wii
+## Only for a card missing both Project+ and Wii Check
 
-Connect the Wii to the Internet and check its clock. In Homebrew Channel start **Brawl Online Wii Check** before Project+. It downloads signed Wii releases itself. If it updates itself, exit and reopen once. Wait for the game installation or current version message. Exit with HOME or START, then open **Project+ Launcher**. Keep the power on and card inserted during writes. The Mac can be off. Opening Project+ alone skips updates.
-
-This tests updates and plugin loading. It does not deliver working production login, matchmaking or player chat. No Ranked. No public claims of hardware compatibility. If there is an error take a photo. Do not format or keep retrying writes on suspect media.
+The optional Prepare Wii SD.command stages the official Lite release in
+a new Mac folder. For manual setup extract the official Wii Lite 3.2.1
+archive on your Mac. After backup, copy only missing Project+, apps/project+
+and SD/apps/brawl-wii-check directories into their corresponding card
+locations. The last folder goes inside apps on the card. Never replace apps.
+Do not reinstall over custom files. The bundled checker starts at 5 and
+updates itself when opened online. Reopen once after the update.
 
 Reports default off. B opens options. A toggles automatic numeric reports on each Wii Check launch. 1 on Wii Remote or X on GameCube flags a game problem once. These send version numbers, timing check counts and reason to the project's service for 30 days. Share the receipt and a description with Walter. No chat, login or automatic game crash dump is included. A freeze needs a photo if available. After a reboot open Wii Check again to flag it. Do not share credentials, the card or backups.

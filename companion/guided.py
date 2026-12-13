@@ -164,7 +164,7 @@ class Guide:
     def home(self):
         self.clear()
         self.line("Set up your Wii",20)
-        self.line("SD holds Project+. For Brawl use a disc or configured USB drive. An ISO on SD cannot launch here.",10)
+        self.line("Have Brawl on SD? Open Wii Check 8 on the Wii for the split WBFS test. For USB or disc, use setup below.",10)
         self.button("Find Brawl on SD / USB (read only)",self.find_game)
         self.usb_button=self.button("Brawl is on USB   -   Set up my SD",lambda:self.select(True),True)
         self.button("I use a Brawl disc",lambda:self.select(False))
@@ -193,7 +193,7 @@ class Guide:
             if len(report)>270: messagebox.showinfo("Drive results",report)
         results=queue.Queue()
         threading.Thread(target=run,daemon=True).start()
-        self.line("Keep the game drive separate. Use a FAT32 SD for Project+ only. No files are moved or downloaded by this check.",10)
+        self.line("Already set up on SD? Open Wii Check on your Wii. No files are moved or downloaded by this check.",10)
         self.button("Back",self.home)
         self.root.after(100,show)
 

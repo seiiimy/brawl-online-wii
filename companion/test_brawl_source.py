@@ -21,7 +21,7 @@ class SourceTest(unittest.TestCase):
         image = self.root / "Anything.ISO"
         image.write_bytes(self.header)
         self.assertEqual(scan(self.root), {"US"})
-        with self.assertRaisesRegex(ValueError, "separate FAT32"):
+        with self.assertRaisesRegex(ValueError, "open Wii Check"):
             check_sd(self.root)
         self.assertEqual(image.read_bytes(), self.header)
         self.assertEqual(list(self.root.iterdir()), [image])
@@ -31,7 +31,7 @@ class SourceTest(unittest.TestCase):
         folder.mkdir(parents=True)
         with (folder / "game.WBFS").open("wb") as f:
             f.write(b"WBFS" + bytes(4) + bytes([9, 21, 0, 0, 1]))
-            f.seek(1 << 21)
+            f.seek(512)
             f.write(self.header)
         self.assertEqual(scan(self.root), {"US"})
 
@@ -66,7 +66,7 @@ class SourceTest(unittest.TestCase):
     def test_split_order_and_gap(self):
         with (self.root/"Game.wbfs").open("wb") as f:
             f.write(b"WBFS"+bytes(4)+bytes([9,15,0,0,1]))
-            f.seek(32768)
+            f.seek(512)
             f.write(self.header)
         (self.root/"game.WBF2").write_bytes(b"b")
         self.assertEqual(scan(self.root),{"US","gap"})

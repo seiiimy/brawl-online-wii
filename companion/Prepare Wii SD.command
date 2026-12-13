@@ -20,5 +20,5 @@ verify "$work/$base/Project+/RSBE01.GCT" bd3ecff31f6e44e94d191dd8d6e4ea8c1573623
 test -f "$work/$base/apps/project+/loader.dol"
 test ! -e "$work/$base/apps/brawl-wii-check"
 /bin/cp -R SD/apps/brawl-wii-check "$work/$base/apps/"
-echo "Copy apps and Project+ from the Finder window to the root of a blank spare FAT32 SD. Eject safely."
+echo "Back up your existing SD. Copy only missing folders per START HERE. Never replace apps or Project+."
 /usr/bin/open "$work/$base"
