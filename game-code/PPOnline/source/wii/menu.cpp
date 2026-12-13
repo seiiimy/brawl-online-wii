@@ -23,7 +23,27 @@ void Menu::detach() {
     inRoom=false; needsClose=false;
     ticket=Off; net=nullptr; account=nullptr; lan=nullptr;
 }
-void Menu::tick(PPOM::Mailbox& mb,unsigned ms) {
+// Match GameBridge v10. Only publish the remote slot, and expire it
+// using the last valid state message, independently of pings or inputs.
+static short clampPos(int v) {
+    return v < -4096 ? -4096 : v > 4096 ? 4096 : v;
+}
+static void pointers(PPOM::Local& loc,unsigned ms,bool active) {
+    for(auto& c:loc.cursors) c={};
+    auto& src=loc.ownCursor;
+    auto& dst=room.local.stagePointer;
+    dst={};
+    if(!active || room.inputsActive || loc.screen==PPOM::SCREEN_MATCH) return;
+    if(src.state==PPOM::CURSOR_ON && src.page<PPOM::SSS_PAGES)
+        dst={clampPos(src.x),clampPos(src.y),src.page,src.turns,true};
+    unsigned slot=room.match.remotePort-1;
+    const auto& p=room.remote.stagePointer;
+    if(slot<PPOM::SESSION_PLAYERS_LOCAL && slot+1!=room.match.localPort &&
+       p.on && ms-room.stateAt<1000)
+        loc.cursors[slot]={PPOM::CURSOR_ON,p.page,p.turns,0,p.x,p.y};
+}
+void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
+    now=ms;
     if(net && !needsClose && ticket!=Off) {
         if(!inRoom) {
             ticket=pollTicket(ms);
@@ -38,6 +58,7 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms) {
             if(s==Silent || s==Left) needsClose=true;
         }
     }
+    if(local) pointers(*local,ms,inRoom && !needsClose);
     if(mb.reqRead==mb.reqWrite || mb.respCount!=mb.respSeen) return;
     const PPOM::Request& req=mb.req[mb.reqRead%PPOM::REQ_SLOTS];
     if(req.seq!=mb.reqRead+1) { mb.reqRead=mb.reqWrite; needsClose=true; return; }

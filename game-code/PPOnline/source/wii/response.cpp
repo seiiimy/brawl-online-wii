@@ -230,6 +230,27 @@ int nibble(char h) {
     if(h>='A' && h<='F') return h-'A'+10;
     return -1;
 }
+bool readPointer(Cursor& c,Pointer& out,bool stage=false) {
+    unsigned page,x,y,turns;
+    if(!c.take('[')) return false;
+    c.ws();
+    if(!c.number(page,7) || !c.take(',')) return false;
+    c.ws();
+    bool nx=c.eat('-');
+    if(!c.number(x,4096) || !c.take(',')) return false;
+    c.ws();
+    bool ny=c.eat('-');
+    if(!c.number(y,4096)) return false;
+    if(stage && c.take(']')) turns=0;
+    else {
+        if(!c.take(',')) return false;
+        c.ws();
+        if(!c.number(turns,255) || !c.take(']')) return false;
+    }
+    out.x=nx?-int(x):int(x); out.y=ny?-int(y):int(y);
+    out.page=page; out.turns=turns; out.on=true;
+    return true;
+}
 bool readPick(Cursor& c,Pick& out,unsigned number) {
     if(!c.take('{')) return false;
     unsigned flags=0,high=0,team=255;
@@ -451,6 +472,19 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             }
             if(extra.init[20]>15) return Ignore;
             extra.haveInit=true;
+        } else if(k.eq("wii_css")) {
+            if(!once(flags,524288)) return Ignore;
+            Cursor trial=c;
+            Pointer p={};
+            if(readPointer(trial,p)) {
+                if(p.page==1 && !p.turns) pick.hand=p;
+                c=trial;
+            } else if(!c.skip()) return Ignore;
+        } else if(k.eq("sc")) {
+            if(!once(flags,262144)) return Ignore;
+            Cursor trial=c;
+            if(readPointer(trial,pick.stagePointer,true)) c=trial;
+            else if(!c.skip()) return Ignore;
         } else if(k.eq("sg")) {
             unsigned version;
             if(!once(flags,16384) || !c.number(version,0xffffffffu)) return Ignore;

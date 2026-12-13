@@ -1,0 +1,147 @@
+--- a/core/include/BrawlOnline/Rollback/GameplaySession.h
++++ b/core/include/BrawlOnline/Rollback/GameplaySession.h
+@@ -470,6 +470,7 @@
+   u8 page = 0;
+   s16 x = 0, y = 0;
+   u8 turns = 0;     // its page turns (where anyone picks, everyone shows the page of the most)
++  bool character = false;  // character select only, never sent as a stage cursor
+   bool operator==(const SssCursor&) const = default;
+ };
+ // This player's cursor (the game's, every frame; GameBridge), sent with the state message.
+--- a/core/src/Rollback/GameplaySession.cpp
++++ b/core/src/Rollback/GameplaySession.cpp
+@@ -3200,7 +3200,7 @@
+     if (s.local_sss_cursor.on && !InMatchPhase())
+     {
+       const SssCursor& c = s.local_sss_cursor;
+-      o["sc"] = picojson::value(picojson::array{picojson::value(static_cast<double>(c.page)),
++      o[c.character ? "wii_css" : "sc"] = picojson::value(picojson::array{picojson::value(static_cast<double>(c.page)),
+                                                 picojson::value(static_cast<double>(c.x)),
+                                                 picojson::value(static_cast<double>(c.y)),
+                                                 picojson::value(static_cast<double>(c.turns))});
+@@ -3835,6 +3835,12 @@
+   if (const auto c = PeerData::ParseSssCursor(get("sc"), SSS_PAGES, SSS_CURSOR_RANGE))
+   {
+     p.sss_cursor = {true, c->page, c->x, c->y, c->turns};
++    p.sss_cursor_at = p.last_heard;
++  }
++  else if (const auto hand = PeerData::ParseSssCursor(get("wii_css"), 2, SSS_CURSOR_RANGE);
++           hand && hand->page == 1 && !hand->turns)
++  {
++    p.sss_cursor = {true, 1, hand->x, hand->y, 0, true};
+     p.sss_cursor_at = p.last_heard;
+   }
+   else
+--- a/core/src/Online/GameBridge.cpp
++++ b/core/src/Online/GameBridge.cpp
+@@ -2740,6 +2740,9 @@
+   {
+     Gprb::Session::SssCursor own;
+     own.on = local[L_OWN_CURSOR + CUR_STATE] == 1 && local[L_OWN_CURSOR + CUR_PAGE] < Gprb::Session::SSS_PAGES;
++    own.character = local[L_OWN_CURSOR + CUR_STATE] == 2 && local[L_OWN_CURSOR + CUR_PAGE] == 1 &&
++                    !local[L_OWN_CURSOR + CUR_TURNS];
++    own.on = own.on || own.character;
+     if (own.on)
+     {
+       own.page = local[L_OWN_CURSOR + CUR_PAGE];
+@@ -2757,7 +2760,7 @@
+       std::fill(out, out + CURSOR_SIZE, u8{0});
+       if (!c.on || i == lobby.local_port)
+         continue;
+-      out[CUR_STATE] = 1;
++      out[CUR_STATE] = c.character ? 2 : 1;
+       out[CUR_PAGE] = c.page;
+       out[CUR_TURNS] = c.turns;
+       out[CUR_X] = static_cast<u8>(static_cast<u16>(c.x) >> 8);
+--- a/game-code/PPOnline/source/online_menu.cpp
++++ b/game-code/PPOnline/source/online_menu.cpp
+@@ -454,6 +454,12 @@
+
+     // muSelCharPlayerArea+0x1B8: the character on the player's coin, 0x28 = none; +0x1BC its
+     // colour number. 0x29 is Random.
++    static PPOM::SssCursor cssHand;
++    PPOM::SssCursor takeCssHand() {
++        PPOM::SssCursor value=cssHand;
++        cssHand={};
++        return value;
++    }
+     static u8* playerArea()
+     {
+         u8* task = cssTask();
+@@ -5389,6 +5395,15 @@
+         const bool characterSelect = strcmp(scene, "scSelctCharacter") == 0;
+         if (characterSelect) rememberPanels(cssTask());
+         bool onCss = g_onlineCss && s.mode >= 0 && characterSelect;
++        if (onCss) {
++            u8* area = playerArea();
++            u8* hand = area ? *(u8**)(area + 0x1A8) : NULL;
++            if (isPtr((u32)hand)) {
++                float x = *(float*)(hand + 0x90), y = *(float*)(hand + 0x94);
++                if (x >= -64 && x <= 64 && y >= -64 && y <= 64)
++                    cssHand = {2,1,0,0,(s16)(x*64),(s16)(y*64)};
++            }
++        }
+         if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
+         g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
+         if (g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0) {
+--- a/game-code/PPOnline/source/sss_cursors.cpp
++++ b/game-code/PPOnline/source/sss_cursors.cpp
+@@ -46,6 +46,7 @@
+     } g_sssCursors __attribute__((used)) = {0, 0, 0, 0, 0, 0, 0, 0, {{0}}, {0}};
+ }
+
++namespace OnlineMenu { PPOM::SssCursor takeCssHand(); }
+ namespace SssCursors {
+
+     static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
+@@ -211,6 +212,7 @@
+
+     void tick()
+     {
++        const auto hand=OnlineMenu::takeCssHand();
+         PPOM::SssCursor mine;
+         memset(&mine, 0, sizeof(mine));
+         u8* task = g_onlineCss && g_onlinePickStage && Online::inScene("scSelStage") ? stageSelectTask() : NULL;
+@@ -224,7 +226,7 @@
+         }
+         u8* own = task ? ownCursor(task) : NULL;
+         if (!own) {
+-            writeOwn(mine);
++            writeOwn(hand);
+             return;
+         }
+         const u8 page = (u8)Build::stageCurrentPage();
+--- a/game-code/PPOnline/source/match_hud.cpp
++++ b/game-code/PPOnline/source/match_hud.cpp
+@@ -825,6 +825,31 @@
+     {
+         OnlineMatch::onFrameDrawn();
+         draw();
++        const auto& loc=PPOM::g_block.local;
++        static bool tracking[4];
++        static float xx[4],yy[4];
++        const u32 colours[4]={0xE5383CFF,0x267FFAFF,0xFFC024FF,0x2BB771FF};
++        const char* labels[4]={"P1","P2","P3","P4"};
++        for(int i=0;i<4;++i) {
++            const auto& c=loc.cursors[i];
++            if(loc.ownCursor.state!=2 || c.state!=2 || c.page!=1 || c.turns ||
++               c.x < -4096 || c.x > 4096 || c.y < -4096 || c.y > 4096) {
++                tracking[i]=false;
++                continue;
++            }
++            float tx=320.f+c.x*(10.f/64.f),ty=240.f-c.y*(13.333333f/64.f);
++            float x=xx[i]=tracking[i]?(xx[i]+tx)*0.5f:tx;
++            float y=yy[i]=tracking[i]?(yy[i]+ty)*0.5f:ty;
++            tracking[i]=true;
++            begin2D();
++            s_aspectX=aspectX();
++            quadSetup();
++            quad(x-10,y-1,x+10,y+1,0xFFFFFFFF);
++            quad(x-1,y-10,x+1,y+10,0xFFFFFFFF);
++            quad(x+4,y+4,x+32,y+24,0x111122EA);
++            quad(x+5,y+5,x+31,y+23,colours[i]);
++            printFitted(labels[i],x+18,y+5,0.55f,23,0xFFFFFFFF);
++        }
+         drawPingPopup();
+         drawFade();
+         LocalAspect::frame();

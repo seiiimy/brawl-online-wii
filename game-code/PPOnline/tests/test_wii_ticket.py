@@ -36,6 +36,14 @@ API int inspectStart(char* buf,unsigned n) {
     static StartData data;
     return readStart(buf,n,data)?int(data.count):0;
 }
+API int inspectPointer(char* buf,unsigned n,int x,int y) {
+    Match m={}; m.remotePort=2; m.host=true;
+    Pick parsed={};
+    if(parseRoom(buf,n,m,parsed)!=StateMessage) return -1;
+    auto& p=parsed.hand;
+    if(!p.on) return 0;
+    return p.x==x && p.y==y?1:-2;
+}
 API int inspectRoom(char* buf,unsigned n,unsigned index) {
     Match m={};
     m.remotePort=2;
@@ -164,7 +172,25 @@ API int begin(unsigned ms, unsigned local, unsigned remote, int mode, const char
     return beginTicket(net,ms,id,(Request)mode,lan,code,count);
 }
 static PPOM::Mailbox mb;
+static PPOM::Local gameLocal;
+API void pointerMode(int mode) {
+    gameLocal.ownCursor={};
+    if(mode==1) gameLocal.ownCursor={1,7,255,0,-4200,4096};
+    if(mode>=3) lobby.moveHand(true, (blue?1.f:-1.f)*(mode-12),mode-15.f);
+    else lobby.moveHand(mode==2,blue?12.5f:-20.f,blue?-10.f:9.f);
+}
+API int pointerSeen(unsigned ms,int mode) {
+    const auto& c=gameLocal.cursors[lobby.match.remotePort-1];
+    if(gameLocal.cursors[lobby.match.localPort-1].state) return -1;
+    if(mode==1) return c.state==1 && c.page==7 && c.turns==255 && c.x==-4096 && c.y==4096;
+    if(mode>=3) return !c.state && lobby.visibleHand(ms)
+        && lobby.remote.hand.x==(blue?-64:64)*(mode-12) && lobby.remote.hand.y==64*(mode-15);
+    if(mode==2) return !c.state && lobby.visibleHand(ms) && !lobby.visibleHand(lobby.stateAt+1000)
+        && lobby.remote.hand.x==(blue?-1280:800) && lobby.remote.hand.y==(blue?576:-640);
+    return !c.state && !lobby.visibleHand(ms);
+}
 static Identity profile;
+static const char* opponent;
 static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
     mb.respSeen=mb.respCount;
     auto& req=mb.req[mb.reqWrite%PPOM::REQ_SLOTS];
@@ -173,26 +199,37 @@ static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
     if(cmd==PPOM::CMD_FIND_OPPONENT) {
         auto& q=*(PPOM::FindOpponent*)req.payload;
         q.mode=mode;
-        const char* code=blue?"RED#1":"BLUE#1";
+        const char* code=opponent;
         for(int i=0;i<PPOM::CODE_LEN;++i) q.code[i]=*code?*code++:0;
     }
-    menu.tick(mb,ms);
+    menu.tick(mb,ms,&gameLocal);
 }
-API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan) {
+API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan,
+                  const char* selfCode,const char* peerCode,int unranked) {
+    opponent=peerCode;
     net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
     net.server={0x7f000001,(unsigned short)remote};
     net.port=(unsigned short)local;
     net.set(Searching);
     command(100,PPOM::CMD_GET_ONLINE_STATUS);
     if(mb.resp.payload[0]!=0) return -1;
-    profile={uid,key,blue?"BLUE#1":"RED#1",blue?"Blue":"Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
+    profile={uid,key,selfCode,blue?"Blue":"Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
     if(!menu.attach(net,profile,lan)) return -2;
     command(100,PPOM::CMD_GET_ONLINE_STATUS);
     if(mb.resp.payload[0]!=1) return -3;
     command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_RANKED);
     if(mb.resp.payload[0]!=PPOM::MM_ERROR || net.tx.front() || menu.ticket!=Off) return -4;
-    command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_DIRECT);
+    command(100,PPOM::CMD_FIND_OPPONENT,unranked?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT);
     return mb.resp.cmd==PPOM::CMD_GET_MATCH_STATE && mb.resp.payload[0]==PPOM::MM_MATCHMAKING;
+}
+// ticket.cpp uses the emulator arena in this test. Lobby packets must
+// never overwrite the private rollback journal, even when fragmented.
+namespace wii { unsigned char* journalStorage(unsigned); char* roomScratch(unsigned); }
+API int separateStorage() {
+    auto journal=wii::journalStorage(17284);
+    auto wire=wii::roomScratch(16386);
+    if(!journal || !wire || wii::journalStorage(32768) || wii::roomScratch(32768)) return 0;
+    return journal+17284<=reinterpret_cast<unsigned char*>(wire);
 }
 API int menuTick(unsigned now) {
     command(now,PPOM::CMD_GET_MATCH_STATE);
@@ -258,6 +295,7 @@ objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")
     subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32","-DWII_TEST_MMCLIENT",
+        "-DWII_TEST_ARENA",
         "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude","-I"+str(p),
         "-I"+str(lib/"include"),"-c",f,"-o",obj],check=True)
     objs.append(obj)
@@ -426,6 +464,16 @@ def check_room():
         raw=data(obj)
         return client.inspectRoom(raw,len(raw),index)
     assert check(message)==1
+    for step in range(8193):
+        x=step-4096
+        y=(step*37)%8193-4096
+        raw=data(dict(message,wii_css=[1,x,y,0]))
+        assert client.inspectPointer(raw,len(raw),x,y)==1
+    for value in (None,[],[1,0],[2,0,0,0],[1,-4097,0,0],[1,0,4097,0],
+                  [1,1,0,1],[1,False,0,0],[1,0,0,0,1],{"x":1}):
+        raw=data(dict(message,wii_css=value))
+        assert client.inspectPointer(raw,len(raw),0,0)==0
+    print("PASS 8193 hand positions and 10 unsupported pointer messages with valid picks")
     for index in range(1,255):
         current=dict(message,match=index,lock=dict(pick,game=index+1))
         assert check(current,index)==1
@@ -472,11 +520,14 @@ def check_start():
 
 check_start()
 
-def two_peers(red,blue,mm_port):
+def two_peers(red,blue,mm_port,unranked=False):
     import shutil
-    second=p/"second.dll"
-    shutil.copyfile(dll,second)
-    clients=[client,c.CDLL(str(second))]
+    # A fresh pair of native modules resets all static game and transport state.
+    clients=[]
+    for side in ("red","blue"):
+        instance=p/(side+str(time.monotonic_ns())+".dll")
+        shutil.copyfile(dll,instance)
+        clients.append(c.CDLL(str(instance)))
     clients[1].setBlue()
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
         sockets=[a,b]
@@ -489,11 +540,14 @@ def two_peers(red,blue,mm_port):
             sock.setblocking(False)
             port=sock.getsockname()[1]
             identities.append((user["uid"].encode(),user["playKey"].encode(),f"127.0.0.1:{port}".encode()))
-            assert cl.menuStart(port,mm_port,*identities[-1])==1
+            peer=blue if user is red else red
+            identities[-1]+=(user["connectCode"].encode(),peer["connectCode"].encode())
+            assert cl.menuStart(port,mm_port,*identities[-1],int(unranked))==1
         dest=[mm_port,mm_port]
         room=[None,None]
         start=time.monotonic()
         selected=leaving=False
+        cursor_modes=[1,2,*range(3,23),0]
         lost=[False,False]
         dropped=[False,False]
         frame=0
@@ -531,6 +585,12 @@ def two_peers(red,blue,mm_port):
                     except BlockingIOError: break
                     if src==(loop,dest[i]): assert cl.writeRx(payload,len(payload))
             if room==[1,1] and not selected:
+                assert all(cl.separateStorage() for cl in clients)
+                if cursor_modes:
+                    mode=cursor_modes[0]
+                    for cl in clients: cl.pointerMode(mode)
+                    if all(cl.pointerSeen(now,mode)==1 for cl in clients): cursor_modes.pop(0)
+                    continue
                 assert clients[0].matchId()==clients[1].matchId()
                 assert not clients[0].pick(0x2c)
                 assert clients[0].pick(3) and clients[1].pick(7)
@@ -563,4 +623,4 @@ def two_peers(red,blue,mm_port):
         clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
         assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
         for cl in clients: cl.cancel()
-        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, PPOM, 120 frames with packet loss, leave")
+        print("PASS two clients:", "Unranked" if unranked else "Direct", "simultaneous ENet, raw UDP, ping/pong, lost state, stage and 21 CSS positions, clear, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, PPOM, 120 frames with packet loss, leave")

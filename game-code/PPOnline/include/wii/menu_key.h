@@ -4,6 +4,12 @@
 namespace wii {
 struct MenuKey {
     using Byte=unsigned char;
+    // Mirror PeerData::DamageGaugeSetupKey for a singles setup. Never
+    // mutate the live mode or rules. Teams use a different key layout.
+    static void normalizeSingles(Byte (&key)[133]) {
+        key[3]|=0x02;
+        key[112]=0;
+    }
     static unsigned word(const Byte* b) {
         return unsigned(b[0])<<24 | unsigned(b[1])<<16 | unsigned(b[2])<<8 | b[3];
     }

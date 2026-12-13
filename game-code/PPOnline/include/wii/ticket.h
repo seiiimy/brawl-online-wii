@@ -20,6 +20,10 @@ TicketState pollTicket(unsigned now);
 // Start only after Matched. Continue calling pollTicket until RawReady.
 TicketState beginPeer(unsigned now);
 void cancelTicket();
+#ifdef WII_STAGING
+// Borrowed by the game thread only between RawReady and cancellation.
+char* roomScratch(unsigned bytes);
+#endif
 const Match* ticketResult();
 TicketState parseReply(const char* bytes, unsigned n, TicketState stage, const char* uid, Match& result);
 }

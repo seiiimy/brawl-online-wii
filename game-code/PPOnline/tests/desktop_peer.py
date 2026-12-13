@@ -7,6 +7,10 @@ import subprocess
 import sys
 import time
 
+# Wall time for private emulator automation on busy hosts only. Never
+# change the guest clock, network timers or the evidence requirements.
+_RUN_SCALE=3 if os.environ.get("BO_SLOW_EMULATION")=="1" else 1
+
 def refresh_sample(folder,latest):
     """Compare the same frame IDs, including the last sampled input."""
     sample_path=folder/"frames.json"
@@ -61,8 +65,15 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 data=Path(os.environ["BO_DESKTOP_TEST_REL"]).read_bytes()
                 print("Desktop test REL SHA256",sha256(data).hexdigest(),flush=True)
             else:
-                with (netplay/"pponline-sd/sd.raw").open("rb") as f:
+                # Current desktop distributions ship the plugin on User/Wii/sd.raw.
+                # Only read this file from the installed card, never write it or
+                # import any account material into the isolated test profile.
+                from hashlib import sha256
+                source=netplay/"User/Wii/sd.raw"
+                if not source.exists(): source=netplay/"pponline-sd/sd.raw"
+                with source.open("rb") as f:
                     data=fat32.Fat32(f).read_file(plugin)
+                if data: print("Desktop installed REL SHA256",sha256(data).hexdigest(),flush=True)
             if not data or b"bo-test.bin" in data:
                 raise ValueError("expected installed desktop plugin")
             card=user/"Wii/sd.raw"
@@ -89,7 +100,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             env["PPR_GPRB_RNG_LOG"]="1"
             env["PPR_GPRB_PASS_LOG"]=str(evidence/"pc-passes.bin")
         child=subprocess.Popen(["powershell.exe","-NoProfile","-File",runner,"-Exe",args[0],
-                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","360" if "--rematch" in sys.argv else "180","-ShotDir",shots,"-ShotEvery","8",
+                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds",str(_RUN_SCALE*(360 if "--rematch" in sys.argv else 180)),"-ShotDir",shots,"-ShotEvery","8",
                     "-StopFile",evidence/"finished"],env=env)
         c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,is_alive=lambda:child.poll() is None,timeout=10)
         c.wait_state("running",timeout=40)
@@ -130,7 +141,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         round_dir.mkdir(exist_ok=True)
         locked=False
         previous=None
-        until=time.monotonic()+(100 if "--wii-disc" in sys.argv else 50)
+        until=time.monotonic()+_RUN_SCALE*(100 if "--wii-disc" in sys.argv else 50)
         while time.monotonic()<until:
             mm=c.call("mm_status")
             gp=c.call("gprb_status")
@@ -146,7 +157,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             if locked and state[1]=="idle": return False
             if menu and locked and state[1] in ("barrier","running","playing"):
                 full="--full-set" in sys.argv
-                deadline=time.monotonic()+(105 if full else 45 if "--stream" in sys.argv else 9)
+                deadline=time.monotonic()+_RUN_SCALE*(105 if full else 45 if "--stream" in sys.argv else 9)
                 save_countdown="--save-countdown" in sys.argv
                 if save_countdown and "--new-accounts" not in sys.argv:
                     raise ValueError("diagnostic capture requires isolated disposable accounts")
@@ -293,6 +304,9 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             for x in lines:
                 if any(key in x for key in ("init block differs","waiting for the host","at the barrier","setup from the host")):
                     print("Desktop setup",x[:128])
+                if "at the barrier" in x and "sync " in x:
+                    summary=re.findall(r"(at_s|applied|sync|task order|holds) (true|false)",x)
+                    if summary: print("Desktop barrier flags",summary,flush=True)
                 prefix=re.search(r"at the barrier .*setup [0-9a-f]{16}: ([0-9a-f]{266,4096})\)",x)
                 if prefix:
                     barrier_count+=1

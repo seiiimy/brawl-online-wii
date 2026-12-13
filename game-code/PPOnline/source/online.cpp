@@ -172,7 +172,7 @@ namespace Online {
 #ifdef WII_STAGING
         wii::stagingTick(ms);
 #endif
-        wii::menu.tick(PPOM::g_block.mailbox,ms);
+        wii::menu.tick(PPOM::g_block.mailbox,ms,&PPOM::g_block.local);
 #endif
         OnlineMenu::tick();
         StageLegal::tick();

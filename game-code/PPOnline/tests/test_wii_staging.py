@@ -66,7 +66,9 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
                 "-d","postgres","-q"])==0: break
         else: raise RuntimeError("Postgres startup timeout")
         s.ensure_database(cfg)
-        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184")
+        # Use the upstream test setting only in the disposable local matrix.
+        args={"DISABLE_RATE_LIMITS":"true"} if "--menu-matrix" in sys.argv else {}
+        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184",**args)
         launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
         if "--companion-test" in sys.argv or "--check-companion" in sys.argv:
             import os
@@ -79,6 +81,34 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
             from signup_flow import test_signup
             test_signup(s.STAGE/"mail.jsonl")
             if "--signup-only" in sys.argv: raise SystemExit(0)
+        if "--menu-matrix" in sys.argv:
+            from signup_flow import register,request
+            count=int(sys.argv[sys.argv.index("--menu-matrix")+1])
+            if not 1<=count<=200: raise ValueError("Choose 1 to 200 loopback sessions")
+            pairs=[]
+            for i in range(min(count,10)):
+                users=[]
+                for name,prefix in (("Red","FIRE"),("Blue","WAVE")):
+                    auth,pc=register(s.STAGE/"mail.jsonl",name+str(i),prefix)
+                    game=request("auth/login",auth)["sessionToken"]
+                    profile=request("me/user-json",token=game)
+                    assert pc!=game and profile==request("me/user-json",token=pc)
+                    users.append((pc,game,profile,request("me/matches",token=pc)))
+                pairs.append(users)
+            last=[0.0]*len(pairs)
+            for i in range(count):
+                slot=i%len(pairs)
+                # Respect the upstream requeue delay for each account.
+                time.sleep(max(0,last[slot]+12.5-time.monotonic()))
+                users=pairs[slot]
+                unranked=bool((i+i//len(pairs))%2)
+                two_peers(users[0][2],users[1][2],cfg["mm_port"],unranked)
+                last[slot]=time.monotonic()
+                for pc,game,profile,prior in users:
+                    assert profile==request("me/user-json",token=pc)==request("me/user-json",token=game)
+                    assert request("me/matches",token=pc)==request("me/matches",token=game)==prior
+                print("PASS menu session",i+1,"of",count,flush=True)
+            raise SystemExit(0)
         paired=[]
         companion_test_users=[]
         if "--friends" in sys.argv and not {"--stock","--new-accounts","--desktop","--desktop-menu"}<=set(sys.argv):

@@ -19,6 +19,9 @@
 #include "online_menu.h"
 #include "training_room.h"
 #include "ppom.h"
+#ifdef WII_NATIVE
+#include "wii/menu.h"
+#endif
 #include "netmenu.h"
 #include "room_play.h"
 #include "special_box.h"
@@ -5364,6 +5367,17 @@ namespace OnlineMenu {
         const bool characterSelect = strcmp(scene, "scSelctCharacter") == 0;
         if (characterSelect) rememberPanels(cssTask());
         bool onCss = g_onlineCss && s.mode >= 0 && characterSelect;
+#ifdef WII_NATIVE
+        // The hand's world coordinates, like RoomCss::panelUnderHand.
+        // Do not touch the other panels or change the local character pick.
+        wii::room.moveHand(false,0,0);
+        if (onCss && wii::menu.inRoom && !wii::menu.needsClose) {
+            u8* area = playerArea();
+            u8* hand = area ? *(u8**)(area + 0x1A8) : NULL;
+            if (isPtr((u32)hand))
+                wii::room.moveHand(true,*(float*)(hand + 0x90),*(float*)(hand + 0x94));
+        }
+#endif
         if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
         g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
         if (g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0) {

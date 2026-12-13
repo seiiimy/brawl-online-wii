@@ -6,7 +6,14 @@
 namespace {
 using namespace wii;
 struct Block { unsigned size, used; };
+#if defined(WII_STAGING) || defined(WII_TEST_ARENA)
+// Post-ENet clients run concurrently. Keep the 17,284-byte journal
+// (also used for task order during setup) disjoint from pending fragments.
+constexpr unsigned journalLimit=18*1024;
+alignas(8) unsigned char pool[journalLimit+16392];
+#else
 alignas(8) unsigned char pool[32768];
+#endif
 bool exhausted;
 Transport* transport;
 ENetHost* host;
@@ -117,11 +124,11 @@ int enet_socket_receive(ENetSocket,ENetAddress* a,ENetBuffer* v,size_t count) {
 }
 
 namespace wii {
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_TEST_ARENA)
 // finish(RawReady) has destroyed ENet and zeroed the allocator. It stays
 // idle for the lifetime of the raw peer. Never lend it to an active host.
 unsigned char* journalStorage(unsigned bytes) {
-    return !host && state==RawReady && bytes<=sizeof(pool) ? pool : nullptr;
+    return !host && state==RawReady && bytes<=journalLimit ? pool : nullptr;
 }
 #endif
 TicketState beginTicket(Transport& net,unsigned now,const Identity& user,Request mode,
@@ -264,5 +271,12 @@ TicketState pollTicket(unsigned now) {
     return state;
 }
 void cancelTicket() { finish(Cancelled); }
+#if defined(WII_STAGING) || defined(WII_TEST_ARENA)
+char* roomScratch(unsigned bytes) {
+    // finish(RawReady) has destroyed the ENet host and wiped its arena.
+    if(host || state!=RawReady || bytes>sizeof(pool)-journalLimit) return nullptr;
+    return reinterpret_cast<char*>(pool+journalLimit);
+}
+#endif
 const Match* ticketResult() { return state==Matched || state==Punching || state==Settling || state==RawReady ? &result : nullptr; }
 }

@@ -715,8 +715,6 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
     const unsigned char* pads=(const unsigned char*)0x805b7480;
     unsigned char key[133];
     memcpy(key,mm+8,32);
-    // The installed 0.2.26 client records raw flags. Current upstream
-    // masks MM_DAMAGE_HIDDEN, so do not use this as a universal key.
     for(unsigned i=0;i<4;++i) {
         const auto* p=mm+0x98+0x5c*i;
         memcpy(key+32+4*i,p,2);
@@ -737,7 +735,7 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
     }
     memcpy(key+96,pads+0xb5,4);
     memcpy(key+100,rules,16);
-    key[112]=0;
+    MenuKey::normalizeSingles(key);
     key[116]=mm[0x29]&32;
     memcpy(key+117,mm+0x30,16);
     char hex[267];
