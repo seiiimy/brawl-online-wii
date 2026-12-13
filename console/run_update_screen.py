@@ -53,6 +53,12 @@ bool matches(const char*,const char*){return true;}
 bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}
 bool installGame(unsigned,unsigned){return false;}
 unsigned gameVersion(){return 3;}
+namespace playtrace {
+bool active=false;
+bool enabled(){return active;}
+bool toggle(){active=!active;return true;}
+void upload(){}
+}
 namespace playcheck {
 const char *archived=guard::backup;
 enum Action {None,RestoreLoader,RestoreOriginal};
@@ -118,6 +124,9 @@ int main(){
     assert(!run(11,32,8,8|16) && !playcheck::restores);
     assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
     assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
+    assert(!run(0,16,64|16) && !playtrace::active);
+    assert(!run(0,16,64) && playtrace::active);
+    assert(!run(0,16<<8,64<<8) && !playtrace::active);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }
 """

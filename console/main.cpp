@@ -290,6 +290,7 @@ static const char *discPresence() {
     return (out[0]&2)?"in":"-";
 }
 #include "play_check.h"
+#include "play_trace.h"
 static playcheck::Result play;
 static bool offerSd=false;
 static const char* sdHint=nullptr;
@@ -368,6 +369,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             else if(!updateIssue) syncLab(m,true);
         }
         if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
+        if(first && !ui::restart) playtrace::upload();
     } else {
         ui::note(false,"No Wii Check folder on the SD card.");
         ui::note(true,"Offline only.");
@@ -549,11 +551,16 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             options=!options;
             if(options) {
                 ui::allowDetails=ui::refresh=false;
-                ui::context="Tester reports are optional.";
+                ui::context="Optional reports. Play stages sent next check.";
                 ui::controls="B   Back      HOME / START   Exit";
-                snprintf(ui::report,sizeof ui::report,"Sends versions and check counts.");
+                snprintf(ui::report,sizeof ui::report,"2/Y: %s Play logs (stored online 7 days)",playtrace::enabled()?"Stop":"Enable");
                 ui::draw(ui::consent?"A: Stop auto reports    1/X: Send issue":"A: Enable & send    1/X: Send issue",true);
             } else {ui::report[0]=0;finish();}
+        } else if(options && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
+            bool ok=playtrace::toggle();
+            snprintf(ui::report,sizeof ui::report,"%s",!ok?"Check SD. Review Play log setting.":
+                playtrace::enabled()?"Play logging on. Needs trace launcher.":"Play logging off.");
+            options=false; finish();
         } else if(options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             bool ok=(ui::consent?remove("reports.opt")==0:writeExact("reports.opt",(const Byte*)"YES1",4));
             if(ok) ui::consent=!ui::consent;

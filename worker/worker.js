@@ -38,6 +38,15 @@ export default {
       const id=view.getUint32(16), offset=view.getUint32(20);
       try { bytes=await repairPart(id,offset); } catch { return deny(); }
       offer=offset;
+    } else if(kind==="BPT1") {
+      // A session is one menu visit or Play attempt, never a device identifier.
+      const stage=view.getUint32(16);
+      if(version!==1 || stage<1 || stage>7 || !msg.slice(8,16).some(Boolean) ||
+         msg.slice(20,32).some(Boolean)) return deny();
+      const id=Array.from(msg.slice(8,16),b=>b.toString(16).padStart(2,"0")).join("");
+      await env.REPORTS.put("play-"+id,JSON.stringify({version,stage,at:new Date().toISOString()}),
+        {expirationTtl:604800});
+      offer=stage;
     } else if(kind==="BWD1") {
       // Explicit operator action only. No free text, device ID, paths or IP.
       const build=view.getUint32(16), count=view.getUint32(20), failures=view.getUint32(24), reason=view.getUint32(28);
