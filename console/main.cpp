@@ -69,6 +69,19 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
 #include "ui.h"
 static const char* menuIssue;
 #include "direct.h"
+static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len) {
+    Byte msg[64]={};
+    memcpy(msg,"BWM1",4);
+    wire::store(msg+4,321);
+    uint64_t t=gettime();
+    memcpy(msg+8,&t,8);
+    wire::store(msg+16,id);
+    wire::store(msg+20,pos);
+    snprintf(ui::game,sizeof ui::game,"Restoring %s, %u KB",menuAssets[id].label,pos/1024);
+    ui::draw("Keep power on. Do not remove the SD.");
+    return direct::request(msg) && wire::load(reply+4)==pos && wire::load(reply+16)==len;
+}
+#include "repair.h"
 static void syncLab(const bench::Metrics& m,bool game=false) {
     unsigned version=Build;
     if(game) {
@@ -252,15 +265,19 @@ int main() {
         unsigned installed=gameVersion();
         if(installed && installed!=~0u) {
             ui::verified=true;
-            snprintf(ui::game,sizeof ui::game,"Plugin %u OK. Brawl needs disc or USB.",installed);
+            snprintf(ui::game,sizeof ui::game,"Plugin %u verified. Menu test only.",installed);
         } else if(!installed) {
             ui::note(true,"Plugin missing. Check internet and retry.");
         } else ui::note(true,"Plugin unverified. Files kept.");
     }
     if(sd && !ui::restart && !m.failures) findMedia();
-    auto finish=[](){
+    bool canRepair=sd && !ui::restart && !m.failures && menuIssue && compatible() && repair::eligible();
+    bool restored=false;
+    auto finish=[&](){
         ui::draw(ui::restart?"Exit and open Wii Check again.":
-            ui::verified && sdOnlyHint?"SD image found. Use USB or a disc.":
+            restored?"Reopen Wii Check to finish.":
+            canRepair?"A: Restore missing menu files online":
+            ui::verified && sdOnlyHint?"SD image. SD Test is experimental.":
             ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
     };
     finish();
@@ -269,7 +286,12 @@ int main() {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
-        if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
+        if(canRepair && !options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+            canRepair=false;
+            restored=compatible() && repair::run();
+            ui::note(true,restored?"Menu verified. Exit and reopen.":"Repair stopped. Check SD and network.");
+            finish();
+        } else if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
             options=!options;
             if(options) {
                 snprintf(ui::report,sizeof ui::report,"Send versions + check counts to developers.");
