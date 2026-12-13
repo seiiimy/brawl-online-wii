@@ -1,12 +1,14 @@
-# Hero · Publicación de Wii Check y recuperación de Project+ 3.2.1
+# Hero’s release handoff · Wii Check and Project+ 3.2.1 recovery
 
-[PR 2](https://github.com/seiiimy/brawl-online-wii/pull/2) · [Código revisado](https://github.com/seiiimy/brawl-online-wii/commit/e12b98cc68d3650ee8522b8cce877fda520b8a69) · [Notas de ingeniería](https://github.com/seiiimy/brawl-online-wii/blob/fix/brawl-media-check/SD-REPAIR.md)
+[Draft PR #2](https://github.com/seiiimy/brawl-online-wii/pull/2) · [Recovery design](https://github.com/seiiimy/brawl-online-wii/blob/fix/brawl-media-check/SD-REPAIR.md) · [Reviewed recovery code](https://github.com/seiiimy/brawl-online-wii/commit/e12b98cc68d3650ee8522b8cce877fda520b8a69)
 
-**Estado actual: borrador sin publicar.** Rama `fix/brawl-media-check` contra `crossplay/input-session`. Base revisada `a36c5dcee29df2bb6a74d2f37bafcace91d7c7ca`. No se ha desplegado el Worker ni se ha firmado una versión nueva. El último punto de referencia documental es Game 3 y Wii Check 7. Confirmar el canal real antes de elegir números.
+**Status — unpublished.** No new checker has been signed and the production Worker has not been deployed. The last documented release was Game 3 with Wii Check 7. Read the live versions before choosing a new counter.
 
-## Para el agente de Hero
+**Hero, start here.** On the original signing PC, review `fix/brawl-media-check` against `crossplay/input-session`. Validate recovery on spare media, keep the live signed game package unchanged and release the checker and Windows companion only after the checks below pass. SD boot is experimental. If it fails, leave the shortcut out of the distribution and keep the existing USB and disc paths.
 
-Trabaja desde la PC autorizada para firmar. Conserva los cambios de los colaboradores. Revisa el PR y compara las ramas remotas antes de integrar. Si avanzaron, registra el nuevo commit y repite las pruebas afectadas. No publiques desde la rama de pruebas. No se debe usar la SD que presentó WinError 123. No solicites ni compartas claves, copias de tarjetas, imágenes del juego o archivos de emparejamiento.
+## 1. Confirm the checkout and signing environment
+
+The reviewed base was `a36c5dcee29df2bb6a74d2f37bafcace91d7c7ca`. Preserve local edits and other contributors’ work. If either branch has moved, compare the changes, record the new commit and repeat affected tests.
 
 ```powershell
 git status -sb
@@ -16,80 +18,109 @@ git diff --stat origin/crossplay/input-session...origin/fix/brawl-media-check
 [Security.Cryptography.CngKey]::Exists("BrawlOnlineWii.Check.Release.1")
 ```
 
-La comprobación de Windows debe devolver True en el perfil original. Si falta la clave, usa la máquina correcta. No ejecutes `-Initialize`. Mantén la configuración privada del único Worker existente y el material de canal local. No hay que cambiar el servidor de cuentas ni Walter.
+The last command should return True under the original Windows profile. If it returns False, switch to the authorized signing machine and profile. Never use `-Initialize` to replace the signing key. Keep the original private Worker configuration, channel material and signing credentials local. Leave the accounts service and Walter unchanged.
 
-## Qué se entrega
+Keep the card that showed WinError 123 out of service. Use a healthy spare card and preserve the original backups. Keep private keys, pairing files, backups, game images and raw tester data out of Git and chat.
 
-- Windows reconoce cabeceras ISO y WBFS en unidades extraíbles. La reparación se elige después de seleccionar USB o disco, la SD y la edición correcta. Hace copia, valida el ZIP oficial, añade archivos ausentes y verifica de nuevo. No vuelve a emparejar. Una discrepancia detiene el proceso. No se instala sobre una unidad que parezca contener el juego.
-- Wii Check examina volúmenes FAT montados y pregunta al lector si hay un disco. US indica cabecera RSBE01, other indica otra cabecera Wii, ? significa lectura incompleta o medio no disponible y - significa que no encontró coincidencia. El lector no identifica el título. El escaneo tiene un límite de 512 entradas por volumen.
-- La reparación por internet reconoce 17 recursos comunes. La validación de arranque sigue limitada a HUD, entrenamiento, módulo y menú principal. Si falta alguno, A permite recuperar los ausentes. Con el plugin verificado, 2 en Wii Remote o Y en GameCube revisa otros 13 recursos, incluidos personajes, escenarios, eventos y título. La revisión es de solo lectura. Si hay faltantes, muestra la cantidad y los KB. A confirma y B cancela. Una personalización, carpeta ausente o temporal sin validar bloquea solo el grupo afectado. Los 13 opcionales no bloquean el control de arranque. Si se corta la corriente, conservar la SD y revisar la copia. Hay que reabrir Wii Check al terminar.
-- La página local bilingüe `companion/Brawl-SD-Test.html` usa el loader.dol original verificado. Permite revisar una ISO o seleccionar el .wbfs junto a sus partes .wbf1, .wbf2 y sucesivas. Informa partes vacías, repetidas o con saltos. La secuencia de nombres no demuestra que esté la última parte. Genera un ZIP privado con una entrada independiente de Homebrew Channel. No incluir el ZIP generado en la publicación. El arranque SD es una hipótesis experimental y no cambia el launcher oficial. Un archivo de 4 GiB o más no cabe en FAT32.
-- El Worker usa BWM1, rangos fijos del ZIP Lite y comprobación SHA-256. Reutiliza un recurso público verificado en memoria por instancia activa. La Wii vuelve a verificar cada archivo antes y después de renombrarlo. La caché no es persistente.
+## 2. What to test
 
-## Recuperación reforzada
+| Component | Expected behavior |
+|---|---|
+| Windows setup | Search removable drives for ISO and WBFS headers. Select USB or disc, the correct SD and the installed edition, then choose **Repair missing Project+ files only**. The companion backs up the SD, verifies the official archive, adds missing files and rechecks the result without pairing again. A conflict stops the operation. Guided setup refuses likely game drives. |
+| Wii media detection | Scan up to 512 entries per mounted FAT volume. US means an RSBE01 header, other means another Wii header, ? means unavailable or incomplete, and – means no match in the search. Disc presence does not identify the title. |
+| Core recovery | The original four startup checks cover the HUD, training HUD, main menu module and main menu. Press **A** at the recovery prompt to restore missing files. Keep power on. Exit and reopen Wii Check when finished. |
+| Optional recovery | After plugin verification, press **2** on Wii Remote or **Y** on GameCube to inspect 13 additional screens, including characters, stages, events and title. Review the missing count and remaining KB. **A** confirms and **B** cancels. The scan is read-only. Optional custom screens do not block normal startup checks. |
+| Worker | BWM1 requests use fixed ranges from the official Lite ZIP. The Worker verifies the decompressed size and SHA-256. A warm instance can reuse one verified public resource. Cold starts can fetch it again. |
 
-- Antes de confirmar, Wii Check calcula los KB pendientes y consulta el espacio libre por clúster, con margen para directorios. Tras confirmar vuelve a comprobar archivos, espacio y posiciones de reanudación. Si el inventario cambió, se detiene. A no debe autorizar un grupo distinto al mostrado.
-- Se permiten tres intentos por bloque de hasta 512 KiB. Cada bloque se compara con su propia huella SHA-256 incluida en el checker antes de escribir. Después se sincroniza y se cierra el archivo. Al final se verifica la huella completa antes y después del cambio de nombre.
-- Si falla la red, reabrir Wii Check y confirmar de nuevo el mismo grupo. Para los 13 adicionales volver a pulsar 2/Y. Solo se reutiliza un .bwpart si todo su contenido coincide con bloques oficiales completos en el orden esperado. Si ya está completo y verificado, no necesita otra descarga. No se truncan temporales existentes.
-- Si aparece Partial kept, SD write failed o Read-back failed, conservar la tarjeta, detener las escrituras y revisar la copia de seguridad desde el PC. Una parte cortada a mitad de escritura, vacía o alterada no puede reanudarse de forma automática. El sistema no repara daños de FAT32. Si aparece Rescan SD, comprobar la tarjeta antes de volver a confirmar.
-- Windows vuelve a comprobar la unidad y el destino antes de publicar cada archivo. Si detecta un cambio puede dejar un temporal sin borrar para evitar escribir en la unidad equivocada.
+### Recovery after an interruption
 
-## Evidencia obtenida en Windows
+Wii Check checks free clusters and reserves room for directory growth. After confirmation it rechecks the approved files, available space and resume offsets. Windows also rechecks the volume and destination before publishing each file. If the drive changes, Windows may leave a temporary copy to avoid writing to the wrong device.
 
-Pasaron 23 pruebas de detección, guía y reparación con dependencias de interfaz simuladas, más 6 de prepublicación con firmas y canal simulados. Pasaron los detectores C++ de escritorio y las pruebas de interrupción, archivo alterado, bloqueo tardío y temporal previo. Se compararon 17 recursos de Lite y Full byte a byte a partir de rangos oficiales. Se reconstruyeron 38 partes (17 419 267 bytes) mediante C++ de escritorio y se cotejaron las respuestas locales del Worker con los originales. Hubo 17 lecturas en la prueba de caché en una sola instancia. Coincidieron las 17 huellas del cliente y del servidor. Pasaron los 38 puntos de interrupción simulada con los bytes oficiales en Windows. En cada caso el siguiente intento solicitó el bloque pendiente y terminó con los 17 archivos idénticos, sin temporales sobrantes. Se utilizó SHA-256 de Windows y se simuló la red. Se probaron también falta de espacio, error de sincronización, cambio de plan y modificación de un temporal. Los cortes físicos y el comportamiento de libfat siguen pendientes. Se comprobó la reutilización de caché y el rechazo de datos dañados. Se probó el protocolo del Worker con claves de prueba y las rutas anteriores de actualización e informes. Se validaron cabeceras sintéticas y el ZIP experimental con el cargador oficial. Quedan pendientes los ZIP completos, ejecutar la interfaz de la consola, la prueba en el Worker desplegado y el arranque físico. Estas comprobaciones locales no garantizan compatibilidad en la Wii.
+Each Wii block is at most 512 KiB. The checker makes up to three attempts, checks a locally pinned SHA-256 before writing, then syncs and closes the file. It verifies the entire file before and after renaming it. A changed file, missing directory or unverified partial blocks its own group.
 
-## Pruebas necesarias en la PC de publicación
+| Symptom | Next step |
+|---|---|
+| Network interruption or Retry download | Reopen Wii Check and confirm the same group again. For optional files, press 2 or Y first. A .bwpart can resume only if every saved block matches the official bytes in order. A fully verified temporary file needs no further download. |
+| Rescan SD | Check the card and the proposed file set before confirming again. |
+| Partial kept, SD write failed or Read-back failed | Stop writing, preserve the card and check the backup on the PC. Empty, torn or altered partials cannot resume automatically. Never delete a partial just to bypass the check. Wii Check cannot repair a damaged FAT32 filesystem. |
 
-Usa Python 3.12, Node 22 o posterior, compilador C++ anfitrión, devkitPPC, libogc, libfat, BearSSL para Wii y el checkout separado de Sarah con submódulos. Ejecuta desde la raíz del repositorio. Sustituye los valores entre signos de menor y mayor por rutas reales. La primera invocación del publicador sin --release comprueba compatibilidad con upstream.
+### Isolated SD boot trial
+
+Open `companion/Brawl-SD-Test.html` locally. It defaults to English and offers Spanish. Select the original Wii 3.2.1 `apps/project+/loader.dol`. The page verifies its size and digest. Optionally select one ISO or the main .wbfs with its .wbf1, .wbf2 and later parts. The page flags empty, duplicate and skipped parts. Consecutive names cannot prove the final part is present. FAT32 cannot hold a single file of 4 GiB or more.
+
+Extract the generated ZIP on the PC. Copy only `apps/brawl-sd-test` to a spare working SD. Stop if that directory already exists. Keep `apps/project+` intact. With US Brawl under `wbfs`, remove the disc and disconnect USB, then open **Brawl SD Test** in Homebrew Channel. Confirm that Project+ and the expected plugin both load. A base-game-only launch is a failure. Decline format and update prompts. Keep the generated ZIP private and out of release assets.
+
+## 3. Evidence already collected on Windows
+
+- 23 Python tests passed for detection, guided setup and repair with UI dependencies simulated. Six more passed for preflight with simulated signature and channel responses.
+- Desktop C++ tests covered media detection, space checks, a failed sync, a changed plan, a late conflict and a modified partial. Node tests covered Worker framing with test keys, previous update and report routes, cache reuse and corrupt data rejection.
+- Official archive ranges yielded 17 byte-identical resources across Lite and Full. All 38 blocks, totaling 17,419,267 bytes, matched the expected content. The warm-cache test used 17 reads. Client and Worker file pins matched.
+- All 38 simulated network interruption points passed using Windows SHA-256 and local official bytes. Each retry started at the pending block. All 17 final files matched and no temporary files remained.
+- The offline helper passed synthetic media checks and generated a separate ZIP with the verified loader and expected arguments. This does not establish Wii boot compatibility.
+
+**Still unverified** — complete Lite and Full archives, packaged Windows UI, target compilation, staging Worker behavior, Dolphin and physical Wii runs, real power loss and libfat behavior.
+
+## 4. Run the release checks
+
+Use Python 3.12, Node 22+, a Windows C++17 compiler with bcrypt, devkitPPC, libogc, libfat, BearSSL for Wii and a separate Sarah checkout with submodules. Run from the Wii repository root on the reviewed candidate. Replace placeholders with absolute paths. Stop on any failed command. The publisher without `--release` checks upstream compatibility.
 
 ```powershell
 py -3.12 -m unittest discover -s companion
 py -3.12 companion/publish_wii.py "<SARAH_CLONE>"
-py -3.12 console/run_repair_matrix.py "<ZIP_LITE_OFICIAL>"
+py -3.12 worker/verify_catalog.py --lite "<LITE_ZIP>" --full "<FULL_ZIP>"
+py -3.12 console/run_repair_matrix.py "<LITE_ZIP>"
 Push-Location companion
 node sd_test.mjs
 Pop-Location
-py -3.12 worker/verify_catalog.py --lite "<ZIP_LITE_OFICIAL>" --full "<ZIP_FULL_OFICIAL>"
 Push-Location worker
 node test_worker.mjs
-node test_assets.mjs "<ZIP_LITE_OFICIAL>"
+node test_assets.mjs "<LITE_ZIP>"
 Pop-Location
 ```
 
-La matriz requiere un compilador C++17 de Windows con bcrypt (MinGW g++ o añadir --compiler zig c++). Solo usa directorios temporales, nunca una tarjeta. La ejecución local utilizó los intervalos verificados en lugar del ZIP completo. El comando de Hero exige el ZIP completo y comprueba su SHA-256.
+The matrix uses MinGW g++ by default. Append `--compiler zig c++` for Zig. It operates in temporary directories. The previous host run used verified ranges. This command validates the entire Lite ZIP before running.
 
-Compila `console/test_media.cpp` y `console/test_repair.cpp` con C++17 y aserciones habilitadas. Ejecuta `py -3.12 console/run_media.py "<EXE_MEDIA>"`. Ejecuta el segundo binario solo en una carpeta temporal nueva y vacía. Prueba el Worker aislado antes del despliegue. Valida HTTP 206, redirecciones, deflate-raw, tiempo y memoria reales, incluido el menú de 5 MB. Verifica que la respuesta cabe en el protocolo y que los clientes anteriores siguen actualizando sin enviar informes si no han dado consentimiento.
+Compile `console/test_media.cpp` and `console/test_repair.cpp` with C++17 and assertions enabled. Run `py -3.12 console/run_media.py "<MEDIA_TEST_EXE>"`. Run the repair test executable only in a new empty scratch directory.
 
-## Matriz mínima para registrar resultados
+In isolated Worker staging, verify redirects, HTTP 206 ranges, deflate-raw support, response sizes, latency and memory use, especially for the 5 MB menu. Confirm that older clients still update and that reporting stays off without consent.
 
-| Prueba | Evidencia a guardar |
+## 5. Record release evidence
+
+| Trial | Pass criteria |
 |---|---|
-| Wii física con disco solo, USB solo y ambos conectados | Detección y arranque habitual de Project+, versión de plugin y pantalla final. Probar también lector vacío y disco de otro título. |
-| SD experimental de repuesto | Sin USB ni disco. Usar RSBE01 bajo wbfs. Probar WBFS dividido conservando todas las partes e imagen compatible si se dispone de ella. Verificar que carga Project+ y su plugin. Si solo abre Brawl, marcar fallo. |
-| Lite y Full | Probar cada grupo por separado y ambos consecutivamente. Cancelar con B y comparar el inventario. Repetir con A. Confirmar que un menú de personajes personalizado bloquea solo la reparación opcional. Verificar hashes tras reabrir y comprobar que no se reinstalan los archivos recuperados. |
-| Protección | Archivo personalizado, directorio ausente, temporal válido e inválido, poco espacio, pérdida de red y cambio de unidad. Comprobar fsync, reanudación real al reabrir, y que el contador de descarga disminuye. Comparar inventario antes y después. Cortes de energía solo en imagen desechable. |
-| Windows | Probar EXE empaquetado con --smoke, edición incorrecta, copia fallida, tarjeta con juego, recuperación y ejecución sin conexión. |
-| Dolphin y Wii | Migración desde el checker publicado, relanzamiento, rechazo de firma inválida y downgrade, plugin sin cambios. Conservar resultados separados. |
+| Physical Wii | Test disc only, USB only, both, empty drive and a different disc. Record detection, launch path, plugin version and final screen. |
+| Spare SD experiment | Run the isolated trial above with an existing split WBFS and a compatible image if available. Record the last screen and whether both Project+ and its plugin started. |
+| Lite and Full | Test each group alone and both in sequence. Cancel with B, compare the inventory, then retry with A. Confirm a custom character menu blocks only optional repair. Reopen and check hashes and absence of redundant installs. |
+| Storage and recovery | Test valid and invalid partials, a missing folder, custom files, low space, lost network and a changed drive. Confirm statvfs, fsync and resume behavior after reopening. The remaining KB should decrease. Compare before and after inventories. Power-cut tests belong on disposable media only. |
+| Windows | Run the packaged EXE with `--smoke`. Test the wrong edition, a failed backup, a card with game files, offline use and recovery. |
+| Dolphin and physical Wii | Record separate upgrade and relaunch runs from the published checker. Test rejection of invalid signatures and downgrades. Confirm that the signed game plugin stays unchanged. |
 
-Por caso registrar fecha UTC, commit, versión, medio, resultado, primer error y evidencia saneada. No anunciar compatibilidad física sin una prueba real. Si el acceso SD falla se puede excluir la herramienta experimental de la distribución y conservar USB/disco.
+For each trial record UTC time, commit, build numbers, medium, result, first failure and sanitized evidence. Keep hardware claims limited to configurations actually tested.
 
-## Construcción, firma y publicación
+## 6. Build and sign on the original PC
 
-1. Integra el código revisado en `crossplay/input-session` sin descartar cambios. Determina el contador activo consultando `channel.current(b"BWC1")` y `channel.current(b"BWG1")` desde companion. Usa el mismo game.bwg firmado que sirve producción. No recompiles el juego para esta actualización. El nuevo contador de Wii Check debe ser mayor que el publicado. El valor 7 en los archivos de origen sigue siendo la referencia anterior.
-2. Alinea el contador de compilación CHECK_BUILD, el valor por defecto de console/build.sh y console/main.cpp, la versión explícita de firma, VERSION y META en companion/console_check.py, etiquetas y notas. Genera los recursos con console/ui_assets.ps1. Compila console/build.sh en MSYS2 con BO_SOURCE, BEARSSL_SRC y BEARSSL_WII configurados. Usa `console/sign.ps1 -Version N` desde PowerShell para el boot.dol final. El firmador comprueba la clave pública y crea boot.sig. No reutilices el número de un build ya distribuido.
-3. Construye checker.bwc concatenando BWC1, contador de 32 bits big-endian, boot.sig de 64 bytes y boot.dol. Actualiza el pin SHA-256 de boot.sig seguido de boot.dol en companion/console_check.py. El preflight de este PR supone que el EXE incluye ese mismo checker. Empaqueta los recursos firmados, licencia, logo.png, game.bwg y NOTICES.txt. Verifica la nueva aplicación Windows y la actualización de Wii por separado.
-4. Prepara fuera de Git una carpeta con checker.bwc, game.bwg, NOTICES.txt, dist/BrawlWiiSetupCheck.exe y notes.md con los SHA-256. Los opcionales son dist/BrawlWiiRecover.exe y BrawlWii-Mac-Manual.zip. No anuncies compatibilidad de macOS sin probarla. No incluyas credenciales ni datos de prueba. Guarda los cambios de versión y pines en un commit y verifica que el árbol esté limpio.
-5. Desde la raíz, ejecuta el control de solo lectura. Comprueba las firmas con Windows, los archivos locales, las versiones, las notas y el canal vigente. Si hay diferencias, resuélvelas antes de continuar.
+1. Integrate reviewed changes into `crossplay/input-session` while preserving contributor work. In `companion`, inspect the version bytes at offsets 4–7 of `channel.current(b"BWC1")` and `channel.current(b"BWG1")` as big-endian integers. Keep the exact live signed `game.bwg`. Choose a fresh checker counter above the live value. Source defaults still refer to 7.
+2. Align CHECK_BUILD, defaults in `console/build.sh` and `console/main.cpp`, the signing version, VERSION and META in `companion/console_check.py`, UI labels and release notes. Generate assets with `console/ui_assets.ps1`. Build with `console/build.sh` in MSYS2 using BO_SOURCE, BEARSSL_SRC and BEARSSL_WII.
+3. Run `console/sign.ps1 -Version N` in PowerShell with the chosen number. It checks the public key and creates `boot.sig` for the final `boot.dol`. Assemble `checker.bwc` in this order — ASCII BWC1, big-endian 32-bit version, 64-byte signature, then the DOL. Update the bundled pin in `companion/console_check.py` to SHA-256 of the signature followed by the DOL.
+4. Bundle that same checker, the license, logo.png, unchanged game.bwg and NOTICES.txt in the Windows app. Test the packaged companion and the Wii upgrade independently. Wii updates do not replace the Windows EXE.
+5. Outside Git, stage `checker.bwc`, `game.bwg`, `NOTICES.txt`, `dist/BrawlWiiSetupCheck.exe` and `notes.md` listing the SHA-256 of each asset. Optional files are `dist/BrawlWiiRecover.exe` and `BrawlWii-Mac-Manual.zip`. Only claim macOS support after testing it. Commit version and pin updates and check that the working tree is clean.
+
+Run this **read-only preflight** from the repository root. Resolve any mismatch before publishing.
 
 ```powershell
 py -3.12 companion/hero_check.py "<CANDIDATE>" --compare-live
 ```
 
-6. Solo con las validaciones completadas, ejecuta el publicador existente desde la rama de desarrollo limpia. Este comando publica en producción.
+## 7. Publish and verify
+
+**Production command.** Run only from the clean development branch after the candidate passes the release checks.
 
 ```powershell
 py -3.12 companion/publish_wii.py "<SARAH_CLONE>" --release "<CANDIDATE>"
 ```
 
-7. El comando empuja la rama, despliega el Worker, coteja los bytes y crea la prerelease de GitHub. No es una operación atómica. Ante un fallo comprueba ambos destinos antes de reintentar. Si el canal ya avanzó, el control previo rechazará repetir contador. No fuerces un downgrade ni una firma nueva con el mismo número. Para una corrección usa un contador superior.
-8. Confirma que GitHub y el canal sirven exactamente los paquetes previstos. Prueba la descarga real y el segundo arranque en tarjeta de prueba. Para verify_game_update.py --live-feed usa dos versiones históricas distintas y válidas de Game, con la actual como destino. Ese test no acredita la migración de Wii Check. Devuelve enlace de versión, commit final, hashes, resultados físicos, incidencias y límites. Las consolas no actualizan el EXE de Windows.
+The command pushes the branch, deploys the Worker, checks its bytes and creates the GitHub prerelease. These actions can succeed independently. If anything fails, inspect both destinations before retrying. Once the live counter advances, preflight rejects reuse. Never force a downgrade or sign changed bytes with the same number.
+
+Confirm that GitHub and the Wii channel serve the intended packages. Test a real download and second launch on a spare card. For `verify_game_update.py --live-feed`, use two distinct valid Game versions with the current one as the destination. This test covers the game package. Verify checker migration separately.
+
+Return the release link, final commit, package hashes, test results for each platform, first failures and remaining limitations. If a release check fails, identify the blocker and which destinations, if any, already changed.
