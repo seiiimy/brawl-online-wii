@@ -1,0 +1,96 @@
+# Hero · PR #3 release and USB Play investigation
+
+[Draft PR #3](https://github.com/seiiimy/brawl-online-wii/pull/3) · [Candidate code](https://github.com/seiiimy/brawl-online-wii/commit/1d56257ac62576d4cefe42e40715d5e8cad9163a) · [USB investigation](USB-PLAY-CHECK.md) · [Recovery tests](SD-REPAIR.md)
+
+**Hero, please validate this candidate on the original signing PC and a physical Wii.** The release goal is a simpler signed update check and clearer USB diagnostics. The physical black screen after Play is still unresolved. Keep the existing signed game module and launcher intact. No release has been signed or deployed for this PR.
+
+Use this guide for PR #3. HERO-HANDOFF.md describes the earlier PR #2. Its build 7 reference is historical. The reviewed source here defaults to Wii Check 10. Read the live channel before choosing the next number.
+
+## 1. Reproduce the USB issue first
+
+A tester using a physical Wii with Brawl on USB reports a black screen after selecting **Play**. Wii Check appeared successful. The installed checker number, stock versus guarded launcher and USB layout remain unknown. No console crash trace was available. Timing reports and a valid local plugin receipt cannot establish successful game boot.
+
+1. Use healthy, backed-up test media. Do not reuse the SD involved in the earlier WinError 123 incident. Record the version shown inside Wii Check, USB status, plugin version, launcher protection message and last successful screen. Redact personal data.
+2. Keep the same USB port, drive, SD, controller, launcher and plugin. Compare **Settings → Load Method → Auto** with **USB**, if available. Choose Play. Skip Project+ Update. Record each result and restore the original setting after the comparison.
+3. If only Auto fails, inspect the names directly under `usb:/wbfs/`. We reproduced a valid header that passes the checker but misses the pinned launcher's Auto name filter. The new warning is advisory. Do not rename or move the tester's game based on that hint alone.
+4. If both fail, compare stock and guarded launchers on separate disposable copies. Keep loader.dol and Game 3 fixed. Trace USB mount, game ID selection, loader read, IOS reload and handoff on a development build. The +/Z launcher guard addresses the separate Update action. Do not install it as a presumed Play fix.
+
+## 2. Verify the new controls
+
+| Test | Expected result |
+|---|---|
+| Open Wii Check | Automatic signed check still runs. The existing paired-PC fallback is available at launch. |
+| Press Minus on Wii Remote or L on GameCube when Check now appears | Repeat the online check without a second launch report, last.txt rewrite or paired-PC fallback. Reopen for the normal fallback. |
+| Use an offline connection or reject an update with a valid older plugin installed | The service row keeps the failure visible. The plugin row reports the local verification separately. |
+| Open reporting, repair or launcher confirmation | The shortcut cannot bypass confirmation. Check cancellation and subsequent input. |
+| Accept a signed checker upgrade | Exit and reopen once before verifying the game module. Check both controller types and TV text visibility. |
+| USB, disc, and experimental SD | Verify ordinary launch paths independently. Test recovery and the optional SD shortcut on spare media. Keep the stock launcher available. |
+
+Desktop media fixtures and simulated controller/transport tests passed. The physical Wii, TV layout, target build, signed upgrade and live channel are still pending. Do not describe this release as a confirmed fix for Play without an actual reproduction and successful retest.
+
+## 3. Check the candidate and dependencies
+
+Work from the Wii clone. Preserve all contributor edits. Compare both branch heads with the reviewed base `1936a08e907659606c72e7547ef51b1e57f151a3` and candidate above. This handoff adds documentation after the code commit. If code has moved, review and repeat affected tests before integration.
+
+```powershell
+git status -sb
+git fetch origin
+git log --left-right --oneline origin/crossplay/input-session...origin/fix/wii-update-status-usb
+git diff --stat origin/crossplay/input-session...origin/fix/wii-update-status-usb
+[Security.Cryptography.CngKey]::Exists("BrawlOnlineWii.Check.Release.1")
+```
+
+The key check must return True in the authorized Windows profile. Never use `-Initialize` to replace it. Keep private provisioning, signing keys, pairing data, game images, backups and raw logs outside Git and chat.
+
+Run on the reviewed code with Python 3.12, Node 22+ and a C++17 host compiler. Replace placeholders with absolute paths. Run the media executable in a scratch location. Stop and investigate any failures.
+
+```powershell
+py -3.12 -m unittest discover -s companion
+py -3.12 console/run_update_screen.py
+g++ -std=c++17 console/test_media.cpp -o "$env:TEMP\wii-pr3-media.exe"
+py -3.12 console/run_media.py "$env:TEMP\wii-pr3-media.exe"
+py -3.12 worker/verify_catalog.py --lite "<LITE_ZIP>" --full "<FULL_ZIP>"
+py -3.12 console/run_repair_matrix.py "<LITE_ZIP>"
+py -3.12 companion/publish_wii.py "<SARAH_CLONE>"
+Push-Location companion
+node sd_test.mjs
+Pop-Location
+Push-Location worker
+node test_worker.mjs
+node test_assets.mjs "<LITE_ZIP>"
+Pop-Location
+```
+
+The publisher without `--release` checks upstream compatibility. Run the separate repair host test with assertions in an empty disposable directory. Test Dolphin and the physical Wii separately. Test Windows setup with `--smoke` after packaging.
+
+## 4. Build and sign the checker
+
+- Read the signed live counters from the configured companion directory. Keep the exact live `game.bwg` bytes. The expected game is Game 3. If production has moved, reconcile changes before proceeding.
+- Choose a fresh checker number above the live counter. Align CHECK_BUILD in the build environment, console/build.sh, console/main.cpp, the signing version, companion/console_check.py VERSION and META, labels and notes. Never ship changed bytes under an existing number.
+- Run `console/ui_assets.ps1`, then `console/build.sh` with devkitPPC, libogc, libfat, BO_SOURCE, BEARSSL_SRC and BEARSSL_WII configured. Sign the tested DOL using `console/sign.ps1 -Version N` with the chosen number. Assemble checker.bwc from ASCII BWC1, a big-endian 32-bit counter, the 64-byte boot.sig and boot.dol. Update the bundled SHA-256 pin over boot.sig followed by boot.dol.
+- Package the same checker in Windows setup. Outside Git, stage checker.bwc, unchanged game.bwg, NOTICES.txt, dist/BrawlWiiSetupCheck.exe and notes.md with every asset's SHA-256. Include optional brawl-wii-check.zip, BrawlWii-Mac-Manual.zip or dist/BrawlWiiRecover.exe only if tested. Verify the standalone ZIP separately if included.
+- Preserve the existing Worker configuration and all unchanged local assets, including channel.bin, launcher.bin, prep.bin and prep-client.bin. The publisher redeploys the Worker when the checker changes. Verify the existing launcher and game-preparation routes still work. Keep the original service and credentials.
+
+## 5. Publish once validated
+
+Integrate the reviewed changes into `crossplay/input-session`, commit the final release metadata and confirm a clean working tree. Run the read-only comparison against the live channel first.
+
+```powershell
+git status -sb
+py -3.12 companion/hero_check.py "<CANDIDATE>" --compare-live
+```
+
+**Production command** — run only after the checks above pass from the clean development branch.
+
+```powershell
+py -3.12 companion/publish_wii.py "<SARAH_CLONE>" --release "<CANDIDATE>"
+```
+
+The command pushes the branch, deploys the existing Worker, verifies live bytes and creates the GitHub prerelease. If a step fails, check both destinations before retrying. Never force a downgrade or reuse a released counter. Confirm the live download and second launch on a test Wii. Windows-only changes require the replacement EXE.
+
+## 6. Report back on PR #3
+
+- Final commit, release link, checker and game versions, hashes and UTC time.
+- Physical Wii results for Auto versus USB, launcher variant, last successful screen, and whether the black screen remains.
+- Minus/L retry, offline status, opt-in reporting, upgrade and relaunch results.
+- Separate Dolphin, Windows and Worker results. If blocked, include the first failed step and which destinations already changed. Keep evidence sanitized.
