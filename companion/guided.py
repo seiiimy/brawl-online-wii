@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk, messagebox, filedialog
 import xml.etree.ElementTree as ET
 import snapshots, console_check as check, updates
+from brawl_source import check_sd, describe, scan
 from card import prepare, download
 from volumes import cards, verify_volume
 
@@ -13,6 +14,7 @@ def validate_target(root,expected,usb):
     verify_volume(root,expected)
     if root!=Path(root.anchor) or not expected or expected.filesystem!="FAT32":
         raise ValueError("Choose the top of a FAT32 SD card. Use More options for a staging folder.")
+    check_sd(root)
     if (root/"wbfs").exists():
         raise ValueError("This looks like a USB game drive. Leave it alone and select your SD card.")
     if (root/"Project+/NETPLAY.GCT").exists():
@@ -147,13 +149,38 @@ class Guide:
     def home(self):
         self.clear()
         self.line("Set up your Wii",20)
-        self.line("Choose your game source. Lite downloads automatically. Setup backs up the SD before adding files.",10)
+        self.line("SD holds Project+. For Brawl use a disc or configured USB drive. An ISO on SD cannot launch here.",10)
+        self.button("Find Brawl on SD / USB (read only)",self.find_game)
         self.usb_button=self.button("Brawl is on USB   -   Set up my SD",lambda:self.select(True),True)
         self.button("I use a Brawl disc",lambda:self.select(False))
         self.button("Already paired   -   Connect without an SD reader",lambda:self.connect())
         self.button("Recover files from a PC backup",self.recovery)
-        self.line("Wii Check 7 verifies HUD and menu files. Updates run on Wii.",10,"#bbe7df")
         self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
+
+    def find_game(self):
+        self.clear()
+        self.line("Find Brawl",18)
+        self.line("Checking removable drives connected to this PC. A disc in the Wii cannot be checked here.",10)
+        result=self.line("Scanning...",10)
+        def run():
+            try:
+                rows=[f"{v.root}  {describe(scan(v.root))}" for v,_ in cards()]
+                results.put("\n\n".join(rows) or "No removable drives detected.")
+            except OSError:
+                results.put("Could not read the drives. Check the connection.")
+        def show():
+            if not result.winfo_exists(): return
+            try: report=results.get_nowait()
+            except queue.Empty:
+                self.root.after(100,show)
+                return
+            result.configure(text=report[:270])
+            if len(report)>270: messagebox.showinfo("Drive results",report)
+        results=queue.Queue()
+        threading.Thread(target=run,daemon=True).start()
+        self.line("Keep the game drive separate. Use a FAT32 SD for Project+ only. No files are moved or downloaded by this check.",10)
+        self.button("Back",self.home)
+        self.root.after(100,show)
 
     def recovery(self):
         import recovery
