@@ -38,30 +38,28 @@ A full dual-layer ISO cannot fit as one FAT32 file. If the parts are missing,
 use your Mac and your complete original image. A filename ending in .iso
 does not prove a complete dump. Do not rename it to .wbfs.
 
-1. Back up your existing card to your Mac and verify the copy. Leave Melee,
-   apps, custom content and saves intact. Allow 9 GB free on the Mac in
-   addition to the backup and 9 GB on the card. Stop on read errors.
-2. If you already have split US Brawl files, keep them together. Otherwise
-   open **Prepare Brawl ISO.command** from the extracted ZIP. Choose your
-   own full US Brawl ISO, RVZ or a matching WBFS part on your Mac.
-   RVZ needs dolphin-tool. If unavailable, use Dolphin > right-click the
-   game > Convert File > ISO. Keep the original. Allow 18 GB of temporary
-   Mac space for automatic Dolphin conversion. The helper uses Dolphin
-   scrubbing when available with enough space, then omits zero blocks.
-   Existing WBFS sets are checked for size, ID and part order only. It requires Python 3.8+ and Finder.
-   It creates and verifies a new folder on the Mac. It never edits the ISO.
-3. Open the card's wbfs folder (create it if missing). Copy only the **new
-   RSBE01 folder** there. If RSBE01 or another Brawl copy already exists,
-   stop and compare the files first. No Replace or Merge. Verify all parts
-   against the originals before ejecting. Expected paths start at
-   wbfs/RSBE01/RSBE01.wbfs and continue with RSBE01.wbf1, .wbf2 and so on. Copy all parts.
-4. Safely eject and use the Wii steps above. Normal Wii updates need no Mac.
+1. Leave the card in the Wii while preparing the game on your Mac.
+   Unzip the companion. Open **Prepare Brawl.command**. Select your own
+   US Brawl .nkit.iso, .nkit.gcz, ISO, RVZ or WBFS. Do not rename it.
+   Allow 10 GB free on the Mac. Requires Python 3.8+ and internet on first use.
+2. Wait for Finder to open the new wbfs folder. The companion checks for
+   signed game-preparation updates and verifies the NKit converter download.
+   The game stays local. Keep the original. Compact WBFS discards padding.
+   Some NKit images need matching recovery data. If conversion fails, restore
+   from your original dump or use the matching NKit recovery files locally.
+3. Check the displayed game size against free space. A tested Rev 2 copy was
+   7.83 GB plus about 1.80 GB for Lite. An 8 GB card cannot hold both.
+   If space is tight, keep Project+ on SD and use USB for the game.
+4. Only when the Wii needs new game files, back up your existing card or USB
+   to the Mac and verify it. Copy the new RSBE01 folder into wbfs only when
+   no Brawl copy exists. Keep every .wbf part. Never format, replace or merge.
+   Verify the copy and safely eject. Keep Melee and all other files intact.
 
 ## Paste into Claude with this ZIP
 
 I have one FAT32 SD with existing Melee and Project+ files. First tell me
 whether the Wii-only steps above apply. If needed, verify my backup, check
-the selected volume, free space, Brawl ID and split set. Use brawl_sd.py
+the selected volume, free space, Brawl ID and split set. Use Prepare Brawl.command
 on my Mac only for a full US Brawl ISO. Compare SHA-256 for every copied
 part. Do not format, delete, rename, replace or merge existing files. Do
 not send my image or personal files anywhere. Stop on conflicts or errors.

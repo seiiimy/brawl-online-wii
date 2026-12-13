@@ -127,7 +127,7 @@ class Guide:
         tk.Label(side,text="Wii preview 11",font=("Segoe UI",9),anchor="e",bg=self.paper,
                  fg="#b4b4b4").pack(fill="x",padx=18,pady=(0,22))
         self.nav=[]
-        for title,fn in [("Wii setup",self.home),("Account",lambda:AccountWindow(root)),("Recover files",self.recovery),("Open backups",self.backups),("More options",self.more)]:
+        for title,fn in [("Wii setup",self.home),("Prepare Brawl",self.prep_game),("Account",lambda:AccountWindow(root)),("Recover files",self.recovery),("Open backups",self.backups),("More options",self.more)]:
             if self.themed and not self.nav:
                 btn=ttk.Button(side,text=title,command=fn,style="BrawlMenu.TButton")
             else:
@@ -173,6 +173,44 @@ class Guide:
         self.button("Already paired   -   Connect without an SD reader",lambda:self.connect())
         self.button("Recover files from a PC backup",self.recovery)
         self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
+
+    def prep_game(self):
+        source=filedialog.askopenfilename(title="Choose US Brawl - NKit, ISO, RVZ or WBFS")
+        if not source:
+            return
+        if not messagebox.askokcancel("Prepare Brawl", "Make a compact split copy on this computer? Allow 10 GB free. The verified NKit converter downloads once. No SD files will change."):
+            return
+        self.clear()
+        self.line("Preparing Brawl",20)
+        self.line("Checking for signed updates, converting and verifying. Leave this window open.")
+        self.busy=True
+        for button in self.nav:
+            button.configure(state="disabled")
+        self.root.protocol("WM_DELETE_WINDOW",self.close)
+        results=queue.Queue()
+        def work():
+            try:
+                import prep_app
+                results.put(prep_app.run(source,Path.home()))
+            except Exception as error:
+                results.put(str(error))
+        def done():
+            if results.empty():
+                self.root.after(250,done)
+                return
+            self.busy=False
+            for button in self.nav:
+                button.configure(state="normal")
+            result=results.get()
+            self.home()
+            if isinstance(result,str):
+                messagebox.showerror("Preparation stopped",result)
+            else:
+                folder,size=result
+                messagebox.showinfo("Brawl is ready",f"Game copy {size/1e9:.2f} GB. Back up the card first. Copy RSBE01 into wbfs only if absent. Keep every part together.")
+                os.startfile(folder)
+        threading.Thread(target=work,daemon=True).start()
+        self.root.after(250,done)
 
     def find_game(self):
         self.clear()

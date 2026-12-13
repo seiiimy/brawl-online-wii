@@ -6,13 +6,13 @@ const channel=webcrypto.getRandomValues(new Uint8Array(32));
 const key=await webcrypto.subtle.importKey("raw",channel,{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
 const source=readFileSync("worker.js","utf8").replace(/^import .*;$/gm,"").replace("export default {","return {");
 const pack=Uint8Array.of(0,0,0,0,0,0,0,7,42,43).buffer;
-const handler=new Function("crypto","channel","checker","game","launcher","repairPart",source)(
-  webcrypto,channel,pack,pack,pack,async(id,pos)=>{
+const handler=new Function("crypto","channel","checker","game","launcher","prep","prepClient","repairPart",source)(
+  webcrypto,channel,pack,pack,pack,pack,channel,async(id,pos)=>{
     if(id!==3 || pos!==524288) throw Error("invalid part");
     return Uint8Array.of(7,8,9);
   });
 let reports=0;
-async function send(kind,version,words=[],bad=false){
+async function send(kind,version,words=[],bad=false,path="/v1"){
   const msg=new Uint8Array(64);
   msg.set(new TextEncoder().encode(kind));
   const view=new DataView(msg.buffer);
@@ -21,9 +21,10 @@ async function send(kind,version,words=[],bad=false){
   words.forEach((word,i)=>view.setUint32(16+4*i,word));
   msg.set(new Uint8Array(await webcrypto.subtle.sign("HMAC",key,msg.slice(0,32))),32);
   if(bad)msg[63]^=1;
-  const r=await handler.fetch(new Request("https://test.invalid/v1",{method:"POST",headers:{"content-length":"64"},body:msg}),
+  const r=await handler.fetch(new Request("https://test.invalid"+path,{method:"POST",headers:{"content-length":"64"},body:msg}),
     {REPORTS:{put:async()=>{reports++;}}});
   if(r.status===404)return null;
+  if(path==="/prep")return r.status===204?204:[...new Uint8Array(await r.arrayBuffer())];
   assert.equal(r.status,200);
   const reply=new Uint8Array(await r.arrayBuffer());
   assert(await webcrypto.subtle.verify("HMAC",key,reply.slice(-32),reply.slice(0,-32)));
@@ -49,3 +50,7 @@ assert.equal(reports,0);
 assert.deepEqual(await send("BWD1",7,[3,120,0,1]),[0]);
 assert.equal(reports,1);
 console.log("Update, report and repair framing passed");
+assert.deepEqual(await send("BWP2",6,[],false,"/prep"),[...new Uint8Array(pack)]);
+assert.equal(await send("BWP2",7,[],false,"/prep"),204);
+assert.equal(await send("BWP2",6,[],true,"/prep"),null);
+assert.equal(await send("BWU1",6,[],false,"/prep"),null);

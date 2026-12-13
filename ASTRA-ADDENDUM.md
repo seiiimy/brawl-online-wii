@@ -1,8 +1,18 @@
-# Brawl Online Wii preview 15
+# Brawl Online Wii preview 16
 
 Brawl Online by sarahkittyy
 
 Wii port by Hero88go and Seimy
+
+[Companion 16](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-16)
+adds **Prepare Brawl** for Mac and Windows. See [Mac steps](CLAUDE-MAC.md).
+NKit CLI 3.2.2 comes from [Nanook](https://github.com/Nanook/NKit/releases/tag/v3.2.2).
+The helper verifies the platform ZIP before extraction. No game data is sent.
+Run companion/sign_prep.ps1 with a fresh increasing -Version after testing
+brawl_sd.py. Keep worker/prep-client.bin stable. Verify the BWP2 signature
+and deploy the worker with the unchanged Wii packages. Test older and current
+clients. Only the game-preparation module updates this way. Repackage the
+desktop shell for changes to the bootstrap or Windows UI.
 
 **Windows** Download BrawlWiiSetupCheck.exe. It includes setup, updates and recovery.
 **Mac or manual** Download BrawlWii-Mac-Manual.zip. Read START HERE - Claude.md in the ZIP.
@@ -71,7 +81,7 @@ See START HERE - Claude.md. Never overwrite a custom setup.
 Dolphin verified installation and backup. Physical boot and crossplay
 are unverified. Game 3 is unchanged. This is a menu test.
 
-## SHA-256
+## Wii Check 10 preview 15 archive hashes
 
 - BrawlWii-Mac-Manual.zip c35287db0f7687d6c4c5a0b51e089661973e9fd5a61059c828a3f1629d05e48d
 - checker.bwc 51446029812a9e74facd479452b42904a1dbbb426be83f03a87874c11d546526

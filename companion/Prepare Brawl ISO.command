@@ -1,14 +1,13 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-echo "Choose your US Brawl ISO, RVZ or WBFS. This makes a new copy in your home folder."
-iso=$(/usr/bin/osascript -e 'POSIX path of (choose file with prompt "Choose your US Brawl ISO, RVZ or WBFS on this Mac")')
+echo "Brawl Online Wii   /   Compact game setup"
+echo "Choose US Brawl. Allow 10 GB free on this Mac."
+echo "The signed helper checks for updates and downloads the verified NKit converter once."
+echo "Your game stays on this Mac. No SD files change."
 if ! command -v python3 >/dev/null || ! python3 -c 'import sys;sys.exit(sys.version_info < (3,8))'; then
-  echo "Python 3.8 or newer is required. Nothing was copied."
+  echo "Install Python 3.8 or newer from python.org and reopen this file."
   exit 1
 fi
-result="$(mktemp -d "$HOME/Brawl-Output.XXXXXXXX")"
-python3 brawl_sd.py "$iso" --output "$result"
-echo "Back up the card. Copy RSBE01 into wbfs only if it does not already exist."
-echo "Keep all parts together. Never replace existing files."
-/usr/bin/open "$result"/Brawl-SD-*/wbfs
+iso=$(/usr/bin/osascript -e 'POSIX path of (choose file with prompt "Choose US Brawl - NKit, ISO, RVZ or WBFS")')
+python3 prep_app.py "$iso" "$HOME"

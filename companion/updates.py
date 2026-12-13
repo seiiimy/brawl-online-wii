@@ -12,6 +12,10 @@ MAX=1048584
 def verify(data,kind):
     if not 328<=len(data)<=MAX or data[:4]!=kind or kind not in NAMES:
         raise ValueError("Wrong update type or size")
+    return verify_signature(data)
+
+
+def verify_signature(data):
     v=int.from_bytes(data[4:8],"big")
     if not 1<=v<=0x7fffffff:
         raise ValueError("Invalid version")
