@@ -5,7 +5,7 @@ static unsigned int* target;
 static int stride,height;
 static unsigned char gray[480][640];
 static char sources[96],diag[96],pc[100],game[100];
-static bool restart=false;
+static bool restart=false,refresh=false,usbAutoMiss=false;
 static bool verified=false,showScan=false;
 static bool consent=false;
 static char report[96];
@@ -42,13 +42,17 @@ static void draw(const char* action,bool done=false) {
     box(20,159,130,32,75);
     box(20,159,3,32,215);
     line(31,165,"Setup");
+    if(done && refresh) {
+        line(25,226,"- / L",233);
+        line(25,248,"Check now",233);
+    }
     line(25,287,"Auto updates",220);
     line(25,309,"On launch",178);
     line(25,344,"Tester reports",220);
     line(25,366,consent?"On":"Off",178);
     line(188,27,"Project+   /   Wii",233,true);
-    line(188,59,done && verified?(guardHint?guardHint:"Project+ update prompt? Choose No."):"Keep the SD inserted until the check finishes.",205);
-    const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Update service","Game update"};
+    line(188,59,done && guardHint?guardHint:done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
+    const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Online / PC updates","Installed plugin"};
     const char* messages[]={done && sources[0]?sources:diag,pc,game};
     for(int k=0;k<3;k++) {
         int y=93+71*k;
@@ -64,6 +68,7 @@ static void draw(const char* action,bool done=false) {
     line(201,322,action,244);
     line(188,365,done?(showScan && !report[0]?"HOME/START Exit   B Reports   2/Y Menus":"HOME / START   Exit       B   Report options"):"Checking online. No computer needed.",206);
     if(report[0]) line(188,389,report,215);
+    else if(done && usbAutoMiss) line(188,389,"Auto may miss USB. Try USB mode.",215);
     else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
     box(0,420,640,60,31);
     box(0,420,640,1,87);

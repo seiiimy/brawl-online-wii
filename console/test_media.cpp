@@ -31,6 +31,10 @@ int main(int argc,char **argv) {
     sizes[1]--;
     sizes[2]=0;
     assert(!media::rawComplete("RSBE01.iso"));
+    // A valid header under wbfs/title can pass the scan but miss Auto's name filter.
+    assert(media::autoHint("fixtures/wbfs")==media::NoName);
+    assert(media::autoHint("fixtures/visible")==media::NameFound);
+    assert(media::autoHint("fixtures/absent")==media::NoName);
     int budget=256;
     assert(media::scan(argv[1],budget)==media::US);
     budget=256;
