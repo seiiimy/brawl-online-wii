@@ -69,7 +69,19 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
 #include "ui.h"
 static const char* menuIssue;
 #include "direct.h"
-static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len) {
+#include <sys/statvfs.h>
+#include "repair_pins.h"
+static const char *spaceIssue(unsigned bytes,unsigned files) {
+    struct statvfs v{};
+    if(statvfs("sd:/",&v)!=0) return "Cannot read SD space";
+    uint64_t unit=v.f_frsize?v.f_frsize:v.f_bsize;
+    if(!unit) return "Unknown SD block size";
+    // Allow one allocation unit per entry plus two for directory growth.
+    if((uint64_t)v.f_bavail<(bytes+unit-1)/unit+files+2) return "Not enough SD space";
+    return nullptr;
+}
+static bool syncPart(int fd) { return fsync(fd)==0; }
+static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len,unsigned attempt) {
     Byte msg[64]={};
     memcpy(msg,"BWM1",4);
     wire::store(msg+4,321);
@@ -77,8 +89,10 @@ static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len) {
     memcpy(msg+8,&t,8);
     wire::store(msg+16,id);
     wire::store(msg+20,pos);
-    snprintf(ui::game,sizeof ui::game,"Restoring %s, %u KB",menuAssets[id].label,pos/1024);
+    snprintf(ui::game,sizeof ui::game,"%s %u/%u KB  Try %u/3",menuAssets[id].label,
+             pos/1024,(menuAssets[id].size+1023)/1024,attempt+1);
     ui::draw("Keep power on. Do not remove the SD.");
+    if(attempt) usleep(250000u*attempt);
     return direct::request(msg) && wire::load(reply+4)==pos && wire::load(reply+16)==len;
 }
 #include "repair.h"
@@ -272,7 +286,21 @@ int main() {
     }
     if(sd && !ui::restart && !m.failures) findMedia();
     bool extra=false;
-    bool canRepair=sd && !ui::restart && !m.failures && menuIssue && compatible() && repair::inspect(false).ready();
+    repair::Plan proposal;
+    auto describePlan=[&](){
+        if(proposal.reason) {
+            if(proposal.blocked) snprintf(ui::game,sizeof ui::game,"%s: %s",proposal.blocked,proposal.reason);
+            else ui::note(true,proposal.reason);
+        } else if(proposal.missing)
+            snprintf(ui::game,sizeof ui::game,"%u missing. %u KB to download.",proposal.missing,(proposal.bytes+1023)/1024);
+        else ui::note(true,"Extra menus verified. No changes.");
+    };
+    if(sd && !ui::restart && !m.failures && menuIssue && compatible()) {
+        ui::draw("Checking files and SD space...");
+        proposal=repair::inspect(false);
+        describePlan();
+    }
+    bool canRepair=proposal.ready();
     bool canScan=ui::verified;
     bool restored=false;
     ui::showScan=canScan;
@@ -292,14 +320,12 @@ int main() {
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
         if(canScan && !options && !canRepair && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
             ui::draw("Checking extra menus. No writes...");
-            auto plan=repair::inspect(true);
-            if(plan.blocked)
-                snprintf(ui::game,sizeof ui::game,"%s: conflict. Files kept.",plan.blocked);
-            else if(plan.missing) {
-                snprintf(ui::game,sizeof ui::game,"%u missing. Download %u KB?",plan.missing,(plan.bytes+1023)/1024);
+            proposal=repair::inspect(true);
+            describePlan();
+            if(proposal.ready()) {
                 extra=canRepair=true;
                 ui::showScan=false;
-            } else ui::note(true,"Extra menus verified. No changes.");
+            }
             finish();
         } else if(extra && canRepair && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
             extra=canRepair=false;
@@ -309,9 +335,12 @@ int main() {
         } else if(canRepair && !options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             canRepair=false;
             canScan=ui::showScan=false;
-            restored=compatible() && (!extra || !checkMenus()) && repair::run(extra);
+            ui::draw("Rechecking SD before repair...");
+            const char *error=compatible()?repair::run(proposal):"Base changed";
+            restored=!error;
             ui::verified=false;
-            ui::note(true,restored?"Menu verified. Exit and reopen.":"Repair stopped. Check SD and network.");
+            if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Wii Check.",error);
+            else ui::note(true,"Menu verified. Exit and reopen.");
             finish();
         } else if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
             options=!options;
