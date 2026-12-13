@@ -18,6 +18,26 @@ def checked(folder, name):
         raise ValueError(f"Unexpected {name}. Check the revision and launcher.patch.")
     return text + "\n"
 
+def brand():
+    """Reuse Wii Check's RGBA pixels in GX's tiled AR/GB format."""
+    assets = Path(__file__).resolve().parents[1] / "console/build/ui_data.h"
+    if not assets.is_file():
+        print("No Wii Check assets found. Using text-only branding.")
+        return ""
+    data = assets.read_text(encoding="utf-8").split("pixels[]={", 1)[1].split("};", 1)[0]
+    pixels = bytes(int(n) for n in data.split(",") if n.strip())
+    if len(pixels) != 96*96*4:
+        raise ValueError("Expected 96x96 Wii Check logo")
+    lines = []
+    for y in range(0,96,4):
+        for x in range(0,96,4):
+            offsets = [4*((y+j)*96+x+i) for j in range(4) for i in range(4)]
+            for channels in ((3,0),(1,2)):
+                lines.append(",".join(str(pixels[o+c]) for o in offsets for c in channels)+",")
+    return ("#define ONLINE_SHELL_LOGO 1\n"
+            "static unsigned char mark[] __attribute__((aligned(32)))={\n"
+            + "\n".join(lines) + "\n};\n")
+
 def generate(folder, output):
     main = checked(folder, "MainMenuScene.cpp")
     settings = checked(folder, "SettingsScene.cpp")
@@ -208,12 +228,13 @@ void CSettingsScene::Load()""")
 }
 
 """ + settings[tail:]
+    shell = Path(__file__).with_name("OnlineShell.h").read_text(encoding="utf8")
+    shell = shell.replace("// Embedded Wii Check mark", brand())
     output.mkdir(parents=True, exist_ok=False)
     for name, text in [("MainMenuScene.cpp",main),("SettingsScene.cpp",settings),
-                       ("SettingsScene.h",header)]:
+                       ("SettingsScene.h",header),("OnlineShell.h",shell)]:
         (output / name).write_bytes(text.encode())
-    for name in ("OnlineShell.h","SettingsStore.h"):
-        shutil.copyfile(Path(__file__).with_name(name), output / name)
+    shutil.copyfile(Path(__file__).with_name("SettingsStore.h"), output / "SettingsStore.h")
 
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)

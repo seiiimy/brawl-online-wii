@@ -23,6 +23,17 @@ void drawBox(float x,float y,float w,float h,int r,int g,int b,int){
     ++boxes;
     if(trace) printf("R %d %d %d %d %02x%02x%02x\n",int(x),int(y),int(w),int(h),r,g,b);
 }
+struct GXTexObj {bool initialized;};
+enum {GX_TF_RGBA8=6, GX_CLAMP=0, GX_FALSE=0};
+inline void DCFlushRange(void*,unsigned bytes){assert(bytes==96*96*4);}
+inline void GX_InitTexObj(GXTexObj *t,void*,int w,int h,int,int,int,int){
+    assert(w==96 && h==96);
+    t->initialized=true;
+}
+inline void drawTexturedBox(GXTexObj *t,int x,int y,int w,int h,int,int,int,int){
+    assert(t->initialized && x>=0 && x+w<=width && y>=0 && y+h<=height);
+    if(trace) printf("Logo %d %d %d %d\n",x,y,w,h);
+}
 struct FreeTypeGX {
     int size;
     explicit FreeTypeGX(int n):size(n){}

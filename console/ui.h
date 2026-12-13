@@ -4,7 +4,7 @@ namespace ui {
 static unsigned int* target;
 static int stride,height;
 // Four 64-step ramps keep the indexed frame at 300 KiB. Each ramp blends
-// a surface color toward white, except the mint action bar (dark text).
+// a surface color toward white.
 enum Surface { Paper=0, Page=64, Panel=128, Mint=192 };
 static unsigned char gray[480][640];
 struct Yuv { unsigned char y,u,v; };
@@ -13,20 +13,29 @@ static Yuv color(int r,int g,int b) {
             static_cast<unsigned char>(128+((-38*r-74*g+112*b+128)>>8)),
             static_cast<unsigned char>(128+((112*r-94*g-18*b+128)>>8))};
 }
-static Yuv palette[256];
+static Yuv palette[61][256];
 static void initPalette() {
-    const int bases[][3]={{19,28,40},{26,38,54},{34,50,68},{91,232,198}};
-    for(int i=0;i<256;++i) {
-        int rgb[3];
-        for(int c=0;c<3;++c) {
-            int start=bases[i/64][c],end=i>=Mint?bases[0][c]:250;
-            rgb[c]=start+(end-start)*(i%64)/63;
+    static bool ready=false;
+    if(ready) return;
+    for(int band=0;band<=60;++band) {
+        int bases[][3]={{6,36+band,33+band},{6,46+band,42+band},
+                         {9,37+band/2,72+band},{4,130+band/2,123+band/2}};
+        if(band==60) {
+            bases[0][0]=61; bases[0][1]=62; bases[0][2]=82;
         }
-        palette[i]=color(rgb[0],rgb[1],rgb[2]);
+        for(int i=0;i<256;++i) {
+            int rgb[3];
+            for(int c=0;c<3;++c) {
+                int start=bases[i/64][c];
+                rgb[c]=start+(250-start)*(i%64)/63;
+            }
+            palette[band][i]=color(rgb[0],rgb[1],rgb[2]);
+        }
     }
+    ready=true;
 }
 static Yuv sample(int x,int y) {
-    Yuv pixel=palette[gray[y][x]];
+    Yuv pixel=palette[y>=420?60:y/7][gray[y][x]];
     if(x>=26 && x<74 && y>=28 && y<76) {
         const auto* p=pixels+((y-28)*192+(x-26)*2)*4;
         auto logo=color(p[0],p[1],p[2]);
@@ -83,6 +92,13 @@ static void line(int x,int y,const char* s,int fg=233,bool big=false,int right=6
         x=start+(advance*fit)/width;
     }
 }
+static void frame(int x,int y,int w,int h,bool selected=false) {
+    int base=selected?Mint:Panel;
+    box(x,y,w,h,Panel);
+    box(x+1,y+1,w-2,h-2,base+(selected?32:18));
+    box(x+2,y+2,w-4,h-4,base);
+    if(selected) box(x+1,y+2,4,h-4,Mint+51);
+}
 static void draw(const char* action,bool done=false) {
     initPalette();
     memset(gray,Page,sizeof gray);
@@ -91,9 +107,8 @@ static void draw(const char* action,bool done=false) {
     char version[26];
     snprintf(version,sizeof version,"Wii Check %u",Build);
     line(25,114,version,184,false,155);
-    box(18,155,136,40,Panel);
-    box(18,155,4,40,Mint);
-    line(31,165,details?"Details":"Wii updates",233,false,155);
+    frame(18,155,136,40,true);
+    line(31,165,details?"Details":"Setup",252,false,155);
     if(done && refresh) {
         line(25,226,"Check now",233,false,155);
         line(25,248,"Press - or L",233,false,155);
@@ -102,14 +117,14 @@ static void draw(const char* action,bool done=false) {
     line(25,309,"On launch",178,false,155);
     line(25,344,"Tester reports",220,false,155);
     line(25,366,consent?"On":"Off",178,false,155);
-    line(188,27,done && sources[0]?savedMethod:"Project+   /   Wii",233,true);
+    line(188,27,"Project+   /   Wii",233,true);
     line(188,59,!done?"Keep the SD inserted until the check finishes.":
         context?context:restart?"Update installed. Restart Wii Check.":
         guardHint?guardHint:verified?"Project+ update prompt? Choose No.":
         "Read the results below.",205);
-    const char* names[]={done && sources[0]?"1. Find Brawl":"Rollback timing","2. Check for updates","3. Verify game"};
+    const char* names[]={done && sources[0]?savedMethod:"Rollback timing","Update service","Game update"};
     const char* messages[]={done && sources[0]?sources:diag,pc,game};
-    if(done && allowDetails) line(25,198,details?"B   Back":"1 / X   Details",220);
+    if(done && allowDetails) line(25,198,details?"B   Back":"1 / X   Details",220,false,155);
     if(details) {
         box(180,20,460,72,Page);
         line(188,27,"Before Play",233,true);
@@ -119,12 +134,11 @@ static void draw(const char* action,bool done=false) {
     }
     for(int k=0;k<3;k++) {
         int y=93+71*k;
-        box(186,y,428,64,Panel);
+        frame(186,y,428,64);
         line(201,y+8,names[k],182);
         line(201,y+31,messages[k][0]?messages[k]:done?"Not checked":"Waiting");
     }
-    box(186,311,428,44,done?Mint:Panel);
-    if(!done) box(186,311,4,44,Mint);
+    frame(186,311,428,44,done);
     line(201,322,action,252,false,600);
     if(percent>=0) {
         box(190,365,420,9,Panel);
@@ -140,9 +154,9 @@ static void draw(const char* action,bool done=false) {
         else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
     }
     box(0,420,640,60,Paper);
-    box(0,420,640,1,Panel+6);
-    line(25,431,"Brawl Online by sarahkittyy",190,false,306);
-    line(322,431,"Wii port by Hero88go and Seimy",190);
+    box(0,420,640,1,Paper+34);
+    line(25,431,"Brawl Online by sarahkittyy",225,false,306);
+    line(322,431,"Wii port by Hero88go and Seimy",225);
     // YUYV 4:2:2 shares U and V across two adjacent pixels. Use both
     // colors for the pair so high-contrast glyphs do not get colored edges.
     if(!target || stride<=0 || height<=0 || (stride&1)) return;

@@ -4,7 +4,7 @@ This optional source overlay for the guarded launcher is separate from the Wii C
 
 ## Design and behavior
 
-The [desktop layout](https://github.com/sarahkittyy/brawlonline.net/blob/f42d8f011f1386f59bf9f30b1411f1fc23cbec67/docs/design/launcher-redesign.md) and [sidebar](https://github.com/sarahkittyy/brawlonline.net/blob/f42d8f011f1386f59bf9f30b1411f1fc23cbec67/launcher/src/renderer/app/shell/sidebar.module.css) informed the dark navigation column and right-aligned action. The Wii version uses existing FreeTypeGX fonts, flat GX shapes and native controls. It contains no PC textures, game data, online lobby or account implementation.
+Play and Settings use the Wii Check 10 layout with a green sidebar, framed blue panels, a turquoise selection and the original credits. The launcher uses FreeTypeGX fonts and native controls. It contains no PC textures, game data, online lobby or account implementation.
 
 - Up and Down select Play, Wii Check, Add-ons, Settings and Exit. A confirms. B highlights Exit. Plus or GameCube Y opens About.
 - Play displays the configured load method. This says nothing about media readiness. The original launch path and its USB behavior are unchanged.
@@ -22,7 +22,7 @@ The writer checks the existing files, rejects unsupported input or files over 64
 ## Review on a disposable build tree
 
 1. Start with [BrawlModLauncher a31931d](https://github.com/iGlitch/BrawlModLauncher/tree/a31931d19cb8becef0213c7296b027425e067d16) using LF sources. Apply the existing console/launcher.patch from this repository with git apply --unidiff-zero --ignore-space-change as specified by the existing launcher build. Use the full guarded tree.
-2. Run the following from this repo. Replace the graphics path with the guarded directory. The output directory must be new. The script checks both graphics sources and the settings header before generating any files. It does not verify other translation units.
+2. For the original logo, run `console/ui_assets.ps1` on Windows first. The generator packs its 96x96 RGBA pixels into GX texture tiles. Without `console/build/ui_data.h` the sidebar uses text alone. Run the following from this repo. Replace the graphics path with the guarded directory. The output directory must be new. The script checks both graphics sources and the settings header before generating any files. It does not verify other translation units.
 
 ```text
 python launcher-ui/prepare.py path/to/Launcher/source/Graphics overlay
