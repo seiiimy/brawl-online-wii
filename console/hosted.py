@@ -1,0 +1,80 @@
+"""GitHub-hosted release client. No long-lived publisher credentials."""
+import hashlib, hmac, json, os, secrets, struct, subprocess, sys, urllib.parse, urllib.request
+from pathlib import Path
+
+BASE="https://brawl-wii-updates.firescribe-share-worker.workers.dev"
+PIN=bytes.fromhex("04355ece57aa47246720708a3d5303e36c3e65d248e18aa982152195f22ec2eb3ecc0a264fb77c537ba58b6b63cf84299e09fed54dcfdf06fa3f36bff24e829d1d")
+GAME="9ede3d188b42a9221396cc11db6eae9d54932e808fcf38c5d26cb1be24a021bf"
+out=Path("console/build")
+sha=lambda b:hashlib.sha256(b).hexdigest()
+
+def get(url,data=None,headers=None):
+    req=urllib.request.Request(url,data,{"User-Agent":"BrawlWii/5",**(headers or {})})
+    with urllib.request.urlopen(req,timeout=40) as res:
+        return res.read(1048640)
+
+def authenticated(path,v,data=b""):
+    audience=f"brawl-wii/release/{path}/{v}/{sha(data)}"
+    url=os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]+"&audience="+urllib.parse.quote(audience,safe="")
+    jwt=json.loads(get(url,headers={"Authorization":"Bearer "+os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}))["value"]
+    return get(BASE+"/release/"+path,data,{"Authorization":"Bearer "+jwt,"X-Build":str(v),"Content-Type":"application/octet-stream"})
+
+def status():
+    info=json.loads(get(BASE+"/release/status"))
+    if bytes.fromhex(info["publicKey"])!=PIN:
+        raise SystemExit("Unexpected release key")
+    return int(info["version"])
+
+def current(key,kind,v):
+    msg=struct.pack(">4sI8s16x",kind,v,secrets.token_bytes(8))
+    data=get(BASE+"/v1",msg+hmac.digest(key,msg,"sha256"),{"Content-Type":"application/octet-stream"})
+    if (len(data)<52 or data[:4]!=b"BWR1" or data[8:16]!=msg[8:16] or
+        int.from_bytes(data[16:20],"big")!=len(data)-52 or
+        not hmac.compare_digest(data[-32:],hmac.digest(key,data[:-32],"sha256"))):
+        raise SystemExit("Invalid live reply")
+    return (b"BWC1" if kind==b"BWU1" else kind)+data[4:8]+data[20:-32]
+
+def verify(package,version,dol):
+    if len(package)!=len(dol)+72 or package[:8]!=struct.pack(">4sI",b"BWC1",version) or package[72:]!=dol:
+        raise SystemExit("Wrong signed build")
+    def integer(b):
+        b=b.lstrip(bytes(1)) or bytes(1)
+        if b[0]&128: b=bytes(1)+b
+        return bytes((2,len(b)))+b
+    der=integer(package[8:40])+integer(package[40:72])
+    (out/"pub.der").write_bytes(bytes.fromhex("3059301306072a8648ce3d020106082a8648ce3d030107034200")+PIN)
+    (out/"sig.der").write_bytes(bytes((48,len(der)))+der)
+    subprocess.run(["openssl","dgst","-sha256","-keyform","DER","-verify",out/"pub.der","-signature",out/"sig.der"],
+                   input=package[:8]+dol,check=True)
+
+def main():
+    out.mkdir(exist_ok=True)
+    if sys.argv[1]=="configure":
+        v=status()+1
+        key=authenticated("config",v)
+        if len(key)!=32: raise SystemExit("Provisioning failed")
+        (out/"channel.h").write_text("static const unsigned char channel[]={"+",".join(map(str,key))+"};\n")
+        (out/"number").write_text(str(v))
+        print(f"Building Wii Check {v}")
+        return
+    v=int((out/"number").read_text())
+    dol=(out/"boot.dol").read_bytes()
+    key=authenticated("config",v)
+    if len(key)!=32 or key not in dol or PIN not in dol or not 65536<=len(dol)<=1048512:
+        raise SystemExit("Invalid client or missing update configuration")
+    game=current(key,b"BWG1",0)
+    if sha(game)!=GAME: raise SystemExit("Unexpected Game 3 change")
+    latest=subprocess.check_output(["gh","api","repos/seiiimy/brawl-online-wii/git/ref/heads/crossplay/input-session","--jq",".object.sha"],text=True).strip()
+    if latest!=os.environ["GITHUB_SHA"] or status()!=v-1:
+        raise SystemExit("Superseded build. Recheck newest push.")
+    pack=authenticated("checker",v,dol)
+    verify(pack,v,dol)
+    if current(key,b"BWU1",v-1)!=pack or current(key,b"BWG1",0)!=game:
+        raise SystemExit("Wii delivery mismatch")
+    (out/"checker.bwc").write_bytes(pack)
+    (out/"game.bwg").write_bytes(game)
+    print(f"Confirmed live Wii Check {v}, Game 3 unchanged. SHA256 {sha(pack)}")
+    subprocess.run(["gh","release","create",f"wii-321-g3-c{v}","--target",latest,"--prerelease",
+        "--title",f"Wii Check {v} / Game 3","--notes",f"Open Brawl Online Wii Check online. Reopen if prompted. Minus or GameCube L checks again. Game 3 unchanged. Menu test. Source {latest}. Checker SHA256 {sha(pack)}",out/"checker.bwc",out/"game.bwg"],check=True)
+
+if __name__=="__main__":main()

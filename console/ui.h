@@ -41,10 +41,10 @@ static void draw(const char* action,bool done=false) {
     box(18,157,134,36,115);
     box(20,159,130,32,75);
     box(20,159,3,32,215);
-    line(31,165,"Setup");
+    line(31,165,"Wii updates");
     if(done && refresh) {
-        line(25,226,"- / L",233);
-        line(25,248,"Check now",233);
+        line(25,226,"Check now",233);
+        line(25,248,"Press - or L",233);
     }
     line(25,287,"Auto updates",220);
     line(25,309,"On launch",178);
@@ -52,7 +52,7 @@ static void draw(const char* action,bool done=false) {
     line(25,366,consent?"On":"Off",178);
     line(188,27,"Project+   /   Wii",233,true);
     line(188,59,done && guardHint?guardHint:done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
-    const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Online / PC updates","Installed plugin"};
+    const char* names[]={done && sources[0]?"1. Find Brawl":"Rollback timing","2. Check for updates","3. Verify game"};
     const char* messages[]={done && sources[0]?sources:diag,pc,game};
     for(int k=0;k<3;k++) {
         int y=93+71*k;

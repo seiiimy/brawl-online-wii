@@ -1,0 +1,53 @@
+name: Publish Wii
+on:
+  push:
+    branches: [crossplay/input-session]
+    paths:
+      - 'console/**'
+      - 'game-code/PPOnline/include/wii/sparse_undo.h'
+      - '.github/workflows/publish-wii.yml'
+permissions:
+  contents: write
+  id-token: write
+concurrency:
+  group: wii-publisher
+  cancel-in-progress: false
+jobs:
+  publish:
+    if: github.actor_id == '3076363' || github.actor_id == '357441979'
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - name: Test Seimy's updater, recovery and media handling
+        run: |
+          python3 console/run_update_screen.py
+          python3 console/run_self_update.py
+          python3 console/run_recovery.py
+          g++ -std=c++17 console/test_media.cpp -o /tmp/media
+          python3 console/run_media.py /tmp/media
+          g++ -std=c++17 console/test_repair.cpp -o /tmp/repair
+          (cd "$(mktemp -d)" && /tmp/repair)
+      - name: Fetch and verify pinned compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir /tmp/sdk
+          gh release download build-tools-1 -p 'sdk.part*' -D /tmp/sdk
+          cat /tmp/sdk/sdk.part* > /tmp/tools.tgz
+          echo 'b470e4a44bd66788ba23b0aa63e6e8c2b514c6f1a677ec9ed155b0838717eade  /tmp/tools.tgz' | sha256sum -c -
+          tar -xzf /tmp/tools.tgz -C /tmp/sdk
+      - name: Build current branch
+        run: |
+          python3 console/hosted.py configure
+          cp /tmp/sdk/build/ui_data.h console/build/
+          export CHECK_BUILD=$(cat console/build/number)
+          export DEVKITPRO=/tmp/sdk BO_SOURCE=/tmp/sdk
+          export BEARSSL_SRC=/tmp/sdk/libs/bearssl BEARSSL_WII=/tmp/sdk/build/wii/libbearssl.a
+          bash console/build.sh
+      - name: Sign, publish and compare the live Wii bytes
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: python3 console/hosted.py publish
