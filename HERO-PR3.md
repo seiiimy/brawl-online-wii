@@ -1,6 +1,6 @@
 # Hero · PR #3 release and USB Play investigation
 
-[Draft PR #3](https://github.com/seiiimy/brawl-online-wii/pull/3) · [Candidate code](https://github.com/seiiimy/brawl-online-wii/tree/fix/wii-update-status-usb/console) · [USB investigation](USB-PLAY-CHECK.md) · [Recovery tests](SD-REPAIR.md)
+[PR #3](https://github.com/seiiimy/brawl-online-wii/pull/3) · [Candidate code](https://github.com/seiiimy/brawl-online-wii/tree/8a72de4f844a4ee34f2a3e15314e08c685fa9a75/console) · [USB investigation](USB-PLAY-CHECK.md) · [Recovery tests](SD-REPAIR.md)
 
 **Hero, please validate this candidate on the original signing PC and a physical Wii.** The release goal is a simpler signed update check and clearer USB diagnostics. The physical black screen after Play is still unresolved. Keep the existing signed game module and launcher intact. No release has been signed or deployed for this PR.
 
@@ -61,7 +61,7 @@ Desktop media fixtures and simulated controller/transport tests passed. The phys
 
 ## 3. Check the candidate and dependencies
 
-Work from the Wii clone. Preserve all contributor edits. Compare both branch heads with the reviewed base `1936a08e907659606c72e7547ef51b1e57f151a3` and candidate above. This handoff adds documentation after the code commit. If code has moved, review and repeat affected tests before integration.
+Work from the Wii clone. Preserve all contributor edits. Compare both branch heads with the reviewed base `1936a08e907659606c72e7547ef51b1e57f151a3` and candidate above. The tested source commit is `8a72de4f844a4ee34f2a3e15314e08c685fa9a75`. This handoff adds documentation after the code commit. If code has moved, review and repeat affected tests before integration.
 
 ```powershell
 git status -sb
@@ -80,6 +80,16 @@ py -3.12 -m unittest discover -s companion
 py -3.12 console/run_update_screen.py
 py -3.12 console/run_recovery.py
 py -3.12 console/run_self_update.py
+$repairDir = New-Item -ItemType Directory -Path (Join-Path $env:TEMP ([guid]::NewGuid().ToString()))
+g++ -std=c++17 -Wall -Werror console/test_repair.cpp -o "$repairDir\repair.exe"
+if ($LASTEXITCODE) { throw "Repair test compilation failed" }
+Push-Location $repairDir.FullName
+try {
+    .\repair.exe
+    if ($LASTEXITCODE) { throw "Repair test failed" }
+} finally {
+    Pop-Location
+}
 g++ -std=c++17 console/test_media.cpp -o "$env:TEMP\wii-pr3-media.exe"
 py -3.12 console/run_media.py "$env:TEMP\wii-pr3-media.exe"
 py -3.12 worker/verify_catalog.py --lite "<LITE_ZIP>" --full "<FULL_ZIP>"
@@ -94,7 +104,7 @@ node test_assets.mjs "<LITE_ZIP>"
 Pop-Location
 ```
 
-The publisher without `--release` checks upstream compatibility. Run the separate repair host test with assertions in an empty disposable directory. Test Dolphin and the physical Wii separately. Test Windows setup with `--smoke` after packaging.
+The publisher without `--release` checks upstream compatibility. The repair test above runs in its own disposable directory. Stop on any failed test. Test Dolphin and the physical Wii separately. Test Windows setup with `--smoke` after packaging.
 
 ## 4. Build and sign the checker
 
