@@ -14,9 +14,13 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
         run: |
-          gh release download wii-321-g3-c10 -R "$GITHUB_REPOSITORY" -p BrawlWii-Mac-Manual.zip
-          echo 'c35287db0f7687d6c4c5a0b51e089661973e9fd5a61059c828a3f1629d05e48d  BrawlWii-Mac-Manual.zip' | shasum -a 256 -c -
+          gh release download companion-16 -R "$GITHUB_REPOSITORY" -p BrawlWii-Mac-Manual.zip
+          echo '4f0a4710cd6f1c7869dfa46771a98c5d4b7251cf9456396864065c5b5d6a77f4  BrawlWii-Mac-Manual.zip' | shasum -a 256 -c -
           gh api "repos/$GITHUB_REPOSITORY/contents/companion/test_brawl_sd.py?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" > test_brawl_sd.py
+          gh release download companion-16 -R "$GITHUB_REPOSITORY" -p Brawl-Wii-Mac.zip
+          echo 'c44db1504df9533a044e06e686cc1fe0745b463f7f9463e93bbff6d1d5eb3d27  Brawl-Wii-Mac.zip' | shasum -a 256 -c -
+          gh api "repos/$GITHUB_REPOSITORY/contents/companion/test_compact.py?ref=$GITHUB_SHA" -H "Accept: application/vnd.github.raw+json" > test_compact.py
+          unzip -q Brawl-Wii-Mac.zip -d Lite
           unzip -q BrawlWii-Mac-Manual.zip -d "Mac package"
       - name: Run the shipped helper in an empty test home
         run: |
@@ -24,9 +28,20 @@ jobs:
           export HOME="$RUNNER_TEMP/Temporary Home"
           mkdir -p "$HOME"
           test -x "./Prepare Wii SD.command"
-          test -x "./Prepare Brawl ISO.command"
-          bash -n "./Prepare Brawl ISO.command"
-          python3 -m py_compile brawl_sd.py
+          test -x "./Prepare Brawl.command"
+          bash -n "./Prepare Brawl.command"
+          cmp ../Lite/brawl_sd.py brawl_sd.py
+          cmp ../Lite/prep_app.py prep_app.py
+          test -x "../Lite/Prepare Brawl.command"
+          PYTHONPATH="$PWD" python3 -m unittest discover -s .. -p test_compact.py -v
+          python3 - <<'PY'
+          import prep_app as app, brawl_sd as sd, tempfile, subprocess
+          data=app.fetch(15)
+          assert app.signature(data)>=16
+          with tempfile.TemporaryDirectory() as d:
+              exe=sd.converter(app.Path(d))
+              subprocess.run([str(exe),"--version"],cwd=d,check=True)
+          PY
           PYTHONPATH="$PWD" python3 -m unittest discover -s .. -p test_brawl_sd.py -v
           "./Prepare Wii SD.command"
           cd "$HOME"/BrawlWii.*/"Project+ v3.2.1 (Wii Lite)"
