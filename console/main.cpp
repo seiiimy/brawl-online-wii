@@ -142,15 +142,15 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
        !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false) &&
        wire::valid(cfg+8,reply,n+20);
     net_close(fd);
-    if(!ok) { ui::note(game,"Open the PC app on the same network."); return; }
+    if(!ok) { ui::note(false,"Offline. Open the paired PC app."); return; }
     if(game) {
         if(!n && version) snprintf(ui::game,sizeof ui::game,"Game %u installed. No update offered.",version);
         else if(!n) ui::note(true,"Enable game updates in the PC app.");
         else if(installGame(n,version)) snprintf(ui::game,sizeof ui::game,"Game %u installed successfully.",wire::load(reply+4));
-        else ui::note(true,"Update rejected. Check the SD card.");
+        else ui::note(false,"PC update rejected. Check SD.");
         return;
     }
-    ui::note(false,logs?"Connected. Timing sent to your PC.":"Connected. Timing reports off.");
+    ui::note(false,"PC fallback. Online check incomplete.");
     if(!n) return;
     if(wire::load(reply+4)<=Build || m.failures || !apply(n,cfg+8))
         ui::note(false,"App update rejected. Check the SD card.");
@@ -167,26 +167,29 @@ static bool cloudCheck(const bench::Metrics& m) {
         ui::note(true,"Offline. Installed files kept.");
         return false;
     }
-    ui::note(false,"Connected directly. No computer needed.");
+    ui::note(false,"Checking Wii Check and plugin...");
     unsigned n=wire::load(reply+16);
     if(n) {
         ui::restart=apply(n,channel);
         ui::note(false,ui::restart?"Wii Check updated. Reopen it once.":"App update rejected.");
-        ui::note(true,"Reopen Wii Check to finish.");
+        ui::note(true,ui::restart?"Reopen Wii Check to finish.":"Plugin check skipped.");
         return true;
     }
+    snprintf(ui::pc,sizeof ui::pc,"Wii Check %u: no newer app.",Build);
     if(!compatible()) {ui::note(true,"Check your Project+ Wii 3.2.1 files.");return true;}
     if(menuIssue) return true;
     unsigned v=gameVersion();
     if(v==~0u) {ui::note(true,"Custom plugin found. Files kept."); return true;}
     ui::draw("Checking signed game updates...");
     if(!direct::pull(true,v)) {
-        snprintf(ui::game,sizeof ui::game,"Game check unavailable (%d).",direct::stage); return false;
+        snprintf(ui::pc,sizeof ui::pc,"Plugin check offline (%d).",direct::stage); return false;
     }
     n=wire::load(reply+16);
-    if(!n && v) snprintf(ui::game,sizeof ui::game,"Game %u is up to date.",v);
-    else if(n && installGame(n,v)) snprintf(ui::game,sizeof ui::game,"Game %u installed.",wire::load(reply+4));
-    else ui::note(true,"Game update unavailable. Check the SD.");
+    unsigned offered=wire::load(reply+4);
+    if(!n && v && offered==v) snprintf(ui::pc,sizeof ui::pc,"Wii Check %u + Game %u current.",Build,v);
+    else if(!n) ui::note(false,"No matching plugin update offered.");
+    else if(installGame(n,v)) snprintf(ui::pc,sizeof ui::pc,"Game %u update received.",offered);
+    else ui::note(false,"Plugin update failed. Check SD.");
     return true;
 }
 static bool sendDiagnostic(const bench::Metrics& m,unsigned reason) {
@@ -223,6 +226,7 @@ static void findMedia() {
     int sdBudget=512,usbBudget=512;
     auto card=media::scan("sd:/",sdBudget);
     auto drive=media::scan("usb:/",usbBudget);
+    ui::usbAutoMiss=drive==media::US && media::autoHint("usb:/wbfs")==media::NoName;
     const char *disc=discPresence();
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
@@ -243,6 +247,154 @@ static void findMedia() {
     case media::Multiple: sdHint="Multiple SD copies. No selection."; break;
     default: break;
     }
+}
+// A manual retry reuses the timing result. Do not resend launch telemetry,
+// rewrite last.txt or repeat the paired PC fallback on button presses.
+static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+    ui::refresh=ui::usbAutoMiss=ui::verified=ui::showScan=false;
+    ui::pc[0]=ui::game[0]=ui::sources[0]=0;
+    ui::guardHint=sdHint=menuIssue=nullptr;
+    offerSd=false;
+    media::sdState=media::None;
+    if(sd) {
+        FILE* f=first && exists("pair.bin")?fopen("last.txt","w"):nullptr;
+        if(f) {
+            fprintf(f,"check=%u count=%u saveTicks=%u restoreTicks=%u failures=%u\n",
+                    Build,m.count,m.savePeak,m.loadPeak,m.failures);
+            fclose(f);
+        }
+        ui::draw("Checking HUD, training and menu files...");
+        if(first) guard::recover();
+        menuIssue=checkMenus();
+        if(!cloudCheck(m) && first && exists("pair.bin")) {
+            syncLab(m);
+            if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
+            else syncLab(m,true);
+        }
+        if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
+    } else {
+        ui::note(false,"No Wii Check folder on the SD card.");
+        ui::note(true,"Offline only.");
+    }
+    // A network status string is not evidence of a working installation.
+    // Recheck the signed receipt against the live SD file after all transfers.
+    if(sd && !ui::restart && menuIssue) {
+        snprintf(ui::game,sizeof ui::game,"%s file missing or changed. Kept.",menuIssue);
+    } else if(sd && !ui::restart && !m.failures && compatible()) {
+        unsigned installed=gameVersion();
+        if(installed && installed!=~0u) {
+            ui::verified=true;
+            snprintf(ui::game,sizeof ui::game,"Plugin %u verified on SD.",installed);
+        } else if(!installed) {
+            ui::note(true,"Plugin missing. Check internet and retry.");
+        } else ui::note(true,"Plugin unverified. Files kept.");
+    }
+    if(sd && !ui::restart && !m.failures) findMedia();
+    bool extra=false;
+    repair::Plan proposal;
+    auto describePlan=[&](){
+        if(proposal.reason) {
+            if(proposal.blocked) snprintf(ui::game,sizeof ui::game,"%s: %s",proposal.blocked,proposal.reason);
+            else ui::note(true,proposal.reason);
+        } else if(proposal.missing)
+            snprintf(ui::game,sizeof ui::game,"%u missing. %u KB to download.",proposal.missing,(proposal.bytes+1023)/1024);
+        else ui::note(true,"Extra menus verified. No changes.");
+    };
+    if(sd && !ui::restart && !m.failures && menuIssue && compatible()) {
+        ui::draw("Checking files and SD space...");
+        proposal=repair::inspect(false);
+        describePlan();
+    }
+    bool canRepair=proposal.ready();
+    bool canScan=ui::verified;
+    bool restored=false,confirmGuard=false,attemptedWrite=false;
+    bool canGuard=canScan && guard::absent(guard::backup) && guard::stock();
+    ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
+    ui::showScan=canScan;
+    auto finish=[&](){
+        ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
+        ui::draw(ui::restart?"Exit and open Wii Check again.":
+            restored?"Reopen Wii Check to finish.":
+            canRepair && extra?"A: Restore missing files   B: Cancel":
+            canRepair?"A: Restore missing menu files online":
+            ui::verified && sdHint?sdHint:
+            ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
+    };
+    finish();
+    bool options=false;
+    for(;;) {
+        WPAD_ScanPads(); PAD_ScanPads();
+        unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
+        if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
+        if(ui::refresh && !options && !confirmGuard && !canRepair &&
+           ((w&WPAD_BUTTON_MINUS) || (p&PAD_TRIGGER_L))) return true;
+        if(confirmGuard) {
+            if((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B)) {
+                confirmGuard=false; ui::report[0]=0; finish();
+            } else if((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A)) {
+                confirmGuard=canGuard=false;
+                ui::draw("Installing launcher fix. Keep power on.");
+                attemptedWrite=true;
+                bool ok=guard::install();
+                ui::report[0]=0;
+                ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Wii Check.";
+                finish();
+            }
+        } else if(canGuard && !options && !canRepair && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))) {
+            ui::refresh=false;
+            confirmGuard=true;
+            snprintf(ui::report,sizeof ui::report,"A: Back up and replace launcher   B: Cancel");
+            ui::draw("Update will exit to Homebrew.",true);
+        } else if(offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+            offerSd=false;
+            attemptedWrite=true;
+            ui::draw("Adding a separate SD test app...");
+            sdHint=sdlaunch::install()?"Homebrew Channel > Brawl SD Test":"Could not add test. Original kept.";
+            finish();
+        } else if(canScan && !options && !canRepair && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
+            ui::draw("Checking extra menus. No writes...");
+            proposal=repair::inspect(true);
+            describePlan();
+            if(proposal.ready()) {
+                extra=canRepair=true;
+                ui::showScan=false;
+            }
+            finish();
+        } else if(extra && canRepair && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
+            extra=canRepair=false;
+            ui::showScan=true;
+            ui::note(true,"Cancelled. Files kept.");
+            finish();
+        } else if(canRepair && !options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+            canRepair=false;
+            canScan=ui::showScan=false;
+            ui::draw("Rechecking SD before repair...");
+            attemptedWrite=true;
+            const char *error=compatible()?repair::run(proposal):"Base changed";
+            restored=!error;
+            ui::verified=false;
+            if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Wii Check.",error);
+            else ui::note(true,"Menu verified. Exit and reopen.");
+            finish();
+        } else if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
+            options=!options;
+            if(options) {
+                ui::refresh=false;
+                snprintf(ui::report,sizeof ui::report,"Send versions + check counts to developers.");
+                ui::draw(ui::consent?"A: Stop auto reports     1/X: Flag a game issue":"A: Auto reports on     1/X: Flag a game issue",true);
+            } else {ui::report[0]=0;finish();}
+        } else if(options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+            bool ok=(ui::consent?remove("reports.opt")==0:writeExact("reports.opt",(const Byte*)"YES1",4));
+            if(ok) ui::consent=!ui::consent;
+            snprintf(ui::report,sizeof ui::report,"%s",ok?"Report setting saved.":"Could not save report setting.");
+            if(ok && ui::consent) sendDiagnostic(m,1);
+            options=false; finish();
+        } else if(options && ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
+            sendDiagnostic(m,3); options=false; finish();
+        }
+        VIDEO_WaitVSync();
+    }
+    return false;
 }
 int main() {
     VIDEO_Init();
@@ -271,136 +423,8 @@ int main() {
     delete fixture;
     snprintf(ui::diag,sizeof ui::diag,"%u/120 restored    %u errors    %u us peak restore",
         m.count,m.failures,unsigned(ticks_to_microsecs(m.loadPeak)));
-    if(sd) {
-        FILE* f=exists("pair.bin")?fopen("last.txt","w"):nullptr;
-        if(f) {
-            fprintf(f,"check=%u count=%u saveTicks=%u restoreTicks=%u failures=%u\n",
-                    Build,m.count,m.savePeak,m.loadPeak,m.failures);
-            fclose(f);
-        }
-        ui::draw("Checking HUD, training and menu files...");
-        guard::recover();
-        menuIssue=checkMenus();
-        if(!cloudCheck(m) && exists("pair.bin")) {
-            syncLab(m);
-            if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
-            else syncLab(m,true);
-        }
-        if(ui::consent) sendDiagnostic(m,m.failures?2:1);
-    } else {
-        ui::note(false,"No Wii Check folder on the SD card.");
-        ui::note(true,"Offline only.");
-    }
-    // A network status string is not evidence of a working installation.
-    // Recheck the signed receipt against the live SD file after all transfers.
-    if(sd && !ui::restart && menuIssue) {
-        snprintf(ui::game,sizeof ui::game,"%s file missing or changed. Kept.",menuIssue);
-    } else if(sd && !ui::restart && !m.failures && compatible()) {
-        unsigned installed=gameVersion();
-        if(installed && installed!=~0u) {
-            ui::verified=true;
-            snprintf(ui::game,sizeof ui::game,"Plugin %u verified. Menu test only.",installed);
-        } else if(!installed) {
-            ui::note(true,"Plugin missing. Check internet and retry.");
-        } else ui::note(true,"Plugin unverified. Files kept.");
-    }
-    if(sd && !ui::restart && !m.failures) findMedia();
-    bool extra=false;
-    repair::Plan proposal;
-    auto describePlan=[&](){
-        if(proposal.reason) {
-            if(proposal.blocked) snprintf(ui::game,sizeof ui::game,"%s: %s",proposal.blocked,proposal.reason);
-            else ui::note(true,proposal.reason);
-        } else if(proposal.missing)
-            snprintf(ui::game,sizeof ui::game,"%u missing. %u KB to download.",proposal.missing,(proposal.bytes+1023)/1024);
-        else ui::note(true,"Extra menus verified. No changes.");
-    };
-    if(sd && !ui::restart && !m.failures && menuIssue && compatible()) {
-        ui::draw("Checking files and SD space...");
-        proposal=repair::inspect(false);
-        describePlan();
-    }
-    bool canRepair=proposal.ready();
-    bool canScan=ui::verified;
-    bool restored=false,confirmGuard=false;
-    bool canGuard=canScan && guard::absent(guard::backup) && guard::stock();
-    ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
-    ui::showScan=canScan;
-    auto finish=[&](){
-        ui::draw(ui::restart?"Exit and open Wii Check again.":
-            restored?"Reopen Wii Check to finish.":
-            canRepair && extra?"A: Restore missing files   B: Cancel":
-            canRepair?"A: Restore missing menu files online":
-            ui::verified && sdHint?sdHint:
-            ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
-    };
-    finish();
-    bool options=false;
-    for(;;) {
-        WPAD_ScanPads(); PAD_ScanPads();
-        unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
-        if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
-        if(confirmGuard) {
-            if((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B)) {
-                confirmGuard=false; ui::report[0]=0; finish();
-            } else if((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A)) {
-                confirmGuard=canGuard=false;
-                ui::draw("Installing launcher fix. Keep power on.");
-                bool ok=guard::install();
-                ui::report[0]=0;
-                ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Wii Check.";
-                finish();
-            }
-        } else if(canGuard && !options && !canRepair && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))) {
-            confirmGuard=true;
-            snprintf(ui::report,sizeof ui::report,"A: Back up and replace launcher   B: Cancel");
-            ui::draw("Update will exit to Homebrew.",true);
-        } else if(offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
-            offerSd=false;
-            ui::draw("Adding a separate SD test app...");
-            sdHint=sdlaunch::install()?"Homebrew Channel > Brawl SD Test":"Could not add test. Original kept.";
-            finish();
-        } else if(canScan && !options && !canRepair && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
-            ui::draw("Checking extra menus. No writes...");
-            proposal=repair::inspect(true);
-            describePlan();
-            if(proposal.ready()) {
-                extra=canRepair=true;
-                ui::showScan=false;
-            }
-            finish();
-        } else if(extra && canRepair && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
-            extra=canRepair=false;
-            ui::showScan=true;
-            ui::note(true,"Cancelled. Files kept.");
-            finish();
-        } else if(canRepair && !options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
-            canRepair=false;
-            canScan=ui::showScan=false;
-            ui::draw("Rechecking SD before repair...");
-            const char *error=compatible()?repair::run(proposal):"Base changed";
-            restored=!error;
-            ui::verified=false;
-            if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Wii Check.",error);
-            else ui::note(true,"Menu verified. Exit and reopen.");
-            finish();
-        } else if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
-            options=!options;
-            if(options) {
-                snprintf(ui::report,sizeof ui::report,"Send versions + check counts to developers.");
-                ui::draw(ui::consent?"A: Stop auto reports     1/X: Flag a game issue":"A: Auto reports on     1/X: Flag a game issue",true);
-            } else {ui::report[0]=0;finish();}
-        } else if(options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
-            bool ok=(ui::consent?remove("reports.opt")==0:writeExact("reports.opt",(const Byte*)"YES1",4));
-            if(ok) ui::consent=!ui::consent;
-            snprintf(ui::report,sizeof ui::report,"%s",ok?"Report setting saved.":"Could not save report setting.");
-            if(ok && ui::consent) sendDiagnostic(m,1);
-            options=false; finish();
-        } else if(options && ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
-            sendDiagnostic(m,3); options=false; finish();
-        }
-        VIDEO_WaitVSync();
-    }
+    bool first=true;
+    while(checkScreen(sd,m,first)) first=false;
     if(sd) {chdir("sd:/");fatUnmount("sd:");}
     return 0;
 }
