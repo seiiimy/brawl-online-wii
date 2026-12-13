@@ -1,3 +1,4 @@
+import {repairPart} from "./repair.mjs";
 // Neither the pairing key nor the release signing key is a server credential.
 import channel from "./channel.bin";
 import checker from "./checker.bin";
@@ -16,7 +17,12 @@ export default {
     const view=new DataView(msg.buffer);
     const version=view.getUint32(4);
     let offer=0, bytes=new Uint8Array();
-    if(kind==="BWD1") {
+    if(kind==="BWM1") {
+      if(version!==321 || msg.slice(24,32).some(Boolean)) return deny();
+      const id=view.getUint32(16), offset=view.getUint32(20);
+      try { bytes=await repairPart(id,offset); } catch { return deny(); }
+      offer=offset;
+    } else if(kind==="BWD1") {
       // Explicit operator action only. No free text, device ID, paths or IP.
       const build=view.getUint32(16), count=view.getUint32(20), failures=view.getUint32(24), reason=view.getUint32(28);
       if(count>120 || failures>1 || ![1,2,3].includes(reason)) return deny();
