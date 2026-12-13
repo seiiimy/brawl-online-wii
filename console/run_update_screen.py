@@ -34,7 +34,7 @@ const char *app="app",*backup="backup",*fixed="";
 bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6;}
 bool install(){assert(mode==8);return false;} bool recover(){return mode==5;}
 }
-namespace sdlaunch {bool install(){assert(false);return false;}}
+namespace sdlaunch {int writes=0;bool install(){assert(mode==7);++writes;return true;}}
 namespace repair {
 struct Plan {const char *reason=nullptr,*blocked=nullptr; unsigned missing=0,bytes=512;bool ready(){return missing>0;}};
 Plan inspect(bool){Plan p;p.missing=1;return p;} const char *run(Plan){assert(false);return "";}
@@ -131,7 +131,7 @@ int main(){
     assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
     assert(!run(8,4,8,1) && strstr(ui::action,"before Play"));
     assert(!run(9,1) && strstr(ui::action,"update error"));
-    assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Details"));
+    assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Game info"));
     assert(!run(10,32,8,1) && ui::details);
     assert(!run(11,32,8,8|16) && !playcheck::restores);
     assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
@@ -143,12 +143,22 @@ int main(){
     assert(!run(13,16,64) && usbprobe::installs==1 && strstr(ui::action,"USB Test"));
     assert(!run(13,16,64) && !playtrace::active && usbprobe::installs==1);
     assert(!run(0,8,1) && ui::details);
-    assert(!run(0,1<<16,8,1) && ui::details);
-    assert(run(0,1<<17,1<<17,8<<8));
-    assert(!run(0,128,1<<18,8) && strstr(ui::action,"Restore"));
-    assert(!run(0,128,8,1) && strstr(ui::action,"Restore"));
+    assert(run(0,1<<16,8,1));
+    assert(run(0,1<<17,8<<8));
+    assert(!run(0,128,1<<18,8) && indexKey==3);
+    assert(!run(0,128,8,1) && indexKey==2);
+    assert(!sdlaunch::writes);
+    assert(!run(7,128,128,8) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
+    assert(!run(7,8,1) && ui::details && sdlaunch::writes==1);
+    assert(!run(0,128<<8,8<<8) && indexKey==2);
+    assert(!run(0,32,4) && strstr(ui::controls,"Cancel"));
     assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
-    assert(!run(0,128,128,8) && strstr(ui::controls,"Back"));
+    assert(!run(0,128,128,8) && strstr(ui::action,"Restore"));
+    assert(!run(0,1<<16,1<<16,8) && strstr(ui::controls,"Back"));
+    assert(!run(0,16,1<<16,8) && playtrace::active);
+    assert(!run(0,16<<8,1<<17,8<<8) && !playtrace::active);
+    unsigned before=reports;
+    assert(!run(0,16,128,8) && reports==before+1);
     assert(!run(0,(1<<16)|8,1) && !ui::details);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }

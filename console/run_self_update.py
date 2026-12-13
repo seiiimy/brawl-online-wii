@@ -20,7 +20,7 @@ src=r"""
 using Byte=unsigned char;
 static Byte reply[512],key[1]={42};
 static unsigned Build=10,mode=0;
-namespace ui { void installScreen(){} }
+namespace ui { bool homebrewWarning=false; void installScreen(){} }
 namespace wire {
 unsigned load(const Byte *p){return p[3];}
 bool valid(const Byte *k,const Byte*,unsigned){return *k==42;}
@@ -32,6 +32,7 @@ bool signedBuild(const Byte *b,unsigned n,unsigned current){
 }
 static int swapFile(const char *a,const char *b){
     if(mode==1 && !strcmp(a,"check-11.tmp")) return -1;
+    if(mode==7 && !strcmp(a,"bo-meta.tmp")) return -1;
     int r=rename(a,b);
     if(mode==2 && !r && !strcmp(a,"check-11.tmp")){
         FILE *f=fopen(b,"r+b");assert(f);fputc(55,f);fclose(f);
@@ -65,6 +66,16 @@ static bool attempt(unsigned fault=0){
 }
 int main(){
     put("boot.dol",10);put("previous.dol",9);
+    put("icon.png",77);
+    assert(homebrew::sync(10));
+    check("bo-icon.bak",77);
+    assert(homebrew::same("icon.png",homebrew::banner,sizeof homebrew::banner-1));
+    assert(homebrew::sync(10));
+    assert(!rename("meta.xml","bo-meta.prev") && homebrew::sync(10));
+    mode=7;
+    assert(!homebrew::sync(11));
+    assert(access("meta.xml",F_OK)==0);
+    mode=0;
     Byte marker[4]={0,0,0,10};
     assert(writeExact("installed.bin",marker,4));
     assert(!attempt(4) && !attempt(3) && !attempt(5));
@@ -80,6 +91,10 @@ int main(){
     assert(readExact("installed.bin",marker,4) && marker[3]==10);
     assert(!remove("check-11.tmp"));
     assert(attempt() && !updateIssue);
+    assert(!ui::homebrewWarning);
+    FILE* xml=fopen("meta.xml","rb");assert(xml);
+    char text[4096]={};assert(fread(text,1,sizeof text-1,xml)>0);fclose(xml);
+    assert(strstr(text,"<version>11</version>"));
     check("boot.dol",11);check("check-10.bak",10);check("previous.dol",9);
     assert(readExact("installed.bin",marker,4) && marker[3]==11);
     assert(!attempt());check("boot.dol",11);
@@ -87,6 +102,7 @@ int main(){
     put("boot.dol",10);
     assert(attempt(6) && updateIssue && strstr(updateIssue,"installed.bin"));
     check("boot.dol",11);check("previous.dol",10);
+    mode=0;put("meta.xml",99);assert(!homebrew::sync(12));check("meta.xml",99);
 }
 """
 parser=argparse.ArgumentParser(description=__doc__)
@@ -96,6 +112,6 @@ with tempfile.TemporaryDirectory() as d:
     host=Path(d)/"recovery.cpp"
     exe=Path(d)/"recovery.exe"
     host.write_text(src,encoding="utf8")
-    subprocess.run([*args.compiler,"-std=c++17","-Wall","-Werror",str(host),"-o",str(exe)],check=True,cwd=d)
+    subprocess.run([*args.compiler,"-std=c++17","-Wall","-Werror","-I",str(Path(__file__).resolve().parent),str(host),"-o",str(exe)],check=True,cwd=d)
     subprocess.run([str(exe)],check=True,cwd=d)
 print("Checker self-update and rollback passed with simulated verification.")

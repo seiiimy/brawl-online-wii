@@ -3,18 +3,19 @@ from pathlib import Path
 import sys, os, socket, socketserver, struct, threading, secrets, tempfile
 import ipaddress, hmac, json, hashlib
 from volumes import verify_volume
+from check_icon import ICON
 
 VERSION = 11
 PORT = 43281
 APP = "brawl-wii-check"
 BASE = Path(os.environ.get("LOCALAPPDATA",Path.home()))/"BrawlWii"/"check"
 ASSETS = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"console"/"build"
-META = b"""<?xml version="1.0" encoding="UTF-8"?>
+META = f"""<?xml version="1.0" encoding="UTF-8"?>
 <app version="1"><name>Brawl Online Wii Check</name>
 <coder>Brawl Online by sarahkittyy / Wii port by Hero88go and Seimy</coder>
-<version>11</version><short_description>Direct Wii updates and timing</short_description>
+<version>{VERSION}</version><short_description>Direct Wii updates and timing</short_description>
 <long_description>Checks signed Wii releases without a PC. This app does not launch online games. HOME or START exits.</long_description></app>
-"""
+""".encode("utf8")
 
 def address():
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as s:
@@ -97,7 +98,12 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
         if installed>VERSION:
             raise ValueError("This card has a newer Wii Check. Open a newer companion to pair.")
     cfg=b"BWP1"+socket.inet_aton(ip)+key+struct.pack(">I",int(logs))
-    for name,data in [("meta.xml",META),("mbedtls-LICENSE.txt",license_text),("pair.bin",cfg),("boot.dol",binary)]:
+    icon=folder/"icon.png"
+    if icon.is_symlink() or icon.is_junction() or (icon.exists() and not icon.is_file()):
+        raise ValueError("Unexpected Wii Check icon path")
+    # Keep a custom icon until the Wii can back it up locally.
+    artwork=[] if icon.exists() else [("icon.png",ICON)]
+    for name,data in artwork+[("meta.xml",META),("mbedtls-LICENSE.txt",license_text),("pair.bin",cfg),("boot.dol",binary)]:
         verify_volume(root,expected)
         dest=folder/name
         if dest.is_symlink():
