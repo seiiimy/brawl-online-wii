@@ -1,6 +1,6 @@
 const base="seiiimy/brawl-online-wii",ref="refs/heads/crossplay/input-session";
 const issuer="https://token.actions.githubusercontent.com";
-const parse=s=>Uint8Array.from(atob(s.replaceAll("-","+").replaceAll("_","/")),x=>x.charCodeAt(0));
+const parse=s=>Uint8Array.from(atob(s.padEnd(Math.ceil(s.length/4)*4,"=").replaceAll("-","+").replaceAll("_","/")),x=>x.charCodeAt(0));
 const json=s=>JSON.parse(new TextDecoder().decode(parse(s)));
 const enc=new TextEncoder();
 let keys,expires=0;
@@ -17,10 +17,12 @@ export function allowed(c,now,audience) {
 }
 async function claims(req,aud) {
   const raw=req.headers.get("authorization")||"";
-  if(!raw.startsWith("Bearer ") || raw.length>12000) throw Error();
+  if(!raw.startsWith("Bearer ") || raw.length>12000) throw Error("header");
   const parts=raw.slice(7).split(".");
-  if(parts.length!==3) throw Error();
-  const [h,p,s]=parts,header=json(h),c=json(p);
+  if(parts.length!==3) throw Error("header");
+  const [h,p,s]=parts;
+  let header,c;
+  try {header=json(h);c=json(p);} catch {throw Error("base64");}
   if(header.alg!=="RS256") throw Error("algorithm");
   if(!allowed(c,Date.now()/1000,aud)) {
     if(c.aud!==aud) throw Error("audience");
@@ -29,14 +31,14 @@ async function claims(req,aud) {
     throw Error("claims");
   }
   if(!keys || expires<Date.now()) {
-    const res=await fetch(issuer+"/.well-known/jwks",{redirect:"error",headers:{"User-Agent":"BrawlWii-Publisher/1","Accept":"application/json"}});
+    const res=await fetch(issuer+"/.well-known/jwks",{redirect:"manual",headers:{"User-Agent":"BrawlWii-Publisher/1","Accept":"application/json"}}).catch(()=>{throw Error("fetch");});
     if(!res.ok) throw Error("discovery");
-    keys=(await res.json()).keys;
+    keys=(await res.json().catch(()=>{throw Error("json");})).keys;
     expires=Date.now()+300000;
   }
   const jwk=keys.find(k=>k.kid===header.kid && k.kty==="RSA");
   if(!jwk) {expires=0;throw Error("key");}
-  const k=await crypto.subtle.importKey("jwk",{kty:"RSA",n:jwk.n,e:jwk.e},{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+  const k=await crypto.subtle.importKey("jwk",{kty:"RSA",n:jwk.n,e:jwk.e},{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]).catch(()=>{throw Error("import");});
   if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",k,parse(s),enc.encode(h+"."+p))) throw Error("signature");
   return c;
 }
@@ -56,7 +58,7 @@ export async function publish(req,env,channel) {
   let c;
   try { c=await claims(req,"brawl-wii"+name+"/"+version+"/"+digest); }
   catch (error) {
-    const code=["algorithm","audience","issuer","time","claims","discovery","key","signature"].indexOf(error.message);
+    const code=["algorithm","audience","issuer","time","claims","discovery","key","signature","header","base64","fetch","json","import"].indexOf(error.message);
     return new Response("Release identity check "+code,{status:403});
   }
   if(name==="/release/config" && !size)

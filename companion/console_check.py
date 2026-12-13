@@ -4,7 +4,7 @@ import sys, os, socket, socketserver, struct, threading, secrets, tempfile
 import ipaddress, hmac, json, hashlib
 from volumes import verify_volume
 
-VERSION = 10
+VERSION = 11
 PORT = 43281
 APP = "brawl-wii-check"
 BASE = Path(os.environ.get("LOCALAPPDATA",Path.home()))/"BrawlWii"/"check"
@@ -12,7 +12,7 @@ ASSETS = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"c
 META = b"""<?xml version="1.0" encoding="UTF-8"?>
 <app version="1"><name>Brawl Online Wii Check</name>
 <coder>Brawl Online by sarahkittyy / Wii port by Hero88go and Seimy</coder>
-<version>10</version><short_description>Direct Wii updates and timing</short_description>
+<version>11</version><short_description>Direct Wii updates and timing</short_description>
 <long_description>Checks signed Wii releases without a PC. This app does not launch online games. HOME or START exits.</long_description></app>
 """
 
@@ -57,7 +57,7 @@ def executable(assets):
     if getattr(sys,"frozen",False):
         signature=(assets/"boot.sig").read_bytes()
         if (len(signature)!=64 or hashlib.sha256(signature+binary).hexdigest()!=
-                "166b32f9560edc55c077ec081f1af641b536efc0ac5ea317f7070c357bc508bf"):
+                "22ece9cd4cab4196691bdbb3eb02b0c820c6a7e588f50748e358156a4dd172ff"):
             raise ValueError("Bundled Wii Check verification failed")
     return binary
 
@@ -150,7 +150,12 @@ class Handler(socketserver.StreamRequestHandler):
                 atomic(self.server.base/"latest.json",(json.dumps(data)+"\n").encode())
                 self.server.report(data)
             packet=self.rfile.read(64)
-            reply=response(packet,self.server.key,self.server.checker,save,self.server.game)
+            checker=self.server.checker
+            # Old clients trust the original key. Send the bundled signed
+            # migration first even when the PC already cached a newer build.
+            if packet[:4] in (b"BWL1",b"BWU1") and int.from_bytes(packet[4:8],"big")<11:
+                checker=(VERSION,self.server.binary)
+            reply=response(packet,self.server.key,checker,save,self.server.game)
             self.wfile.write(reply)
             activity=getattr(self.server,"activity",None)
             if activity:

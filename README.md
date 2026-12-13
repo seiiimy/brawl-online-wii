@@ -1,3 +1,12 @@
+## Start here
+
+**Players** Open Brawl Online Wii Check online. Wait for the update. Reopen
+when prompted until current. Minus or GameCube L checks again on Check 11+.
+
+**Agents and developers** Follow [AGENTS.md](AGENTS.md). The shared branch
+automatically builds and publishes Wii Check. Older manual signing instructions
+below are historical. USB Play investigation is in [USB-PLAY-CHECK.md](USB-PLAY-CHECK.md).
+
 **[Preview 11 recovery, direct Wii updates and current handoff](ASTRA-ADDENDUM.md)** | [Download](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c6)
 
 The current guide supersedes older setup instructions below.

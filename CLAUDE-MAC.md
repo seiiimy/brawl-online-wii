@@ -3,6 +3,12 @@
 Brawl Online by sarahkittyy
 Wii port by Hero88go and Seimy
 
+## First time
+
+1. Open **Prepare Wii SD.command** for the Wii files. If you only need a game copy, open **Prepare Brawl.command** instead.
+2. Back up the existing card. Copy missing folders only. Leave working USB games in place.
+3. Open Homebrew Channel > Brawl Online Wii Check and reopen after each update.
+
 ## Already set up? Start on the Wii
 
 Use your **one existing card**. Leave it in the Wii. Open Homebrew Channel >
@@ -10,7 +16,8 @@ Brawl Online Wii Check with internet. After an update, exit and reopen it.
 Skip Play and Update in Project+. Those buttons do not update Wii Check.
 If you see an exception screen, press RESET once and return to Homebrew.
 Use the version shown inside Wii Check, since Homebrew may show an older label.
-Look for **Wii Check 10** and **Plugin 3 verified**.
+Look for **Wii Check 12 or newer** and **Plugin 3 verified**.
+Press minus on Wii Remote or L on GameCube for Check now.
 
 To protect the stock Project+ launcher, press **+ on Wii Remote or Z on
 GameCube** when offered, then **A** to back up and replace the launcher.
