@@ -104,7 +104,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         if(menuIssue) return;
         if(m.failures || !compatible()) { ui::note(true,"Check Project+ Wii 3.2.1 and your SD card."); return; }
         version=gameVersion();
-        if(version==~0u) { ui::note(true,"Custom plugin found. Files kept."); return; }
+        if(version==~0u) { ui::note(true,"Plugin unverified. Files kept."); return; }
     }
     Byte cfg[44];
     if(!readExact("pair.bin",cfg,sizeof cfg) || memcmp(cfg,"BWP1",4)) {
@@ -193,12 +193,13 @@ static bool cloudCheck(const bench::Metrics& m) {
     return true;
 }
 static bool sendDiagnostic(const bench::Metrics& m,unsigned reason) {
-    Byte msg[64]={},version[4]={};
+    Byte msg[64]={};
     memcpy(msg,"BWD1",4);
     wire::store(msg+4,Build);
     uint64_t id=gettime()^((uint64_t)time(nullptr)<<32);
     memcpy(msg+8,&id,8);
-    if(readExact("game.ver",version,4)) memcpy(msg+16,version,4);
+    // A power cut may leave game.ver stale. Report only a verified live version.
+    wire::store(msg+16,receipt(active,live));
     wire::store(msg+20,m.count);
     wire::store(msg+24,m.failures);
     wire::store(msg+28,reason);
@@ -264,7 +265,9 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             fclose(f);
         }
         ui::draw("Checking HUD, training and menu files...");
-        if(first) guard::recover();
+        if(first && guard::recover()) ui::guardHint="Original launcher restored. Recheck with - / L.";
+        else if(guard::absent(guard::app))
+            ui::guardHint="Launcher missing. Check boot.dol on SD.";
         menuIssue=checkMenus();
         if(!cloudCheck(m) && first && exists("pair.bin")) {
             syncLab(m);
@@ -309,7 +312,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     bool canScan=ui::verified;
     bool restored=false,confirmGuard=false,attemptedWrite=false;
     bool canGuard=canScan && guard::absent(guard::backup) && guard::stock();
-    ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
+    if(ui::guardHint) canGuard=false;
+    else ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
     ui::showScan=canScan;
     auto finish=[&](){
         ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;

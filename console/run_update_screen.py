@@ -26,9 +26,9 @@ void draw(const char*,bool=false){}
 void note(bool g,const char *s){snprintf(g?game:pc,100,"%s",s);}
 }
 namespace guard {
-const char *app="",*backup="",*fixed="";
-bool stock(){return true;} bool absent(const char*){return true;}
-bool install(){assert(false);return false;} void recover(){}
+const char *app="app",*backup="backup",*fixed="";
+bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6;}
+bool install(){assert(false);return false;} bool recover(){return mode==5;}
 }
 namespace sdlaunch {bool install(){assert(false);return false;}}
 namespace repair {
@@ -79,6 +79,8 @@ int main(){
     assert(!run(0,64,2)); // repair confirmation
     assert(run(0,64,16,2)); // after cancellation
     assert(reports==1 && lan==0);
+    assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
+    assert(!run(6,1) && strstr(ui::guardHint,"missing"));
 }
 """
 parser=argparse.ArgumentParser(description=__doc__)

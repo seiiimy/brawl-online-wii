@@ -35,6 +35,7 @@ static bool validPart(unsigned id,unsigned,unsigned len) {
 }
 static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len,unsigned attempt) {
     ++calls;
+    if(mode==7 && pos) room=false;
     if(mode==1 && pos) return false;
     if(mode==3 && attempt<2) return false;
     if(mode==5 && pos) {
@@ -85,6 +86,11 @@ int main() {
     assert(matches("small.pac.bwpart",menuAssets[0].digest));
     mode=1;calls=0;
     assert(!applyPlan() && calls==4 && matches("small.pac",menuAssets[0].digest));
+    mode=7;
+    assert(!applyPlan() && !room && repair::absent("large.pac"));
+    room=true;
+    auto remaining=repair::inspect(false);
+    assert(remaining.ready() && remaining.bytes==2 && remaining.offset[1]==repair::chunk);
     mode=5;
     assert(!applyPlan() && !repair::inspect(false).ready());
     FILE *f=fopen("large.pac.bwpart","rb");assert(f && fgetc(f)==99);fclose(f);

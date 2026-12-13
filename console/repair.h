@@ -98,6 +98,9 @@ static const char *restore(unsigned id,unsigned pos) {
             if(!resumePoint(id,tmp,current) || current!=pos) return "Partial changed";
             memcpy(reply+20,reply+20+chunk,len);
         }
+        // Free space can change while waiting for the network. Keep the last
+        // verified boundary intact if the remaining file no longer fits.
+        if(const char* error=spaceIssue(asset.size-pos,pos?0:1)) return error;
         int fd=open(tmp,O_WRONLY|(pos?O_APPEND:(O_CREAT|O_EXCL))
 #ifdef O_BINARY
             |O_BINARY

@@ -30,7 +30,7 @@ static bool compatible() {
         matches("sd:/Project+/RSBE01.GCT",code);
 }
 // Only a signed receipt whose payload matches the installed REL proves ownership.
-static unsigned receipt(const char* name,bool compare) {
+static unsigned receipt(const char* name,const char* compare) {
     FILE* f=fopen(name,"rb");
     if(!f) return 0;
     auto size=fread(reply,1,sizeof reply,f);
@@ -39,7 +39,7 @@ static unsigned receipt(const char* name,bool compare) {
     fclose(f);
     if(!ok || size<52 || memcmp(reply,"BWR1",4) ||
        !wire::signedBuild(reply,size-52,0,true)) return 0;
-    if(compare && (!readExact(live,reply+84,size-116) ||
+    if(compare && (!readExact(compare,reply+84,size-116) ||
        !wire::signedBuild(reply,size-52,0,true))) return 0;
     return wire::load(reply+4);
 }
@@ -50,31 +50,52 @@ static bool finishGame() {
     }
     return rename(pending,active)==0;
 }
+static bool gameMissing(const char* path) {
+    struct stat st;
+    return stat(path,&st)!=0 && errno==ENOENT;
+}
+static bool restorePrior() {
+    if(!receipt(active,"prior.bin") || !gameMissing(live)) return false;
+    return !rename("prior.bin",live) && receipt(active,live);
+}
 static unsigned gameVersion() {
-    if(exists(pending)) {
-        if(exists(live) && receipt(pending,true)) {
+    if(!gameMissing(pending)) {
+        if(exists(live) && receipt(pending,live)) {
             if(!finishGame()) return ~0u;
         } else {
-            if(!exists(live) && exists("prior.bin") && rename("prior.bin",live)) return ~0u;
+            // A power cut can leave the live slot empty after the first rename.
+            // Preserve ambiguous transactions and never promote arbitrary bytes.
+            if(gameMissing(live)) {
+                if(!gameMissing(active)) {
+                    if(!restorePrior()) return ~0u;
+                } else if(!gameMissing("prior.bin")) return ~0u;
+            } else if(!receipt(active,live)) return ~0u;
             if(remove(pending)) return ~0u;
         }
     }
-    if(!exists(live)) return exists(active)?~0u:0;
-    unsigned v=receipt(active,true);
+    if(gameMissing(live)) return gameMissing(active)?0:~0u;
+    unsigned v=receipt(active,live);
     return v?v:~0u;
 }
 static bool installGame(unsigned n,unsigned current) {
     if(!wire::signedBuild(reply,n,current,true) ||
-       !writeExact(pending,reply,n+52) || !receipt(pending,false)) return false;
+       !writeExact(pending,reply,n+52) || !receipt(pending,nullptr)) return false;
     if(!writeExact("game.tmp",reply+84,n-64) ||
        !readExact("game.tmp",reply+84,n-64) || !wire::signedBuild(reply,n,current,true)) return false;
     if(current) {
-        if(exists("prior.bin") && remove("prior.bin")) return false;
+        // Staging overwrote reply. Recheck ownership immediately before moving files.
+        if(receipt(active,live)!=current) return false;
+        if(!gameMissing("prior.bin") &&
+           (!receipt(backup,"prior.bin") || remove("prior.bin"))) return false;
         if(rename(live,"prior.bin")) return false;
-    } else if(exists(live)) return false;
-    if(rename("game.tmp",live) || !receipt(pending,true)) {
-        if(exists(live)) rename(live,"bad.bin");
-        if(current) rename("prior.bin",live);
+    } else if(!gameMissing(live)) return false;
+    if(rename("game.tmp",live)) {
+        if(current) restorePrior();
+        return false;
+    }
+    if(!receipt(pending,live)) {
+        if(!gameMissing("bad.bin") || rename(live,"bad.bin")) return false;
+        if(current) restorePrior();
         return false;
     }
     return finishGame() && writeExact("game.ver",reply+4,4);
