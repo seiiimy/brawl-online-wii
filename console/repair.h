@@ -12,10 +12,26 @@ static bool absent(const char *path) {
     errno=0;
     return stat(path,&st)!=0 && errno==ENOENT;
 }
+static bool stagePath(const char* path,char (&tmp)[160]) {
+    int n=snprintf(tmp,sizeof tmp,"%s.bwpart",path);
+    if(n<=0 || n>=int(sizeof tmp) || !absent(tmp)) return false;
+    const char *slash=strrchr(path,'/');
+    if(!slash) return true; // current directory in the host fixture
+    char parent[160];
+    size_t count=slash-path;
+    memcpy(parent,path,count);
+    parent[count]=0;
+    struct stat st;
+    return stat(parent,&st)==0 && S_ISDIR(st.st_mode);
+}
 static bool eligible() {
     bool missing=false;
     for(const auto &asset:menuAssets) {
-        if(absent(asset.path)) missing=true;
+        if(absent(asset.path)) {
+            char tmp[160];
+            if(!stagePath(asset.path,tmp)) return false;
+            missing=true;
+        }
         else if(!matches(asset.path,asset.digest)) return false;
     }
     return missing;
@@ -24,8 +40,7 @@ static bool restore(unsigned id) {
     const auto &asset=menuAssets[id];
     if(!absent(asset.path)) return matches(asset.path,asset.digest);
     char tmp[160];
-    int n=snprintf(tmp,sizeof tmp,"%s.bwpart",asset.path);
-    if(n<=0 || n>=int(sizeof tmp)) return false;
+    if(!stagePath(asset.path,tmp)) return false;
     // Never open a pre-existing file for writing, even after a power cut.
     int fd=open(tmp,O_WRONLY|O_CREAT|O_EXCL
 #ifdef O_BINARY
