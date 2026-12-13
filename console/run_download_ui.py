@@ -108,6 +108,15 @@ static void exercise(unsigned seconds){
 int main(int argc,char** argv){
     static unsigned frame[640*480/2];
     ui::target=frame; ui::stride=640; ui::height=480;
+    assert(!ui::refresh && !ui::verified && !ui::diag[0] && !*ui::autoInfo);
+    ui::nav.visible=true;
+    for(bool& enabled:ui::nav.enabled) enabled=true;
+    for(int i=0;i<ui::PageCount;i++) {
+        ui::nav.focus=i;
+        ui::draw("Review game files",true);
+        assert(ui::gray[105+i*43][32]==ui::Mint+35);
+    }
+    ui::nav={}; draws=0;
     ui::note(false,"Online");
     unsigned last=0;
     ui::progress(0,1024,last);

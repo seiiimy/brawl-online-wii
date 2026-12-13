@@ -14,7 +14,7 @@ stubs=r"""
 using Byte=unsigned char;
 unsigned Build=10,mode=0,buttons[6],indexKey=0,reports=0,lan=0;
 const char *menuIssue=nullptr,*sdHint=nullptr;
-bool offerSd=false;
+bool offerSd=false,offerUsb=false;
 Byte reply[64]={},channel[32]={};
 namespace bench { struct Metrics {unsigned count=120,savePeak=0,loadPeak=0,failures=0;}; }
 namespace media { enum { None }; int sdState=0; }
@@ -24,7 +24,7 @@ namespace ui {
 
 bool details,allowDetails,verified,usbAutoMiss,refresh,restart,consent=true;
 char game[100],pc[100],sources[96],report[96];
-const char *context,*controls,*guardHint,*autoInfo="Auto";
+const char *boot,*loader,*savedMethod,*context,*controls,*guardHint,*autoInfo="Auto";
 const char *action;
 void draw(const char* text,bool=false){action=text;}
 void note(bool g,const char *s){snprintf(g?game:pc,100,"%s",s);}
@@ -34,7 +34,7 @@ const char *app="app",*backup="backup",*fixed="";
 bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6;}
 bool install(){assert(mode==8);return false;} bool recover(){return mode==5;}
 }
-namespace sdlaunch {int writes=0;bool install(){assert(mode==7);++writes;return true;}}
+namespace sdlaunch {int writes=0,usbWrites=0;bool install(bool usb=false){if(usb){assert(mode==13);++usbWrites;return true;}assert(mode==7);++writes;return true;}}
 namespace repair {
 struct Plan {const char *reason=nullptr,*blocked=nullptr; unsigned missing=0,bytes=512;bool ready(){return missing>0;}};
 Plan inspect(bool){Plan p;p.missing=1;return p;} const char *run(Plan){assert(false);return "";}
@@ -65,7 +65,7 @@ bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return 
 }
 playcheck::Result play;
 void findMedia(){
-    ui::sources[0]=1; offerSd=mode==7;
+    ui::sources[0]=1; offerSd=mode==7; offerUsb=mode==13;
     if(mode==10 || mode==11) play.issue="loader.dol missing";
     if(mode==11) play.action=playcheck::RestoreLoader;
     if(mode==12) play.action=playcheck::RestoreOriginal;
@@ -134,6 +134,12 @@ int main(){
     assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
     assert(!run(0,128,128,8) && strstr(ui::action,"Restore"));
     assert(!run(0,1<<16,1<<16,8) && strstr(ui::controls,"Back"));
+    assert(!run(13,128,128,8) && !sdlaunch::usbWrites);
+    buttons[4]=8;buttons[5]=1;indexKey=0;
+    buttons[3]=8|16;
+    assert(!checkScreen(true,{},false) && !sdlaunch::usbWrites);
+    buttons[3]=8<<8;buttons[4]=1;indexKey=0;
+    assert(!checkScreen(true,{},false) && sdlaunch::usbWrites==1 && strstr(ui::action,"Brawl USB Play"));
     unsigned before=reports;
     assert(!run(0,16,1<<16,8) && reports==before+1);
     assert(!run(0,16<<8,1<<17,8<<8) && reports==before+2);

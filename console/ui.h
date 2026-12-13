@@ -51,7 +51,7 @@ static bool verified=false,homebrewWarning=false;
 static bool consent=false,details=false,allowDetails=false;
 static const char *boot="Launcher / loader";
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
-enum PageId { Summary, Retry, Reports, Menus, SdTest, Exit, PageCount };
+enum PageId { Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
 struct Navigation {
     int focus=Summary;
     bool enabled[PageCount]={true};
@@ -172,21 +172,36 @@ static void draw(const char* action,bool done=false) {
     } else if(!done) {
         centre(207,action,250,true);
     } else if(nav.visible) {
-        const char *titles[]={"Game info","Check for updates","Reports","Menu files","SD test","Exit to Homebrew Channel"};
-        const char *hints[]={"Check your SD, USB and Project+ files",pc,
-            "Choose what to share or report a problem","Check for missing menu files",
-            "Add a separate test app to Homebrew", "Return to your list of apps"};
-        int count=0;
-        for(bool e:nav.enabled) if(e) ++count;
-        int y=104;
+        const char *titles[]={"Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
+        const char *hints[]={"A   View launcher and drive details","A   Check for updates now",
+            "A   Choose what to share","A   Check for missing menu files",
+            "A   Add a separate SD test app","A   Review USB Play setup","A   Return to Homebrew Channel"};
+        box(0,90,183,330,Paper);
+        int y=105;
         for(int i=0;i<PageCount;++i) if(nav.enabled[i]) {
-            row(y,titles[i],hints[i][0]?hints[i]:"Check online",i==nav.focus,count>5);
-            y+=count>5?45:55;
+            if(i==nav.focus) {
+                box(29,y,146,37,Mint);
+                box(29,y,4,37,Mint+35);
+            }
+            line(42,y+7,titles[i],i==nav.focus?252:212,false,169);
+            y+=43;
         }
-        line(43,380,action,249,false,600);
-        const char* status=report[0]?report:homebrewWarning?"Homebrew label pending. Check SD space and files.":usbAutoMiss?"Auto may miss USB. Try USB mode.":
-            !refresh && pc[0]?pc:game[0]?game:sources;
-        line(43,403,status,205,false,600);
+        auto card=[](int y,const char* title,const char* value) {
+            box(197,y,403,69,Panel+3);
+            box(199,y+2,399,65,Panel);
+            line(211,y+7,title,202,false,585);
+            line(211,y+33,value,252,false,585);
+        };
+        card(103,savedMethod,sources[0]?sources:"Drive information unavailable");
+        card(181,"Wii updates",pc[0]?pc:"Not checked");
+        if(!verified || nav.focus==Menus) card(259,"Game files",game[0]?game:"Not checked");
+        else card(259,boot,loader[0]?loader:game);
+        box(197,339,403,38,Mint);
+        line(211,347,hints[nav.focus],252,false,587);
+        const char* status=report[0]?report:homebrewWarning?"Homebrew label pending. Check SD space and files.":
+            nav.focus==UsbTest?"Experimental. Uses the original loader on SD.":
+            usbAutoMiss?"Auto may miss USB. Try USB mode.":action;
+        line(198,389,status,232,false,600);
         footer="Up / Down   Move       A   Select       HOME / START   Exit";
     } else if(nav.reports) {
         centre(105,"Reports",248,true);

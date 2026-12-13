@@ -296,7 +296,7 @@ static const char *discPresence() {
 }
 #include "play_check.h"
 static playcheck::Result play;
-static bool offerSd=false;
+static bool offerSd=false,offerUsb=false;
 static const char* sdHint=nullptr;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
@@ -322,6 +322,16 @@ static void findMedia() {
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
     if(!ui::verified || play.issue) return;
+    // Use the existing 3.2.1 loader directly from Homebrew. This leaves
+    // Project+ settings, the original app and reporting preferences alone.
+    if(loaderOk && drive==media::US && usbInfo.copies==1 && usbInfo.sizesOk==1 &&
+       !usbInfo.partial && !usbInfo.unavailable && !strcmp(disc,"-")) {
+        if(exists(sdlaunch::usbFolder)) {
+            sdHint=sdlaunch::entry(sdlaunch::usbFolder,sdlaunch::usbMeta)?
+                "Homebrew Channel > Brawl USB Play":"Existing USB app kept. Check files.";
+        } else if(!spaceIssue(2461000,3)) offerUsb=true;
+        else sdHint="USB Play needs 3 MB free on SD.";
+    }
     if(sdInfo.partial) { sdHint="SD scan incomplete. Check SD."; return; }
     if(sdInfo.copies>1) { sdHint="Multiple SD copies. No selection."; return; }
     switch(media::sdState) {
@@ -346,6 +356,9 @@ static void findMedia() {
 static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     updateIssue=nullptr;
     ui::nav={};
+    ui::boot="Game files";
+    ui::loader="";
+    ui::savedMethod="Load Method: Unknown";
     ui::context=ui::controls=nullptr;
     ui::report[0]=0;
     ui::allowDetails=ui::details=false;
@@ -353,7 +366,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     ui::pc[0]=ui::game[0]=ui::sources[0]=0;
     ui::guardHint=sdHint=menuIssue=nullptr;
     play={};
-    offerSd=false;
+    offerSd=offerUsb=false;
     media::sdState=media::None;
     if(sd) {
         FILE* f=first && exists("pair.bin")?fopen("last.txt","w"):nullptr;
@@ -429,6 +442,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
         ui::nav.enabled[ui::Summary]=ui::allowDetails;
         ui::nav.enabled[ui::SdTest]=offerSd && !play.issue && ui::verified;
+        ui::nav.enabled[ui::UsbTest]=offerUsb && !play.issue && !updateIssue && ui::verified;
         ui::nav.enabled[ui::Exit]=true;
         ui::nav.enabled[ui::Retry]=ui::refresh;
         ui::nav.enabled[ui::Reports]=canReport;
@@ -453,7 +467,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.visible=false;
     };
     finish();
-    bool options=false;
+    bool options=false,confirmUsb=false;
     auto reportPage=[&](){
         ui::nav.reports=true;
         ui::draw(ui::consent?"Stop automatic reports":"Enable reports",true);
@@ -467,6 +481,22 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         // A simultaneous cancel must never confirm a write or enable reports.
         bool cancel=(w&WPAD_BUTTON_B) || (p&PAD_BUTTON_B);
         if(cancel) {w=WPAD_BUTTON_B;p=0;}
+        if(confirmUsb) {
+            if(cancel) {
+                confirmUsb=false;
+                finish();
+            } else if((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A)) {
+                confirmUsb=false;
+                attemptedWrite=true;
+                offerSd=offerUsb=canGuard=canScan=false;
+                ui::draw("Adding USB Play. Keep SD inserted.");
+                sdHint=sdlaunch::install(true)?"Homebrew Channel > Brawl USB Play":
+                    "Setup failed. Original kept. Check SD.";
+                finish();
+            }
+            VIDEO_WaitVSync();
+            continue;
+        }
         if(options && !cancel) {
             bool up=(w&WPAD_BUTTON_UP)||(p&PAD_BUTTON_UP);
             bool down=(w&WPAD_BUTTON_DOWN)||(p&PAD_BUTTON_DOWN);
@@ -495,6 +525,15 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 continue;
             }
             if(accept) {
+                if(ui::nav.focus==ui::UsbTest) {
+                    confirmUsb=true;
+                    ui::context="Add Brawl USB Play to Homebrew?";
+                    ui::controls="A   Add app       B   Cancel       HOME / START   Exit";
+                    ui::report[0]=0;
+                    ui::draw("Separate USB test. Keeps Project+ intact.",true);
+                    VIDEO_WaitVSync();
+                    continue;
+                }
                 if(ui::nav.focus==ui::Exit) return false;
                 static const unsigned keys[]={WPAD_BUTTON_1,WPAD_BUTTON_MINUS,
                     WPAD_BUTTON_B,WPAD_BUTTON_2,WPAD_BUTTON_A};
