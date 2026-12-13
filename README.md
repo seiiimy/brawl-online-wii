@@ -1,4 +1,8 @@
-## Start here
+# Brawl Online Wii
+
+[Wii Check 16](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g3-c16) · [Handoff para Hero](HERO-HANDOFF.md) · [USB Play](USB-PLAY-CHECK.md)
+
+Abre **Homebrew Channel → Brawl Online Wii Check** con internet. Deja conectados la SD y el USB. Si pide reiniciar, sal con HOME o START y vuelve a abrir la aplicación. Usa − o L para repetir la consulta. Check 16 actualiza el menú, el progreso de descarga y la ficha de Homebrew. La pantalla negra de Project+ sigue en investigación.
 
 **Players** Open Brawl Online Wii Check online. Wait for the update. Reopen
 when prompted until current. Minus or GameCube L checks again on Check 11+.
@@ -7,19 +11,17 @@ when prompted until current. Minus or GameCube L checks again on Check 11+.
 automatically builds and publishes Wii Check. Older manual signing instructions
 below are historical. USB Play investigation is in [USB-PLAY-CHECK.md](USB-PLAY-CHECK.md).
 
-**[Preview 11 recovery, direct Wii updates and current handoff](ASTRA-ADDENDUM.md)** | [Download](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c6)
-
-The current guide supersedes older setup instructions below.
+## Archivo de versiones anteriores
 
 # Brawl Online by sarahkittyy
 
 Wii port by Hero88go and Seimy
 
-[Windows setup preview 10](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c4) | [Current instructions](UPDATES.md)
+[Windows setup preview 10](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c4) | [Wii updates](UPDATES.md)
 
 # Brawl Online para Wii
 
-**[Seimy and Astra, start here](ASTRA-HANDOFF.md)** | [Wii setup and signed updates](UPDATES.md)
+**[Historical Seimy and Astra notes](ASTRA-HANDOFF.md)** | [Wii setup and signed updates](UPDATES.md)
 
 Brawl Online y su lanzador original son obra de Sarahkittyy.
 Esta adaptación se basa en su trabajo y en el de Seimy.

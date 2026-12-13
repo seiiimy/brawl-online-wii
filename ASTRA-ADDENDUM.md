@@ -1,3 +1,5 @@
+> [Wii Check 16 and Hero handoff](HERO-HANDOFF.md) covers the Wii release. Companion 16 below is the desktop preview.
+
 # Brawl Online Wii preview 16
 
 Brawl Online by sarahkittyy
