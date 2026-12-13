@@ -38,7 +38,7 @@ def main():
     v=updates.verify(checker.read_bytes(),b"BWC1")
     exe=d/"dist/BrawlWiiSetupCheck.exe"
     files=[game,checker,d/"NOTICES.txt",exe]
-    for extra in [d/"BrawlWii-Mac-Manual.zip",d/"dist/BrawlWiiRecover.exe"]:
+    for extra in [d/"BrawlWii-Mac-Manual.zip",d/"brawl-wii-check.zip",d/"dist/BrawlWiiRecover.exe"]:
         if extra.is_file(): files.append(extra)
     notes=d/"notes.md"
     for p in files:

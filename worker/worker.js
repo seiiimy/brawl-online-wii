@@ -2,6 +2,7 @@ import {repairPart} from "./repair.mjs";
 // Neither the pairing key nor the release signing key is a server credential.
 import channel from "./channel.bin";
 import checker from "./checker.bin";
+import launcher from "./launcher.bin";
 import game from "./game.bin";
 
 const key=crypto.subtle.importKey("raw", channel, {name:"HMAC", hash:"SHA-256"},false,["sign","verify"]);
@@ -17,7 +18,11 @@ export default {
     const view=new DataView(msg.buffer);
     const version=view.getUint32(4);
     let offer=0, bytes=new Uint8Array();
-    if(kind==="BWM1") {
+    if(kind==="BWL2") {
+      if(version!==1 || msg.slice(16,32).some(Boolean)) return deny();
+      bytes=new Uint8Array(launcher);
+      offer=1;
+    } else if(kind==="BWM1") {
       if(version!==321 || msg.slice(24,32).some(Boolean)) return deny();
       const id=view.getUint32(16), offset=view.getUint32(20);
       try { bytes=await repairPart(id,offset); } catch { return deny(); }

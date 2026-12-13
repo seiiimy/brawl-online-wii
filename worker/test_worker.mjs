@@ -6,8 +6,8 @@ const channel=webcrypto.getRandomValues(new Uint8Array(32));
 const key=await webcrypto.subtle.importKey("raw",channel,{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
 const source=readFileSync("worker.js","utf8").replace(/^import .*;$/gm,"").replace("export default {","return {");
 const pack=Uint8Array.of(0,0,0,0,0,0,0,7,42,43).buffer;
-const handler=new Function("crypto","channel","checker","game","repairPart",source)(
-  webcrypto,channel,pack,pack,async(id,pos)=>{
+const handler=new Function("crypto","channel","checker","game","launcher","repairPart",source)(
+  webcrypto,channel,pack,pack,pack,async(id,pos)=>{
     if(id!==3 || pos!==524288) throw Error("invalid part");
     return Uint8Array.of(7,8,9);
   });
@@ -41,6 +41,10 @@ assert.equal(await send("BWM1",321,[3,524288],true),null);
 assert.equal(await send("BWM1",321,[3,524288,1]),null);
 assert.equal(await send("BWM1",320,[3,524288]),null);
 assert.equal(await send("BWM1",321,[99,0]),null);
+assert.deepEqual(await send("BWL2",1),[1,...new Uint8Array(pack)]);
+assert.equal(await send("BWL2",2),null);
+assert.equal(await send("BWL2",1,[1]),null);
+assert.equal(await send("BWL2",1,[],true),null);
 assert.equal(reports,0);
 assert.deepEqual(await send("BWD1",7,[3,120,0,1]),[0]);
 assert.equal(reports,1);

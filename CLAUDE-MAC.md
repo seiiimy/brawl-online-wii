@@ -10,7 +10,13 @@ Brawl Online Wii Check with internet. After an update, exit and reopen it.
 Skip Play and Update in Project+. Those buttons do not update Wii Check.
 If you see an exception screen, press RESET once and return to Homebrew.
 Use the version shown inside Wii Check, since Homebrew may show an older label.
-Look for **Wii Check 9** and **Plugin 3 verified**.
+Look for **Wii Check 10** and **Plugin 3 verified**.
+
+To protect the stock Project+ launcher, press **+ on Wii Remote or Z on
+GameCube** when offered, then **A** to back up and replace the launcher.
+B cancels. Wait for **Update protected**. Update in the repaired launcher
+exits to Homebrew instead of starting the legacy updater. Wii Check remains
+the app for signed updates. Custom launchers are skipped.
 
 If it offers **A: Add Brawl SD Test**, remove any disc and press A.
 Wait until the screen says **Homebrew Channel > Brawl SD Test**.
@@ -37,13 +43,18 @@ does not prove a complete dump. Do not rename it to .wbfs.
    addition to the backup and 9 GB on the card. Stop on read errors.
 2. If you already have split US Brawl files, keep them together. Otherwise
    open **Prepare Brawl ISO.command** from the extracted ZIP. Choose your
-   own full US Brawl ISO on your Mac. It requires Python 3.8+ and Finder.
+   own full US Brawl ISO, RVZ or a matching WBFS part on your Mac.
+   RVZ needs dolphin-tool. If unavailable, use Dolphin > right-click the
+   game > Convert File > ISO. Keep the original. Allow 18 GB of temporary
+   Mac space for automatic Dolphin conversion. The helper uses Dolphin
+   scrubbing when available with enough space, then omits zero blocks.
+   Existing WBFS sets are checked for size, ID and part order only. It requires Python 3.8+ and Finder.
    It creates and verifies a new folder on the Mac. It never edits the ISO.
 3. Open the card's wbfs folder (create it if missing). Copy only the **new
    RSBE01 folder** there. If RSBE01 or another Brawl copy already exists,
    stop and compare the files first. No Replace or Merge. Verify all parts
    against the originals before ejecting. Expected paths start at
-   wbfs/RSBE01/RSBE01.wbfs and continue through RSBE01.wbf7 for this helper.
+   wbfs/RSBE01/RSBE01.wbfs and continue with RSBE01.wbf1, .wbf2 and so on. Copy all parts.
 4. Safely eject and use the Wii steps above. Normal Wii updates need no Mac.
 
 ## Paste into Claude with this ZIP

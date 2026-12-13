@@ -1,4 +1,4 @@
-# Brawl Online Wii preview 14
+# Brawl Online Wii preview 15
 
 Brawl Online by sarahkittyy
 
@@ -20,7 +20,7 @@ when needed. Backups are private. Do not send them or pairing files.
 
 **Once set up** start Brawl Online Wii Check in Homebrew Channel with
 internet and a correct Wii clock before launching Project+. The package
-includes Wii Check 9. Reopen Wii Check once after
+includes Wii Check 10. Reopen Wii Check once after
 a self-update, wait for the game module result, exit and follow the media instructions below. No PC needed for subsequent signed Wii updates. Project+ alone
 does not check for updates. Builds 2 to 4 need one paired PC launch to
 migrate. An unpaired older card requires setup first.
@@ -57,19 +57,33 @@ A photo of the DSI alone does not establish ISO damage or a specific build.
   last successful screen and receipt if reporting is enabled. Keep the card
   in place. Do not change game files based on this exception alone.
 
+
+
+Open Brawl Online Wii Check from Homebrew with internet. Reopen it after
+the automatic update. To repair the stock Project+ launcher, press + on
+Wii Remote or Z on GameCube when offered, then A to confirm. Keep power on.
+Wii Check backs up the original in apps/brawl-wii-check/stock321.dol.
+Update in the repaired launcher exits to Homebrew. Run Wii Check for updates.
+On SD use Brawl SD Test when offered. Keep USB games on USB.
+Mac users can choose ISO, RVZ (requires Dolphin tooling), or a WBFS part.
+See START HERE - Claude.md. Never overwrite a custom setup.
+
+Dolphin verified installation and backup. Physical boot and crossplay
+are unverified. Game 3 is unchanged. This is a menu test.
+
 ## SHA-256
 
-- BrawlWii-Mac-Manual.zip 957d864f74870cfa6a26e6e83bce6920284b005b8f17f5a10ce5e973d5d9bb83
-- checker.bwc 9dc8be06539453b48a37bc1d02512f9c180827c0b41585bf7f0fc8e5f69c2826
+- BrawlWii-Mac-Manual.zip c35287db0f7687d6c4c5a0b51e089661973e9fd5a61059c828a3f1629d05e48d
+- checker.bwc 51446029812a9e74facd479452b42904a1dbbb426be83f03a87874c11d546526
 - game.bwg 9ede3d188b42a9221396cc11db6eae9d54932e808fcf38c5d26cb1be24a021bf
 - NOTICES.txt e0993d138bffa14b80ba7237639debf3287ed6b21160a45159872f6caf298b40
 - BrawlWiiRecover.exe ebed6c58b6cdbd1fb4f0d888c5f131dde2483d1a2c85bd7c395b7a9dd3b1ceaf
-- BrawlWiiSetupCheck.exe 084559f95621086187c33159dee7af1863762b81cf3097cef2917be591d76b64
-- brawl-wii-check.zip 31266802e39a4736693e1dd9e12e70f4a85dc8b769ed1f18ec87920a52078707
+- BrawlWiiSetupCheck.exe 0cc998b96fe76e53490be3b57eb7a1a7ba4aef2bd08dc2cff362519270703d2e
+- brawl-wii-check.zip 0d82530126337dfebff9922ac932eadab333e3e4393b536034c590e48116945e
 
 ## Astra and Claude update to the December 12 handoff
 
-[Current release](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g3-c9) on crossplay/input-session. This supersedes the
+[Current release](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g3-c10) on crossplay/input-session. This supersedes the
 PC-only update instructions in the older handoff. Keep the earlier gameplay
 results and limitations. [Original engineering history](ASTRA-HANDOFF.md)
 and [Mac steps](CLAUDE-MAC.md) remain available.
@@ -135,7 +149,7 @@ roots. Run console/ui_assets.ps1, console/build.sh and console/sign.ps1 on
 the authorized toolchain. Keep the checker version, signature, compiled
 pin, version labels and metadata aligned. The preview 11 EXE and manual
 ZIP were deliberately retained at bootstrap 5 to validate autonomous
-migration to 6. Current source builds 9. Do not reuse counters. If rebuilding
+migration to 6. Current source builds 10. Do not reuse counters. If rebuilding
 the Mac ZIP update the staged hashes in the .command and handoff as well.
 Windows packaging includes logo.png, game.bwg, NOTICES.txt and signed
 console assets. Exclude numpy, scipy, pandas, matplotlib and IPython.

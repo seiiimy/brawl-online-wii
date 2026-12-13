@@ -28,7 +28,7 @@ def validate_target(root,expected,usb):
             raise ValueError("Unexpected Project+ settings. Leave this card intact and try a spare SD.")
         method=ET.parse(config).findtext("./launcher/config/global/loadMethod","").strip().lower()
         if method not in ("auto","usb" if usb else "disc"):
-            raise ValueError("The existing Project+ launcher settings don't match your game. Choose Auto in Project+ or use a spare SD. Your settings were kept.")
+            raise ValueError("The existing Project+ launcher settings don't match your game. Choose Auto in Project+. Your settings were kept.")
 
 # Both official Wii editions use the same launcher, loader and codeset.
 # A recognized existing installation only needs pairing. No mod files are rewritten.
@@ -45,8 +45,10 @@ def installed(root):
         path=root/name
         if not path.exists():
             complete=False
-        elif not path.is_file() or snapshots.digest(path)!=expected:
-            raise ValueError(f"Your existing build differs at {name}. Keep it. Use a spare FAT32 SD for this preview.")
+        elif not path.is_file() or snapshots.digest(path) not in (
+                (expected,"68d761c2549119419156766d90382a1fe227c3daacb5f6c43c45ebef9d363130")
+                if name=="apps/project+/boot.dol" else (expected,)):
+            raise ValueError(f"Your existing build differs at {name}. Keep it. Custom files were left alone.")
     return complete and (root/"Project+/launcher/config.xml").is_file() and (root/"Project+/pf/plugins").is_dir()
 
 def setup(root,volume,usb,edition,logs,server,ip,progress):
@@ -61,7 +63,7 @@ def setup(root,volume,usb,edition,logs,server,ip,progress):
         archive=download(cache,edition,lambda n,t:progress("Downloading Project+ "+edition,n,t))
         prepare(root,archive,edition,False,True,progress,volume)
         if not installed(root):
-            raise ValueError("Incomplete launcher or plugin directory. Keep this card and try a spare SD.")
+            raise ValueError("Incomplete launcher or plugin directory. No files changed.")
     validate_target(root,volume,usb)
     progress("Pairing Wii Check with this PC",0,0)
     folder=check.install(root,volume,ip,server.key,logs)
@@ -164,7 +166,7 @@ class Guide:
     def home(self):
         self.clear()
         self.line("Set up your Wii",20)
-        self.line("Have Brawl on SD? Open Wii Check 9 on the Wii for the split WBFS test. For USB or disc, use setup below.",10)
+        self.line("Have Brawl on SD? Open Wii Check 10 on the Wii for the split WBFS test. For USB or disc, use setup below.",10)
         self.button("Find Brawl on SD / USB (read only)",self.find_game)
         self.usb_button=self.button("Brawl is on USB   -   Set up my SD",lambda:self.select(True),True)
         self.button("I use a Brawl disc",lambda:self.select(False))

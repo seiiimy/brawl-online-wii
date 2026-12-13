@@ -12,7 +12,7 @@
 
 using wire::Byte;
 #ifndef CHECK_BUILD
-#define CHECK_BUILD 9
+#define CHECK_BUILD 10
 #endif
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
@@ -82,6 +82,7 @@ static const char *spaceIssue(unsigned bytes,unsigned files) {
     return nullptr;
 }
 static bool syncPart(int fd) { return fsync(fd)==0; }
+#include "guard.h"
 static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len,unsigned attempt) {
     Byte msg[64]={};
     memcpy(msg,"BWM1",4);
@@ -278,6 +279,7 @@ int main() {
             fclose(f);
         }
         ui::draw("Checking HUD, training and menu files...");
+        guard::recover();
         menuIssue=checkMenus();
         if(!cloudCheck(m) && exists("pair.bin")) {
             syncLab(m);
@@ -320,7 +322,9 @@ int main() {
     }
     bool canRepair=proposal.ready();
     bool canScan=ui::verified;
-    bool restored=false;
+    bool restored=false,confirmGuard=false;
+    bool canGuard=canScan && guard::absent(guard::backup) && guard::stock();
+    ui::guardHint=canGuard?"+ / Z: Fix Project+ Update crash":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
     ui::showScan=canScan;
     auto finish=[&](){
         ui::draw(ui::restart?"Exit and open Wii Check again.":
@@ -336,7 +340,22 @@ int main() {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
-        if(offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+        if(confirmGuard) {
+            if((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B)) {
+                confirmGuard=false; ui::report[0]=0; finish();
+            } else if((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A)) {
+                confirmGuard=canGuard=false;
+                ui::draw("Installing launcher fix. Keep power on.");
+                bool ok=guard::install();
+                ui::report[0]=0;
+                ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Wii Check.";
+                finish();
+            }
+        } else if(canGuard && !options && !canRepair && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))) {
+            confirmGuard=true;
+            snprintf(ui::report,sizeof ui::report,"A: Back up and replace launcher   B: Cancel");
+            ui::draw("Update will exit to Homebrew.",true);
+        } else if(offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             offerSd=false;
             ui::draw("Adding a separate SD test app...");
             sdHint=sdlaunch::install()?"Homebrew Channel > Brawl SD Test":"Could not add test. Original kept.";

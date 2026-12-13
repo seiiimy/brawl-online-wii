@@ -21,11 +21,12 @@ static bool matches(const char* file,const Byte* expected) {
     fclose(f);
     return ok && !memcmp(digest,expected,32);
 }
+#include "launcher_pins.h"
 static bool compatible() {
     static const Byte boot[]={204,244,43,153,220,45,37,183,177,136,134,195,132,52,65,196,168,254,210,39,36,76,192,226,134,12,205,208,135,77,78,8}, code[]={189,62,207,243,31,110,68,233,77,25,29,216,214,228,234,140,21,115,98,52,240,56,135,43,96,189,247,200,29,191,229,37};
     return !exists("sd:/Project+/NETPLAY.GCT") &&
         !exists("sd:/Project+/pf/plugins/bo-test.bin") &&
-        matches("sd:/apps/project+/boot.dol",boot) &&
+        (matches("sd:/apps/project+/boot.dol",boot) || matches("sd:/apps/project+/boot.dol",guard::fixed)) &&
         matches("sd:/Project+/RSBE01.GCT",code);
 }
 // Only a signed receipt whose payload matches the installed REL proves ownership.

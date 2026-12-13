@@ -1,8 +1,8 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
-echo "Choose your full US Brawl ISO. This makes a new copy in your home folder."
-iso=$(/usr/bin/osascript -e 'POSIX path of (choose file with prompt "Choose your US Brawl ISO on this Mac")')
+echo "Choose your US Brawl ISO, RVZ or WBFS. This makes a new copy in your home folder."
+iso=$(/usr/bin/osascript -e 'POSIX path of (choose file with prompt "Choose your US Brawl ISO, RVZ or WBFS on this Mac")')
 if ! command -v python3 >/dev/null || ! python3 -c 'import sys;sys.exit(sys.version_info < (3,8))'; then
   echo "Python 3.8 or newer is required. Nothing was copied."
   exit 1

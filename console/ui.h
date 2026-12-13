@@ -9,6 +9,7 @@ static bool restart=false;
 static bool verified=false,showScan=false;
 static bool consent=false;
 static char report[96];
+static const char* guardHint=nullptr;
 static unsigned char custom[190][751];
 static bool themed=false;
 static const unsigned char* font(char c,bool big) {
@@ -46,7 +47,7 @@ static void draw(const char* action,bool done=false) {
     line(25,344,"Tester reports",220);
     line(25,366,consent?"On":"Off",178);
     line(188,27,"Project+   /   Wii",233,true);
-    line(188,59,done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
+    line(188,59,done && verified?(guardHint?guardHint:"Project+ update prompt? Choose No."):"Keep the SD inserted until the check finishes.",205);
     const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Update service","Game update"};
     const char* messages[]={done && sources[0]?sources:diag,pc,game};
     for(int k=0;k<3;k++) {
