@@ -4,7 +4,7 @@ import sys, os, socket, socketserver, struct, threading, secrets, tempfile
 import ipaddress, hmac, json, hashlib
 from volumes import verify_volume
 
-VERSION = 6
+VERSION = 7
 PORT = 43281
 APP = "brawl-wii-check"
 BASE = Path(os.environ.get("LOCALAPPDATA",Path.home()))/"BrawlWii"/"check"
@@ -12,7 +12,7 @@ ASSETS = Path(getattr(sys,"_MEIPASS",Path(__file__).resolve().parent.parent))/"c
 META = b"""<?xml version="1.0" encoding="UTF-8"?>
 <app version="1"><name>Brawl Online Wii Check</name>
 <coder>Brawl Online by sarahkittyy / Wii port by Hero88go and Seimy</coder>
-<version>6</version><short_description>Direct Wii updates and timing</short_description>
+<version>7</version><short_description>Direct Wii updates and timing</short_description>
 <long_description>Checks signed Wii releases without a PC. This app does not launch online games. HOME or START exits.</long_description></app>
 """
 
@@ -57,7 +57,7 @@ def executable(assets):
     if getattr(sys,"frozen",False):
         signature=(assets/"boot.sig").read_bytes()
         if (len(signature)!=64 or hashlib.sha256(signature+binary).hexdigest()!=
-                "b12c1d6f2f4398ff89d1e8308b94d05a44ed36ebc2e5ff44aef63ec2b1aef353"):
+                "d5ee38ae45947963998c9868a5c2673c2de34e6b4f493a687cda5c5a05b1d1ea"):
             raise ValueError("Bundled Wii Check verification failed")
     return binary
 

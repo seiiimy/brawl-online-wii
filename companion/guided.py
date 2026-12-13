@@ -152,7 +152,7 @@ class Guide:
         self.button("I use a Brawl disc",lambda:self.select(False))
         self.button("Already paired   -   Connect without an SD reader",lambda:self.connect())
         self.button("Recover files from a PC backup",self.recovery)
-        self.line("Wii Check 5 updates itself on the Wii. No PC needed after setup.",10,"#bbe7df")
+        self.line("Wii Check 7 verifies HUD and menu files. Updates run on Wii.",10,"#bbe7df")
         self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
 
     def recovery(self):
@@ -291,8 +291,8 @@ class Guide:
                 self.bar.pack_forget()
                 self.title.configure(text="3   /   Safely eject the SD now" if args[0] else "Ready for Wii Check")
                 self.stage.configure(text=("Put the SD back in your Wii. " if args[0] else "")+"Open Homebrew Channel, then Brawl Online Wii Check. Keep this app open only if upgrading an older checker.")
-                self.hint.configure(text="When Wii Check finishes, exit and open Project+ Launcher. If Wii Check updates itself, reopen it once first.")
-                self.footer.configure(text="Wii Check 5 uses the internet directly. Older versions use this PC.")
+                self.hint.configure(text="After a checker update, reopen Wii Check. Wait for Game verified on SD before opening Project+ Launcher. Choose Play.")
+                self.footer.configure(text="Choose No for Project+ updates or Wiimmfi. Both 3.2.1 packages display 3.2 in the launcher. Expect WITH FRIENDS and WITH ANYONE.")
             elif event=="feed":
                 game=int.from_bytes(self.server.game[4:8],"big")
                 status=f"Wii Check {self.server.checker[0]}   /   Game {game}   /   "

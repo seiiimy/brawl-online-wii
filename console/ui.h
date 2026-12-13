@@ -6,6 +6,7 @@ static int stride,height;
 static unsigned char gray[480][640];
 static char diag[96],pc[100],game[100];
 static bool restart=false;
+static bool verified=false;
 static bool consent=false;
 static char report[96];
 static unsigned char custom[190][751];
@@ -45,7 +46,7 @@ static void draw(const char* action,bool done=false) {
     line(25,344,"Tester reports",220);
     line(25,366,consent?"On":"Off",178);
     line(188,27,"Project+   /   Wii",233,true);
-    line(188,59,"Keep the SD inserted until the check finishes.",205);
+    line(188,59,done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
     const char* names[]={"Rollback timing","Update service","Game update"};
     const char* messages[]={diag,pc,game};
     for(int k=0;k<3;k++) {
@@ -62,6 +63,7 @@ static void draw(const char* action,bool done=false) {
     line(201,322,action,244);
     line(188,365,done?"HOME / START   Exit       B   Report options":"Checking online. No computer needed.",206);
     if(report[0]) line(188,389,report,215);
+    else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
     box(0,420,640,60,31);
     box(0,420,640,1,87);
     line(25,431,"Brawl Online by sarahkittyy",214);

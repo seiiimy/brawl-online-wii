@@ -11,7 +11,7 @@
 
 using wire::Byte;
 #ifndef CHECK_BUILD
-#define CHECK_BUILD 6
+#define CHECK_BUILD 7
 #endif
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
@@ -64,11 +64,14 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
     return true;
 }
 #include "game.h"
+#include "menus.h"
 #include "ui.h"
+static const char* menuIssue;
 #include "direct.h"
 static void syncLab(const bench::Metrics& m,bool game=false) {
     unsigned version=Build;
     if(game) {
+        if(menuIssue) return;
         if(m.failures || !compatible()) { ui::note(true,"Check Project+ Wii 3.2.1 and your SD card."); return; }
         version=gameVersion();
         if(version==~0u) { ui::note(true,"Custom plugin found. Files kept."); return; }
@@ -143,6 +146,7 @@ static bool cloudCheck(const bench::Metrics& m) {
         return true;
     }
     if(!compatible()) {ui::note(true,"Check your Project+ Wii 3.2.1 files.");return true;}
+    if(menuIssue) return true;
     unsigned v=gameVersion();
     if(v==~0u) {ui::note(true,"Custom plugin found. Files kept."); return true;}
     ui::draw("Checking signed game updates...");
@@ -205,6 +209,8 @@ int main() {
                     Build,m.count,m.savePeak,m.loadPeak,m.failures);
             fclose(f);
         }
+        ui::draw("Checking HUD, training and menu files...");
+        menuIssue=checkMenus();
         if(!cloudCheck(m) && exists("pair.bin")) {
             syncLab(m);
             if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
@@ -215,9 +221,22 @@ int main() {
         ui::note(false,"No Wii Check folder on the SD card.");
         ui::note(true,"Offline only.");
     }
+    // A network status string is not evidence of a working installation.
+    // Recheck the signed receipt against the live SD file after all transfers.
+    if(sd && !ui::restart && menuIssue) {
+        snprintf(ui::game,sizeof ui::game,"%s file missing or changed. Kept.",menuIssue);
+    } else if(sd && !ui::restart && !m.failures && compatible()) {
+        unsigned installed=gameVersion();
+        if(installed && installed!=~0u) {
+            ui::verified=true;
+            snprintf(ui::game,sizeof ui::game,"Game %u verified on SD. Menu test only.",installed);
+        } else if(!installed) {
+            ui::note(true,"Plugin missing. Check internet and retry.");
+        } else ui::note(true,"Plugin unverified. Files kept.");
+    }
     auto finish=[](){
         ui::draw(ui::restart?"Exit and open Wii Check again.":
-            !strncmp(ui::game,"Game ",5)?"Exit and open Project+ Launcher.":"Check the steps above before launching.",true);
+            ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
     };
     finish();
     bool options=false;

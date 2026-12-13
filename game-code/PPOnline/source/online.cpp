@@ -14,6 +14,8 @@
 //                          fullwidth form or a lookalike it has (Text::fallbackChar)
 #ifdef WII_NATIVE
 #include "wii/menu.h"
+#include <OS/OSCache.h>
+#include <OS/OSError.h>
 #ifdef WII_STAGING
 namespace wii { void stagingTick(unsigned); }
 #endif
@@ -372,8 +374,32 @@ namespace Online {
             "bctr\n\t");
     }
 #endif
+#ifdef WII_NATIVE
+    // Wii 3.2.1 CSE.asm ReadSoundInfo. During a scene change the
+    // match field can be the sentinel 1 (DAR 0x41 at 0x80573f70).
+    // Use CSE's own doNotForce path for low values. Never edit the card.
+    static void guardSoundScene()
+    {
+        static const u32 expected[] = {
+            0x3d80805a,0x818c0060,0x818c0004,0x818c004c,
+            0x2c0c0000,0x41820044,0x818c0040,0x2c0c0000,0x4082002c
+        };
+        u32* code=reinterpret_cast<u32*>(0x80573f58);
+        if (*reinterpret_cast<volatile u32*>(0x80573e00)!=0xc21c7d00) return;
+        for(unsigned i=0;i<sizeof(expected)/sizeof(*expected);i++)
+            if(code[i]!=expected[i]) return;
+        code[4]=0x280c1000; // cmplwi r12,4096
+        code[5]=0x41800044; // blt doNotForce
+        DCFlushRange(code+4,8);
+        ICInvalidateRange(code+4,8);
+        OSReport("[BO-Wii] CSE scene guard active\n");
+    }
+#endif
     void install(CoreApi* api)
     {
+#ifdef WII_NATIVE
+        guardSoundScene();
+#endif
 #ifdef WII_STAGING
         if(*(volatile u32*)0x800171b4==0x3b200001)
             api->sySimpleHook(0x800171b4,reinterpret_cast<void*>(loopHook));

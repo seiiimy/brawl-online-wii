@@ -12,6 +12,8 @@ class AccountWindow(tk.Toplevel):
     def __init__(self, root, *, staging=False):
         super().__init__(root)
         self.friends_open = False
+        self.rooms_open = False
+        self.room_timer = None
         self.session = Account(staging=staging)
         self.title("Brawl Online   /   Account")
         self.transient(root)
@@ -25,6 +27,9 @@ class AccountWindow(tk.Toplevel):
         self.render()
 
     def render(self, message=""):
+        if self.room_timer is not None:
+            self.after_cancel(self.room_timer)
+            self.room_timer = None
         for widget in self.winfo_children():
             widget.destroy()
         self.fields = {}
@@ -57,6 +62,7 @@ class AccountWindow(tk.Toplevel):
         if account._staging:
             text("Local test server   /   Test accounts only", 10, "#ffd695")
         if account.screen == "login":
+            self.rooms_open = False
             title = "Create account" if self.register else "Sign in"
             text(title, 20)
             text("Use your Brawl Online account. This preview checks your profile here. "
@@ -72,6 +78,29 @@ class AccountWindow(tk.Toplevel):
             next(iter(self.fields.values())).focus_set()
             return
         self.unbind("<Return>")
+        if self.rooms_open and account.screen=="ready":
+            text("Brawl Online   /   Rooms",18)
+            if account.presence is not None:
+                online,waiting,rooms=account.presence
+                text(f"{online} online" + (f"    /    {waiting} searching Unranked" if waiting is not None else ""),14,"#90d8c9")
+                box = tk.Listbox(self, height=8, width=48, bg="#303030", fg="white",
+                                 relief="flat", exportselection=False, font=("Segoe UI",11))
+                box.pack(fill="both", expand=True)
+                for row in rooms or ["No rooms to show."]:
+                    box.insert("end",row)
+                text("View only. Refreshes every 15 seconds.",10)
+            else:
+                text("Live player counts unavailable.",11)
+            self.status=text(message,10,"#ffd695")
+            def back():
+                self.rooms_open=False
+                account.presence=None
+                self.render()
+            action("Refresh rooms",self.show_rooms)
+            action("Back to account",back)
+            if account.presence is not None:
+                self.room_timer=self.after(15000,self.show_rooms)
+            return
         if self.friends_open and account.screen == "ready":
             self.friends_view(text, field, action, message)
             return
@@ -87,6 +116,7 @@ class AccountWindow(tk.Toplevel):
                 account.activate, "", self.fields["Connect code"].get()), True)
         else:
             text(account.code, 16)
+            action("Players online and rooms", self.show_rooms)
             action("Friends", self.show_friends)
             text("Recent Direct and Unranked matches", 11)
             if account.matches:
@@ -101,6 +131,11 @@ class AccountWindow(tk.Toplevel):
         action("Sign out", lambda: self.start(account.logout, closing=False))
         if self.logout_failed:
             action("Close locally only", self.destroy)
+
+    def show_rooms(self):
+        if not self.busy:
+            self.rooms_open=True
+            self.start(self.session.rooms)
 
     def show_friends(self):
         self.friends_open = True

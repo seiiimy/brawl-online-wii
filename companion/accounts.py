@@ -21,6 +21,39 @@ class Account:
         self.screen = "login"
         self.matches = []
         self.contacts = []
+        self.presence = None
+
+    def rooms(self):
+        """Only retain fields intended for display from the authenticated room list."""
+        self.presence = None
+        if self.screen != "ready" or not self._token:
+            raise AccountError("Sign in to see online players.")
+        page = self._request("rooms")
+        def count(n):
+            if type(n) is not int or not 0 <= n <= 10000000:
+                raise AccountError("Player counts unavailable. Retry later.")
+            return n
+        def label(s):
+            if not isinstance(s, str):
+                return ""
+            return "".join(c for c in s[:32] if c.isprintable()).strip()
+        queues = page.get("queues")
+        waiting = count(queues["unranked"]) if isinstance(queues,dict) and "unranked" in queues else None
+        rooms = page.get("rooms")
+        if not isinstance(rooms,list):
+            raise AccountError("Rooms unavailable. Retry later.")
+        lines = []
+        for row in rooms:
+            if not isinstance(row,dict) or not re.fullmatch("[A-Z]{4}",label(row.get("code"))):
+                continue
+            size,players = count(row.get("openSlots")),count(row.get("players"))
+            if not 1 <= players <= size <= 4:
+                continue
+            status = "Playing" if row.get("status")=="in-game" else (
+                "Open" if row.get("joinable") is True and players<size else "Closed")
+            name = label(row.get("name")) or label(row.get("host"))
+            lines.append(f"{label(row['code'])}   {players}/{size}   {status}   {name}")
+        self.presence = count(page.get("online")),waiting,lines
 
     def _request(self, path, body=None):
         # Fixed destinations. Never follow redirects with a token or password.

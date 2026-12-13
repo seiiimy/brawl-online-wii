@@ -1986,15 +1986,17 @@ index 6add234..d6cf0cc 100644
 +#include "wii/dol.inc"
 +#endif
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 132efa7..c2a22bc 100644
+index 132efa7..4edfc90 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
-@@ -12,6 +12,12 @@
+@@ -12,6 +12,14 @@
  //                          on the controller they locked in with
  //   ResFont code map lookup 0x8015E410 replace -> a character the font lacks is drawn as a
  //                          fullwidth form or a lookalike it has (Text::fallbackChar)
 +#ifdef WII_NATIVE
 +#include "wii/menu.h"
++#include <OS/OSCache.h>
++#include <OS/OSError.h>
 +#ifdef WII_STAGING
 +namespace wii { void stagingTick(unsigned); }
 +#endif
@@ -2002,7 +2004,7 @@ index 132efa7..c2a22bc 100644
  #include <gf/gf_scene.h>
  #include <memory.h>
  #include <mu/mu_msg.h>
-@@ -150,6 +156,22 @@ namespace Online {
+@@ -150,6 +158,22 @@ namespace Online {
          PPOM::g_block.debug.frames++;
          useOwnTracklists();
          Build::publish();
@@ -2025,7 +2027,7 @@ index 132efa7..c2a22bc 100644
          OnlineMenu::tick();
          StageLegal::tick();
          SssPortraits::tick();
-@@ -266,8 +288,104 @@ namespace Online {
+@@ -266,8 +290,128 @@ namespace Online {
          return m;
      }
  
@@ -2113,8 +2115,32 @@ index 132efa7..c2a22bc 100644
 +            "bctr\n\t");
 +    }
 +#endif
++#ifdef WII_NATIVE
++    // Wii 3.2.1 CSE.asm ReadSoundInfo. During a scene change the
++    // match field can be the sentinel 1 (DAR 0x41 at 0x80573f70).
++    // Use CSE's own doNotForce path for low values. Never edit the card.
++    static void guardSoundScene()
++    {
++        static const u32 expected[] = {
++            0x3d80805a,0x818c0060,0x818c0004,0x818c004c,
++            0x2c0c0000,0x41820044,0x818c0040,0x2c0c0000,0x4082002c
++        };
++        u32* code=reinterpret_cast<u32*>(0x80573f58);
++        if (*reinterpret_cast<volatile u32*>(0x80573e00)!=0xc21c7d00) return;
++        for(unsigned i=0;i<sizeof(expected)/sizeof(*expected);i++)
++            if(code[i]!=expected[i]) return;
++        code[4]=0x280c1000; // cmplwi r12,4096
++        code[5]=0x41800044; // blt doNotForce
++        DCFlushRange(code+4,8);
++        ICInvalidateRange(code+4,8);
++        OSReport("[BO-Wii] CSE scene guard active\n");
++    }
++#endif
      void install(CoreApi* api)
      {
++#ifdef WII_NATIVE
++        guardSoundScene();
++#endif
 +#ifdef WII_STAGING
 +        if(*(volatile u32*)0x800171b4==0x3b200001)
 +            api->sySimpleHook(0x800171b4,reinterpret_cast<void*>(loopHook));
