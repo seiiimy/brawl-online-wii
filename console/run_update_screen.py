@@ -44,6 +44,7 @@ bool pull(bool game,unsigned){
     return mode!=1 && !(game && mode==4);
 }
 }
+const char* updateIssue=nullptr;
 bool apply(unsigned,Byte*){return true;}
 bool compatible(){return true;}
 bool exists(const char*){return false;}

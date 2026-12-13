@@ -14,6 +14,11 @@ src=r"""
 #include <errno.h>
 #include <sys/stat.h>
 #include <assert.h>
+#include <unistd.h>
+#ifdef _WIN32
+#include <io.h>
+#define fsync _commit
+#endif
 using Byte=unsigned char;
 Byte reply[512];
 const char *live="live", *active="game.bwg", *pending="game.new", *backup="prior.bwg";
@@ -27,7 +32,7 @@ bool signedBuild(const Byte* b,unsigned n,unsigned current,bool game){
     return true;
 }
 }
-""" + main[main.index("static bool readExact"):main.index("static bool apply(")] + game[game.index("static unsigned receipt("):] + r"""
+""" + main[main.index("static bool readExact"):main.index("static const char *spaceIssue(")] + game[game.index("static unsigned receipt("):] + r"""
 void payload(unsigned v){
     memset(reply,0,sizeof reply);
     memcpy(reply,"BWR1",4);

@@ -1,10 +1,23 @@
 # Hero · PR #3 release and USB Play investigation
 
-[Draft PR #3](https://github.com/seiiimy/brawl-online-wii/pull/3) · [Candidate code](https://github.com/seiiimy/brawl-online-wii/commit/c592df401dc31ca35b19ee3019ae5818a101e809) · [USB investigation](USB-PLAY-CHECK.md) · [Recovery tests](SD-REPAIR.md)
+[Draft PR #3](https://github.com/seiiimy/brawl-online-wii/pull/3) · [Candidate code](https://github.com/seiiimy/brawl-online-wii/tree/fix/wii-update-status-usb/console) · [USB investigation](USB-PLAY-CHECK.md) · [Recovery tests](SD-REPAIR.md)
 
 **Hero, please validate this candidate on the original signing PC and a physical Wii.** The release goal is a simpler signed update check and clearer USB diagnostics. The physical black screen after Play is still unresolved. Keep the existing signed game module and launcher intact. No release has been signed or deployed for this PR.
 
 Use this guide for PR #3. HERO-HANDOFF.md describes the earlier PR #2. Its build 7 reference is historical. The reviewed source here defaults to Wii Check 10. Read the live channel before choosing the next number.
+
+## Checker update and rollback
+
+Existing Wii Check builds verify the release signature, as does the Windows publisher. The original signing key is required for an in-app upgrade. Do not initialize a replacement key. Use the signed release procedure below.
+
+The new installer takes effect **after** the first upgrade. Test the next upgrade from this candidate to a higher signed test build on isolated media. Check both online and paired-PC paths.
+
+- Verify the downloaded payload before staging and after both staging and installation. A matching check-N.tmp can be reused. A mismatched file is preserved for inspection.
+- Verify that previous.dol is preserved when present. In that case the running build is backed up under check-BUILD.bak. An occupied backup path stops the swap.
+- Confirm that a short write, failed rename or corrupt final file leaves the old app available when rollback succeeds. A marker failure after verification keeps the new app and displays a warning. Check installed.bin from the PC before pairing.
+- A power loss between the two renames can still leave boot.dol missing. Copy the card for analysis and reinstall the verified checker from the matching Windows package before retrying. Never launch an unverified temporary file.
+
+The self-update host tests inject short writes, version marker failures, corrupt data, failed renames, low space and conflicting files. They simulate cryptographic verification. No console build, signing or production deployment was performed here.
 
 ## Recovery checks before signing
 
@@ -66,6 +79,7 @@ Run on the reviewed code with Python 3.12, Node 22+ and a C++17 host compiler. R
 py -3.12 -m unittest discover -s companion
 py -3.12 console/run_update_screen.py
 py -3.12 console/run_recovery.py
+py -3.12 console/run_self_update.py
 g++ -std=c++17 console/test_media.cpp -o "$env:TEMP\wii-pr3-media.exe"
 py -3.12 console/run_media.py "$env:TEMP\wii-pr3-media.exe"
 py -3.12 worker/verify_catalog.py --lite "<LITE_ZIP>" --full "<FULL_ZIP>"

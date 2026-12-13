@@ -5,6 +5,7 @@
 #include <ogc/lwp_watchdog.h>
 #include <stdio.h>
 #include <unistd.h>
+#include <fcntl.h>
 #include <malloc.h>
 #include "media.h"
 #include "bench.h"
@@ -27,31 +28,73 @@ static bool readExact(const char* path,Byte* out,unsigned n) {
 static bool writeExact(const char* path,const Byte* data,unsigned n) {
     FILE* f=fopen(path,"wb");
     if(!f) return false;
-    bool ok=fwrite(data,1,n,f)==n;
+    bool ok=fwrite(data,1,n,f)==n && !fflush(f) && fsync(fileno(f))==0;
     return fclose(f)==0 && ok;
 }
+static const char *spaceIssue(unsigned bytes,unsigned files);
+static const char *updateIssue=nullptr;
 static bool apply(unsigned n,const Byte* key) {
-    if(!wire::signedBuild(reply,n,Build) || !writeExact("next.tmp",reply,52+n)) return false;
-    memset(reply,0,n+52);
-    if(!readExact("next.tmp",reply,n+52) || !wire::valid(key,reply,n+20) || !wire::signedBuild(reply,n,Build)) return false;
-    if(!writeExact("next.dol",reply+84,n-64)) return false;
-    if(!readExact("next.dol",reply+84,n-64) || !wire::valid(key,reply,n+20) || !wire::signedBuild(reply,n,Build)) return false;
-    remove("next.tmp");
-    if(access("boot.dol",F_OK)!=0) return false;
-    remove("previous.dol");
-    if(rename("boot.dol","previous.dol")) return false;
-    if(rename("next.dol","boot.dol")) {
-        rename("previous.dol","boot.dol");
+    updateIssue="App verification failed.";
+    if(!wire::signedBuild(reply,n,Build) || !wire::valid(key,reply,n+20)) return false;
+    const unsigned offered=wire::load(reply+4);
+    char stage[40],prior[40];
+    snprintf(stage,sizeof stage,"check-%u.tmp",offered);
+    snprintf(prior,sizeof prior,"check-%u.bak",Build);
+    auto missing=[](const char* path) {
+        struct stat st;
+        errno=0;
+        return stat(path,&st)!=0 && errno==ENOENT;
+    };
+    auto verified=[&](const char* path) {
+        return readExact(path,reply+84,n-64) && wire::valid(key,reply,n+20) &&
+            wire::signedBuild(reply,n,Build);
+    };
+    struct stat st;
+    Byte marker[4];
+    updateIssue="Check boot.dol and installed.bin.";
+    if(stat("boot.dol",&st) || !S_ISREG(st.st_mode) || st.st_size<256 ||
+       (!missing("installed.bin") && (!readExact("installed.bin",marker,4) ||
+        wire::load(marker)>Build))) return false;
+    const char *saved=missing("previous.dol")?"previous.dol":prior;
+    updateIssue="Backup exists. Check SD on PC.";
+    if(!missing(saved)) return false;
+    bool fresh=missing(stage);
+    updateIssue=spaceIssue(fresh?n-64:0,fresh?2:1);
+    if(updateIssue) return false;
+    // Keep one staged payload. A previous attempt may have flushed it already.
+    updateIssue="Check staged update on SD.";
+    if(fresh) {
+        int flags=O_WRONLY|O_CREAT|O_EXCL;
+#ifdef O_BINARY
+        flags|=O_BINARY;
+#endif
+        int fd=open(stage,flags,0600);
+        if(fd<0) return false;
+        bool ok=write(fd,reply+84,n-64)==(int)(n-64) && fsync(fd)==0;
+        if(close(fd)!=0 || !ok) {
+            remove(stage);
+            return false;
+        }
+    }
+    if(!verified(stage) || !missing(saved)) return false;
+    updateIssue="Cannot back up Wii Check.";
+    if(rename("boot.dol",saved)) return false;
+    updateIssue="Check SD backup before retry.";
+    if(!missing("boot.dol") || rename(stage,"boot.dol")) {
+        if(missing("boot.dol")) rename(saved,"boot.dol");
         return false;
     }
-    // libfat can cache the final directory rename. Sync a small
-    // marker and check the installed bytes before reporting success.
-    if(!writeExact("installed.bin",reply+4,4) ||
-       !readExact("boot.dol",reply+84,n-64) || !wire::valid(key,reply,n+20) || !wire::signedBuild(reply,n,Build)) {
-        if(rename("boot.dol","failed.dol")==0)
-            rename("previous.dol","boot.dol");
+    // Never advance the version marker until the final path verifies.
+    if(!verified("boot.dol")) {
+        if(missing(stage) && !rename("boot.dol",stage) && missing("boot.dol"))
+            rename(saved,"boot.dol");
         return false;
     }
+    // The executable is already verified. A marker failure must not trigger
+    // a second executable swap or leave the app running the old build.
+    if(!writeExact("installed.bin",reply+4,4) || !readExact("installed.bin",marker,4) ||
+       memcmp(marker,reply+4,4)) updateIssue="Updated. Check installed.bin on PC.";
+    else updateIssue=nullptr;
     return true;
 }
 static bool transfer(int fd,Byte* data,unsigned n,bool sending) {
@@ -152,11 +195,11 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
     }
     ui::note(false,"PC fallback. Online check incomplete.");
     if(!n) return;
-    if(wire::load(reply+4)<=Build || m.failures || !apply(n,cfg+8))
+    if(wire::load(reply+4)<=Build || m.failures)
         ui::note(false,"App update rejected. Check the SD card.");
     else {
-        ui::restart=true;
-        ui::note(false,"Wii Check updated. Reopen it once.");
+        ui::restart=apply(n,cfg+8);
+        ui::note(false,updateIssue?updateIssue:"Wii Check updated. Reopen it once.");
     }
 }
 static bool cloudCheck(const bench::Metrics& m) {
@@ -171,7 +214,7 @@ static bool cloudCheck(const bench::Metrics& m) {
     unsigned n=wire::load(reply+16);
     if(n) {
         ui::restart=apply(n,channel);
-        ui::note(false,ui::restart?"Wii Check updated. Reopen it once.":"App update rejected.");
+        ui::note(false,updateIssue?updateIssue:"Wii Check updated. Reopen it once.");
         ui::note(true,ui::restart?"Reopen Wii Check to finish.":"Plugin check skipped.");
         return true;
     }

@@ -1,0 +1,100 @@
+"""Run the Wii Check self-update transaction with disposable files and fault injection."""
+import argparse
+from pathlib import Path
+import subprocess
+import tempfile
+
+main=Path(__file__).with_name("main.cpp").read_text(encoding="utf8")
+src=r"""
+#include <assert.h>
+#include <stdio.h>
+#include <string.h>
+#include <sys/stat.h>
+#include <errno.h>
+#include <unistd.h>
+#include <fcntl.h>
+#ifdef _WIN32
+#include <io.h>
+#define fsync _commit
+#endif
+using Byte=unsigned char;
+static Byte reply[512],key[1]={42};
+static unsigned Build=10,mode=0;
+namespace wire {
+unsigned load(const Byte *p){return p[3];}
+bool valid(const Byte *k,const Byte*,unsigned){return *k==42;}
+bool signedBuild(const Byte *b,unsigned n,unsigned current){
+    if(n!=320 || b[7]<=current || b[20]!=1) return false;
+    for(int i=84;i<340;++i) if(b[i]!=11) return false;
+    return true;
+}
+}
+static int swapFile(const char *a,const char *b){
+    if(mode==1 && !strcmp(a,"check-11.tmp")) return -1;
+    int r=rename(a,b);
+    if(mode==2 && !r && !strcmp(a,"check-11.tmp")){
+        FILE *f=fopen(b,"r+b");assert(f);fputc(55,f);fclose(f);
+    }
+    return r;
+}
+static int stageWrite(int fd,const void *p,unsigned size){
+    return write(fd,p,mode==5?size-1:size);
+}
+static size_t markerWrite(const void *p,size_t size,size_t count,FILE *f){
+    return mode==6?0:fwrite(p,size,count,f);
+}
+#define fwrite markerWrite
+#define write stageWrite
+#define rename swapFile
+static const char *spaceIssue(unsigned,unsigned){return mode==3?"No space":nullptr;}
+""" + main[main.index("static bool readExact"):main.index("static bool transfer(")] + r"""
+static void put(const char *p,unsigned v){
+    Byte data[256];memset(data,v,sizeof data);
+    assert(writeExact(p,data,sizeof data));
+}
+static void check(const char *path,unsigned v){
+    Byte data[256];assert(readExact(path,data,sizeof data));
+    for(Byte c:data) assert(c==v);
+}
+static bool attempt(unsigned fault=0){
+    mode=fault;memset(reply,0,sizeof reply);
+    reply[7]=11;reply[20]=fault==4?0:1;
+    memset(reply+84,11,256);
+    return apply(320,key);
+}
+int main(){
+    put("boot.dol",10);put("previous.dol",9);
+    Byte marker[4]={0,0,0,10};
+    assert(writeExact("installed.bin",marker,4));
+    assert(!attempt(4) && !attempt(3) && !attempt(5));
+    check("boot.dol",10);check("previous.dol",9);
+    key[0]=0;assert(!attempt());key[0]=42;
+    assert(access("check-11.tmp",F_OK)!=0);
+    put("check-11.tmp",7);assert(!attempt());check("check-11.tmp",7);
+    assert(!remove("check-11.tmp"));
+    put("check-10.bak",6);assert(!attempt());check("check-10.bak",6);
+    assert(!remove("check-10.bak"));
+    assert(!attempt(1));check("boot.dol",10);check("check-11.tmp",11);
+    assert(!attempt(2));check("boot.dol",10);check("previous.dol",9);
+    assert(readExact("installed.bin",marker,4) && marker[3]==10);
+    assert(!remove("check-11.tmp"));
+    assert(attempt() && !updateIssue);
+    check("boot.dol",11);check("check-10.bak",10);check("previous.dol",9);
+    assert(readExact("installed.bin",marker,4) && marker[3]==11);
+    assert(!attempt());check("boot.dol",11);
+    assert(!remove("installed.bin") && !remove("check-10.bak") && !remove("previous.dol"));
+    put("boot.dol",10);
+    assert(attempt(6) && updateIssue && strstr(updateIssue,"installed.bin"));
+    check("boot.dol",11);check("previous.dol",10);
+}
+"""
+parser=argparse.ArgumentParser(description=__doc__)
+parser.add_argument("--compiler",nargs="+",default=["g++"])
+args=parser.parse_args()
+with tempfile.TemporaryDirectory() as d:
+    host=Path(d)/"recovery.cpp"
+    exe=Path(d)/"recovery.exe"
+    host.write_text(src,encoding="utf8")
+    subprocess.run([*args.compiler,"-std=c++17","-Wall","-Werror",str(host),"-o",str(exe)],check=True,cwd=d)
+    subprocess.run([str(exe)],check=True,cwd=d)
+print("Checker self-update and rollback passed with simulated verification.")
