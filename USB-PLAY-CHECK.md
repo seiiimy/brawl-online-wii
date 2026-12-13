@@ -1,5 +1,9 @@
 # Physical Wii · USB black screen after Play
 
+[Check 16 release and Hero handoff](HERO-HANDOFF.md) · [Experimental PR #6](https://github.com/seiiimy/brawl-online-wii/pull/6)
+
+Check 16 updated the checker UI and Homebrew listing. The Play candidate and USB trace experiment remain separate.
+
 **Reported symptom** — Project+ opens, then the screen goes black after Play with Brawl on USB. Wii Check reportedly looked correct. The installed checker number, launcher repair state and exact USB layout are unknown. The incident has not been reproduced on physical hardware.
 
 ## What the versions tell us
@@ -29,4 +33,4 @@ python console/run_media.py ./media-test
 python console/run_update_screen.py
 ```
 
-Before publishing, build with the authorized Wii toolchain and a new checker counter. Test status visibility on TV, unavailable internet, consent, a failed update, a successful self-update and relaunch, both controllers, the normal USB/disc flow, SD test, launcher repair prompts and menu recovery. Use the existing signing PC and verify both release destinations. No signed deployment is part of this draft.
+For publication use the hosted process in [AGENTS.md](AGENTS.md). Check TV layout, offline behavior, both controllers, consent, recovery and relaunch on hardware. Record actual USB and disc behavior separately from simulated results.

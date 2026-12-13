@@ -7,7 +7,8 @@ part of normal checker publication. The old HERO-PR3.md signing checklist is his
 [The first successful hosted run](https://github.com/seiiimy/brawl-online-wii/actions/runs/49059872269)
 published Check 12. Clients on 10 or earlier receive 11 before the latest build.
 Dolphin verified the live 10 to 11 to 12 upgrades, reboot and exact Game 3 bytes.
-Use [USB-PLAY-CHECK.md](USB-PLAY-CHECK.md) for Seimy?s open physical USB issue.
+See [Hero handoff](HERO-HANDOFF.md) for the verified Check 16 release and outstanding hardware tests.
+Use [USB-PLAY-CHECK.md](USB-PLAY-CHECK.md) for the open physical USB issue.
 
 1. **Sync.** Run `git status -sb`, `git fetch origin`, and inspect incoming commits.
    Preserve pending edits. With a clean checkout switch to the shared branch and
