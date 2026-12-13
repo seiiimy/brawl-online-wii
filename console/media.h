@@ -14,8 +14,12 @@ static const char *label(Result r) {
 }
 // The launcher in worker/launcher_delta.py uses these top-level, case-sensitive
 // name hints in Auto mode. A Wii header alone does not select USB in Auto.
+static bool autoEntry(const char *name) {
+    return strstr(name,"Super Smash Bros. Brawl") || strstr(name,"RSBE01") ||
+           strstr(name,"RSBP01") || strstr(name,"RSBJ01") || strstr(name,"RSBK01");
+}
 enum AutoHint { NoName, NameFound, Unreadable };
-static AutoHint autoHint(const char *folder) {
+static inline AutoHint autoHint(const char *folder) {
     DIR *d=opendir(folder);
     if(!d) return errno==ENOENT?NoName:Unreadable;
     AutoHint hint=Unreadable;
@@ -23,9 +27,7 @@ static AutoHint autoHint(const char *folder) {
         errno=0;
         dirent *e=readdir(d);
         if(!e) { hint=errno?Unreadable:NoName;break; }
-        const char *s=e->d_name;
-        if(strstr(s,"Super Smash Bros. Brawl") || strstr(s,"RSBE01") ||
-           strstr(s,"RSBP01") || strstr(s,"RSBJ01") || strstr(s,"RSBK01")) {
+        if(autoEntry(e->d_name)) {
             hint=NameFound;break;
         }
     }
@@ -67,15 +69,18 @@ static bool complete(const char *file) {
     unsigned long long sectors=0;
     for(unsigned i=4;i<8;i++) sectors=sectors*256+h[i];
     unsigned long long required=sectors<<h[8],total=0;
-    unsigned first=0,last=0;
+    unsigned long long first=0,last=0;
+    bool gap=false;
     for(unsigned i=0;i<10;i++) {
         if(i) path[len-1]='0'+i;
         struct stat st;
         if(stat(path,&st)) {
             if(!i || errno!=ENOENT) return false;
-            break;
+            gap=true;
+            continue;
         }
-        unsigned size=(unsigned)st.st_size;
+        if(gap) return false;
+        unsigned long long size=sizeof(st.st_size)>4 ? (unsigned long long)st.st_size : (unsigned)st.st_size;
         if(!S_ISREG(st.st_mode) || !size || size%512 || (i && (last!=first || size>first))) return false;
         if(!i) first=size;
         total+=size;
@@ -122,15 +127,36 @@ static bool layout(const char *path,bool wbfs=true) {
 }
 enum SdState { None, WrongPath, Iso, Incomplete, Ready, Multiple };
 static SdState sdState=None;
-static Result scan(const char *base,int &budget,int depth=0) {
+struct Scan {
+    unsigned copies=0, sizesOk=0;
+    bool partial=false, limited=false, unavailable=false;
+    // The launcher selects USB on any name match. Track the relation to a
+    // valid US image separately so an unrelated entry never verifies a game.
+    bool anyName=false, autoName=false;
+    const char *summary(Result result) const {
+        if(unavailable) return "Not connected or unreadable";
+        if(limited) return "Scan limit reached";
+        if(partial) return copies?"Partial scan. Check drive.":"Read error or invalid header";
+        if(copies>1) return "Multiple US images. Check selection.";
+        if(copies) return sizesOk?"US header and part sizes OK":"US header. Check split parts.";
+        return result==Other?"Other disc ID. Need RSBE01":"No Brawl image found";
+    }
+};
+static Result scan(const char *base,int &budget,Scan &info,int depth=0,bool named=false) {
     DIR *dir=opendir(base);
-    if(!dir) return Unknown;
+    if(!dir) {
+        info.partial=true;
+        if(!depth) info.unavailable=true;
+        return Unknown;
+    }
+    const char *leaf=strrchr(base,'/');
+    bool checkNames=depth==1 && leaf && !strcasecmp(leaf+1,"wbfs");
     Result result=Missing;
     for(;;) {
         errno=0;
         dirent *e=readdir(dir);
-        if(!e) { if(errno) result=Unknown; break; }
-        if(budget<=0) { result=Unknown; break; }
+        if(!e) { if(errno) info.partial=true; break; }
+        if(budget<=0) { info.partial=info.limited=true; break; }
         --budget;
         const char *name=e->d_name;
         if(!strcmp(name,".") || !strcmp(name,"..")) continue;
@@ -143,23 +169,35 @@ static Result scan(const char *base,int &budget,int depth=0) {
         const char *sep=*base && base[strlen(base)-1]=='/'?"":"/";
         int n=snprintf(path,sizeof path,"%s%s%s",base,sep,name);
         struct stat st;
-        if(n<0 || n>=(int)sizeof path || stat(path,&st)) { result=Unknown; continue; }
+        if(n<0 || n>=(int)sizeof path || stat(path,&st)) { info.partial=true; continue; }
         Result next=Missing;
-        if(folder && S_ISDIR(st.st_mode)) next=scan(path,budget,depth+1);
+        if(checkNames) {
+            named=autoEntry(name);
+            if(named) info.anyName=true;
+        }
+        if(folder && S_ISDIR(st.st_mode)) next=scan(path,budget,info,depth+1,named);
         else if(candidate && S_ISREG(st.st_mode)) next=image(path,wbfs);
         if(next==US) {
             result=US;
-            if(strncasecmp(path,"sd:/",4)) break;
             if(S_ISREG(st.st_mode)) {
-                SdState s=wbfs ? (!layout(path)?WrongPath:!complete(path)?Incomplete:Ready)
-                               : (!rawComplete(path)?Iso:!layout(path,false)?WrongPath:Ready);
+                bool sized=wbfs?complete(path):rawComplete(path);
+                ++info.copies;
+                if(sized) ++info.sizesOk;
+                if(named) info.autoName=true;
+                if(strncasecmp(path,"sd:/",4)) continue;
+                SdState s=!layout(path,wbfs)?WrongPath:sized?Ready:wbfs?Incomplete:Iso;
                 if(s==Ready && sdState==Ready) sdState=Multiple;
                 else if(s>sdState) sdState=s;
             }
         }
+        if(next==Unknown) info.partial=true;
         if(result!=US && (next==Unknown || (next==Other && result==Missing))) result=next;
     }
     closedir(dir);
-    return result;
+    return info.partial && result!=US?Unknown:result;
+}
+static inline Result scan(const char *base,int &budget) {
+    Scan info;
+    return scan(base,budget,info);
 }
 }

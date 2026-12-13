@@ -16,6 +16,7 @@ static int mediaStat(const char *name,struct stat *entry) {
 #include "media.h"
 #undef stat
 #include <assert.h>
+#include <initializer_list>
 int main(int argc,char **argv) {
     assert(argc==2);
     assert(media::layout("sd:/wbfs/RSBE01/RSBE01.iso",false));
@@ -40,6 +41,36 @@ int main(int argc,char **argv) {
     budget=256;
     assert(media::scan("fixtures/",budget)==media::US);
     assert(media::image("fixtures/other/game.iso",false)==media::US);
+    media::Scan info;
+    budget=256;
+    assert(media::scan("fixtures/wbfs",budget,info)==media::Missing);
+    budget=256;
+    assert(media::scan("fixtures/wbfs/title",budget,info)==media::US);
+    assert(info.copies==1 && !info.sizesOk && !info.partial);
+    media::Scan hidden,named,duplicate;
+    budget=256;
+    assert(media::scan("fixtures/hidden",budget,hidden)==media::US);
+    assert(hidden.anyName && !hidden.autoName && hidden.sizesOk==1 && !hidden.partial);
+    for(const char* path:{"fixtures/no_match","fixtures/lower"}) {
+        media::Scan info;
+        budget=256;
+        assert(media::scan(path,budget,info)==media::US);
+        assert(!info.anyName && !info.autoName && !info.partial && info.sizesOk==1);
+    }
+    media::Scan unplugged;
+    budget=256;
+    assert(media::scan("fixtures/absent",budget,unplugged)==media::Unknown);
+    assert(unplugged.unavailable && unplugged.partial);
+    budget=256;
+    assert(media::scan("fixtures/named",budget,named)==media::US);
+    assert(named.autoName && named.sizesOk==1 && !named.partial);
+    budget=256;
+    assert(media::scan("fixtures/duplicate",budget,duplicate)==media::US);
+    assert(duplicate.copies==2 && duplicate.sizesOk==0);
+    assert(strstr(duplicate.summary(media::US),"Multiple"));
+    media::Scan capped;
+    budget=0;
+    assert(media::scan(argv[1],budget,capped)==media::Unknown && capped.limited);
     budget=0;
     assert(media::scan(argv[1],budget)==media::Unknown);
     assert(media::image("fixtures/bad.iso",false)==media::Unknown);
