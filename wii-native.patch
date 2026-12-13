@@ -6798,10 +6798,10 @@ index 0000000..ada36b6
 +    return len(peer)
 diff --git a/game-code/PPOnline/tests/disc_evidence.py b/game-code/PPOnline/tests/disc_evidence.py
 new file mode 100644
-index 0000000..1648198
+index 0000000..691301c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/disc_evidence.py
-@@ -0,0 +1,74 @@
+@@ -0,0 +1,87 @@
 +"""Evaluate a controlled disc run separately from the strict release gate."""
 +from collections import Counter
 +from pathlib import Path
@@ -6832,6 +6832,19 @@ index 0000000..1648198
 +            and (not classic or (timing.get("earlyTaken",0)>0 and timing.get("earlyQueued",0)>0)))
 +
 +def corrections(row):
++    # mixed_matrix records the corrections on each game, not the set.
++    # A good first round must never hide a missing or failed rematch.
++    if "games" in row:
++        games=row["games"]
++        if not games:
++            return False
++        required=row.get("predictionRequested") or any("liveCorrections" in g for g in games)
++        if required:
++            return all(not g.get("trialError") and not g.get("captureError")
++                       and corrections(dict(predictionRequested=True,liveCorrections=g.get("liveCorrections")))
++                       for g in games)
++        if any(g.get("trialError") or g.get("captureError") for g in games):
++            return False
 +    if not row.get("predictionRequested") and "liveCorrections" not in row:
 +        return True
 +    stats=row.get("liveCorrections") or {}
@@ -10547,10 +10560,10 @@ index 0000000..c4e6b28
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..b3d28d7
+index 0000000..0d3b8cd
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,227 @@
+@@ -0,0 +1,237 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -10560,6 +10573,16 @@ index 0000000..b3d28d7
 +
 +
 +class MixedGate(unittest.TestCase):
++    def test_each_game_needs_its_own_live_correction(self):
++        from disc_evidence import corrections
++        good=dict(liveCorrections=dict(replayed=2,predicted=10,peakTicks=20,port=0))
++        row=dict(predictionRequested=True,games=[good,good])
++        self.assertTrue(corrections(row))
++        for bad in ({},dict(good,trialError="missing"),dict(good,captureError="invalid"),
++                    dict(liveCorrections=dict(good["liveCorrections"],replayed=0))):
++            self.assertFalse(corrections(dict(row,games=[good,bad],**good)))
++        self.assertFalse(corrections(dict(row,games=[])))
++
 +    def test_disc_requires_actual_samples(self):
 +        from disc_evidence import samples,corrections
 +        game=dict(trace=dict(fighterChecks=740,missingFrames=0,differences=0,rngDifferences=0),

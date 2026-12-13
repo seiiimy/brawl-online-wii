@@ -28,6 +28,19 @@ def samples(row, classic):
             and (not classic or (timing.get("earlyTaken",0)>0 and timing.get("earlyQueued",0)>0)))
 
 def corrections(row):
+    # mixed_matrix records the corrections on each game, not the set.
+    # A good first round must never hide a missing or failed rematch.
+    if "games" in row:
+        games=row["games"]
+        if not games:
+            return False
+        required=row.get("predictionRequested") or any("liveCorrections" in g for g in games)
+        if required:
+            return all(not g.get("trialError") and not g.get("captureError")
+                       and corrections(dict(predictionRequested=True,liveCorrections=g.get("liveCorrections")))
+                       for g in games)
+        if any(g.get("trialError") or g.get("captureError") for g in games):
+            return False
     if not row.get("predictionRequested") and "liveCorrections" not in row:
         return True
     stats=row.get("liveCorrections") or {}
