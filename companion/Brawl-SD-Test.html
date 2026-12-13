@@ -12,13 +12,15 @@
 <input type="file" id="file" accept=".dol" aria-label="loader.dol">
 <output id="msg" aria-live="polite"></output><button disabled id="save" data-t="save"></button></section>
 <details><summary data-t="inspect" style="cursor:pointer;color:#73e7ce"></summary>
-<p data-t="local"></p><input type="file" id="game" accept=".iso,.wbfs" aria-label="ISO / WBFS"><output id="result" aria-live="polite"></output></details>
+<p data-t="local"></p><input type="file" id="game" multiple aria-label="ISO / WBFS"><output id="result" aria-live="polite"></output></details>
 <h2 data-t="test"></h2><ol><li data-t="one"></li><li data-t="two"></li><li data-t="three"></li></ol>
 <small data-t="foot"></small></main>
 <script>
 const words={
 inspect:["Comprobar una ISO o WBFS (opcional)","Check an ISO or WBFS (optional)"],
-local:["Solo se lee la cabecera en este equipo. El juego no se añade al ZIP.","Only header bytes are read locally. The game stays out of the ZIP."],
+local:["Selecciona una ISO o el archivo .wbfs junto con todas sus partes .wbf1, .wbf2… Se revisan nombres, tamaños y cabecera en este equipo. El juego queda fuera del ZIP.","Select one ISO or the .wbfs file with all its .wbf1, .wbf2… parts. Names, sizes and header are checked locally. The game stays out of the ZIP."],
+gap:["Falta el .wbfs principal o hay partes vacías, repetidas o con saltos. Selecciona todas las partes de un solo juego.","Missing main .wbfs or empty, duplicate or nonconsecutive parts. Select all parts for a single game."],
+split:["Cabecera RSBE01 y numeración consecutiva. Esto no confirma que esté la última parte ni que el juego arranque.","RSBE01 header and consecutive numbering. This cannot verify the final part is present or confirm boot."],
 oversize:["El archivo supera el límite de FAT32. No lo copies a la SD.","This file exceeds the FAT32 limit. Do not copy it to the SD."],
 us:["Cabecera de Brawl de EE. UU. (RSBE01). No confirma que el juego esté completo ni que arranque.","US Brawl header (RSBE01). Completeness and boot remain unverified."],
 region:["El identificador no es RSBE01. Esta prueba requiere Brawl de EE. UU.","ID mismatch. This test requires US Brawl (RSBE01)."],
@@ -72,11 +74,22 @@ async function inspectGame(f){
  if(h.length!==32||new DataView(h.buffer).getUint32(24)!==0x5d1c9ea3)return "invalid";
  return String.fromCharCode(...h.slice(0,6))==="RSBE01"?"us":"region";
 }
+async function inspectParts(files){
+ if(files.some(f=>f.size>=4294967296))return "oversize";
+ if(files.length===1&&!/\.wbf\d+$/i.test(files[0].name))return inspectGame(files[0]);
+ const base=files.filter(f=>/\.wbfs$/i.test(f.name));
+ if(base.length!==1)return "gap";
+ const stem=base[0].name.slice(0,-5).toLowerCase(),names=new Set(files.map(f=>f.name.toLowerCase()));
+ if(files.some(f=>!f.size)||names.size!==files.length)return "gap";
+ for(let i=1;i<files.length;i++)if(!names.has(stem+".wbf"+i))return "gap";
+ const status=await inspectGame(base[0]);
+ return status==="us"?"split":status;
+}
 const game=document.querySelector("#game"),result=document.querySelector("#result");
 let gameState="",gameGeneration=0;
 game.onchange=async()=>{
- const n=++gameGeneration,f=game.files[0];gameState="";render();if(!f)return;
- try{const status=await inspectGame(f);if(n===gameGeneration)gameState=status;}
+ const n=++gameGeneration,files=Array.from(game.files);gameState="";render();if(!files.length)return;
+ try{const status=await inspectParts(files);if(n===gameGeneration)gameState=status;}
  catch{if(n===gameGeneration)gameState="error";}
  render();
 };
