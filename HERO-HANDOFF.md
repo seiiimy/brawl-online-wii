@@ -1,6 +1,6 @@
 # Hero · Publicación de Wii Check y recuperación de Project+ 3.2.1
 
-[PR 2](https://github.com/seiiimy/brawl-online-wii/pull/2) · [Código revisado](https://github.com/seiiimy/brawl-online-wii/commit/b750b2e15893d5034c96f91d99a9ffecc3d596a8) · [Notas de ingeniería](https://github.com/seiiimy/brawl-online-wii/blob/fix/brawl-media-check/SD-REPAIR.md)
+[PR 2](https://github.com/seiiimy/brawl-online-wii/pull/2) · [Código revisado](https://github.com/seiiimy/brawl-online-wii/commit/5eaa9728445dc8e5eb8d77dd72934ccdc55cb7c6) · [Notas de ingeniería](https://github.com/seiiimy/brawl-online-wii/blob/fix/brawl-media-check/SD-REPAIR.md)
 
 **Estado actual: borrador sin publicar.** Rama `fix/brawl-media-check` contra `crossplay/input-session`. Base revisada `a36c5dcee29df2bb6a74d2f37bafcace91d7c7ca`. No se ha desplegado el Worker ni se ha firmado una versión nueva. El último punto de referencia documental es Game 3 y Wii Check 7. Confirmar el canal real antes de elegir números.
 
@@ -22,13 +22,13 @@ La comprobación de Windows debe devolver True en el perfil original. Si falta l
 
 - Windows reconoce cabeceras ISO y WBFS en unidades extraíbles. La reparación se elige después de seleccionar USB o disco, la SD y la edición correcta. Hace copia, valida el ZIP oficial, añade archivos ausentes y verifica de nuevo. No vuelve a emparejar. Una discrepancia detiene el proceso. No se instala sobre una unidad que parezca contener el juego.
 - Wii Check examina volúmenes FAT montados y pregunta al lector si hay un disco. US indica cabecera RSBE01, other indica otra cabecera Wii, ? significa lectura incompleta o medio no disponible y - significa que no encontró coincidencia. El lector no identifica el título. El escaneo tiene un límite de 512 entradas por volumen.
-- La opción A restaura por internet solo cuatro recursos comunes de menú en directorios existentes de una instalación compatible. Son HUD, entrenamiento, módulo y menú principal. Una personalización, carpeta ausente o temporal previo bloquea la reparación. Si se corta la corriente, conservar la SD y revisar la copia. Hay que reabrir Wii Check al terminar.
-- La página local bilingüe `companion/Brawl-SD-Test.html` usa el loader.dol original verificado. Puede comprobar opcionalmente la cabecera del juego. Genera un ZIP privado con una entrada independiente de Homebrew Channel. No incluir el ZIP generado en la publicación. El arranque SD es una hipótesis experimental y no cambia el launcher oficial. Un archivo de 4 GiB o más no cabe en FAT32.
+- La reparación por internet reconoce 17 recursos comunes. La validación de arranque sigue limitada a HUD, entrenamiento, módulo y menú principal. Si falta alguno, A permite recuperar los ausentes. Con el plugin verificado, 2 en Wii Remote o Y en GameCube revisa otros 13 recursos, incluidos personajes, escenarios, eventos y título. La revisión es de solo lectura. Si hay faltantes, muestra la cantidad y los KB. A confirma y B cancela. Una personalización, carpeta ausente o temporal previo bloquea solo el grupo afectado. Los 13 opcionales no bloquean el control de arranque. Si se corta la corriente, conservar la SD y revisar la copia. Hay que reabrir Wii Check al terminar.
+- La página local bilingüe `companion/Brawl-SD-Test.html` usa el loader.dol original verificado. Permite revisar una ISO o seleccionar el .wbfs junto a sus partes .wbf1, .wbf2 y sucesivas. Informa partes vacías, repetidas o con saltos. La secuencia de nombres no demuestra que esté la última parte. Genera un ZIP privado con una entrada independiente de Homebrew Channel. No incluir el ZIP generado en la publicación. El arranque SD es una hipótesis experimental y no cambia el launcher oficial. Un archivo de 4 GiB o más no cabe en FAT32.
 - El Worker usa BWM1, rangos fijos del ZIP Lite y comprobación SHA-256. Reutiliza un recurso público verificado en memoria por instancia activa. La Wii vuelve a verificar cada archivo antes y después de renombrarlo. La caché no es persistente.
 
 ## Evidencia obtenida en Windows
 
-Pasaron 18 pruebas de detección, guía y reparación con dependencias de interfaz simuladas, más 6 de prepublicación con firmas y canal simulados. Pasaron los detectores C++ de escritorio y las pruebas de interrupción, archivo alterado, bloqueo tardío y temporal previo. Se reconstruyeron 13 partes de cuatro recursos reales mediante rangos del ZIP oficial. Coincidieron tamaños y SHA-256. Se comprobó la reutilización de caché y el rechazo de datos dañados. Se probó el protocolo del Worker con claves de prueba y las rutas anteriores de actualización e informes. Se validaron cabeceras sintéticas y el ZIP experimental con el cargador oficial. No se verificó el ZIP completo de 1,56 GB en este equipo.
+Pasaron 21 pruebas de detección, guía y reparación con dependencias de interfaz simuladas, más 6 de prepublicación con firmas y canal simulados. Pasaron los detectores C++ de escritorio y las pruebas de interrupción, archivo alterado, bloqueo tardío y temporal previo. Se compararon 17 recursos de Lite y Full byte a byte a partir de rangos oficiales. Se reconstruyeron 38 partes (17 419 267 bytes) mediante C++ de escritorio y se cotejaron las respuestas locales del Worker con los originales. Hubo 17 lecturas en la prueba de caché en una sola instancia. Coincidieron las 17 huellas del cliente y del servidor. Se comprobó la reutilización de caché y el rechazo de datos dañados. Se probó el protocolo del Worker con claves de prueba y las rutas anteriores de actualización e informes. Se validaron cabeceras sintéticas y el ZIP experimental con el cargador oficial. Quedan pendientes los ZIP completos, ejecutar la interfaz de la consola, la prueba en el Worker desplegado y el arranque físico. Estas comprobaciones locales no garantizan compatibilidad en la Wii.
 
 ## Pruebas necesarias en la PC de publicación
 
@@ -40,6 +40,7 @@ py -3.12 companion/publish_wii.py "<SARAH_CLONE>"
 Push-Location companion
 node sd_test.mjs
 Pop-Location
+py -3.12 worker/verify_catalog.py --lite "<ZIP_LITE_OFICIAL>" --full "<ZIP_FULL_OFICIAL>"
 Push-Location worker
 node test_worker.mjs
 node test_assets.mjs "<ZIP_LITE_OFICIAL>"
@@ -54,7 +55,7 @@ Compila `console/test_media.cpp` y `console/test_repair.cpp` con C++17 y asercio
 |---|---|
 | Wii física con disco solo, USB solo y ambos conectados | Detección y arranque habitual de Project+, versión de plugin y pantalla final. Probar también lector vacío y disco de otro título. |
 | SD experimental de repuesto | Sin USB ni disco. Usar RSBE01 bajo wbfs. Probar WBFS dividido conservando todas las partes e imagen compatible si se dispone de ella. Verificar que carga Project+ y su plugin. Si solo abre Brawl, marcar fallo. |
-| Lite y Full | Probar las cuatro ausencias por separado y juntas. Comparar hashes finales y comprobar que un segundo arranque no modifica archivos. |
+| Lite y Full | Probar cada grupo por separado y ambos consecutivamente. Cancelar con B y comparar el inventario. Repetir con A. Confirmar que un menú de personajes personalizado bloquea solo la reparación opcional. Verificar hashes tras reabrir y comprobar que no se reinstalan los archivos recuperados. |
 | Protección | Archivo personalizado, directorio ausente, temporal previo, poco espacio, pérdida de red y cambio de unidad. Comparar inventario antes y después. Cortes de energía solo en imagen desechable. |
 | Windows | Probar EXE empaquetado con --smoke, edición incorrecta, copia fallida, tarjeta con juego, recuperación y ejecución sin conexión. |
 | Dolphin y Wii | Migración desde el checker publicado, relanzamiento, rechazo de firma inválida y downgrade, plugin sin cambios. Conservar resultados separados. |
