@@ -45,6 +45,18 @@ def check_file(path,entry):
             crc=zipfile.crc32(block,crc)
         return crc==entry.CRC
 
+def guard_destination(root, path, selected):
+    if selected:
+        verify_volume(root,selected)
+    if not path.resolve().is_relative_to(root):
+        raise ValueError("Destination changed. Keep the backup and reselect the SD.")
+    for parent in (path,*path.parents):
+        if parent==root:
+            break
+        if parent.is_symlink() or parent.is_junction():
+            raise ValueError("Linked destination. Stop and check the original SD.")
+
+
 def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *args: None,expected=None,*,app_only=False):
     root=root.resolve(strict=True)
     selected=verify_volume(root,expected)
@@ -87,28 +99,34 @@ def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *arg
         # Publish the executable last. A retry resumes at missing files.
         missing.sort(key=lambda pair: pair[0].name=="boot.dol")
         for i,(path,m) in enumerate(missing):
-            if selected and (i%20==0 or path.name=="boot.dol"):
-                verify_volume(root,selected)
             if i%20==0:
                 progress("Installing and checking files",i,len(missing))
+            guard_destination(root,path,selected)
             path.parent.mkdir(parents=True,exist_ok=True)
             with tempfile.NamedTemporaryFile(dir=path.parent,delete=False) as tmp:
                 part=Path(tmp.name)
+                published=False
                 try:
                     with z.open(m) as source:
                         shutil.copyfileobj(source,tmp,1024*1024)
                     tmp.flush()
                     os.fsync(tmp.fileno())
                     tmp.close()
+                    guard_destination(root,part,selected)
                     if not check_file(part,m):
                         raise IOError(f"Read-back failed for {path}")
+                    guard_destination(root,path,selected)
                     if os.name=="nt":
                         part.rename(path)  # Windows refuses existing destinations
+                        published=True
                     else:
                         os.link(part,path)
                 finally:
                     tmp.close()
-                    part.unlink(missing_ok=True)
+                    if not published:
+                        # Leave the temporary copy untouched if the original drive is gone.
+                        guard_destination(root,part,selected)
+                        part.unlink(missing_ok=True)
         return len(missing)
 
 if __name__=="__main__":
