@@ -29,6 +29,7 @@ def scan(root, budget=2048):
     found = set()
     while pending:
         folder, depth = pending.pop()
+        groups = {}
         try:
             with os.scandir(folder) as entries:
                 for entry in entries:
@@ -36,7 +37,9 @@ def scan(root, budget=2048):
                         return found | {"partial"}
                     budget -= 1
                     path = Path(entry.path)
-                    image = path.suffix.lower() in (".iso", ".wbfs")
+                    ext = path.suffix.lower()
+                    split = ext.startswith(".wbf") and ext[4:].isascii() and ext[4:].isdigit()
+                    image = split or ext in (".iso", ".wbfs")
                     subdir = depth == 1 or (depth == 0 and entry.name.lower() in ("games", "wbfs"))
                     if not image and not subdir:
                         continue
@@ -46,7 +49,18 @@ def scan(root, budget=2048):
                     if subdir and stat.S_ISDIR(info.st_mode):
                         pending.append((path, depth + 1))
                     elif image and stat.S_ISREG(info.st_mode):
-                        found.add(identify(path))
+                        if ext == ".wbfs" or split:
+                            parts = groups.setdefault(path.stem.casefold(), set())
+                            if split and (ext[4] == "0" or not info.st_size):
+                                found.add("gap")
+                            parts.add(int(ext[4:]) if split else 0)
+                        if not split:
+                            found.add(identify(path))
+            for parts in groups.values():
+                if max(parts) + 1 != len(parts):
+                    found.add("gap")
+                elif len(parts) > 1:
+                    found.add("split")
         except OSError:
             found.add("partial")
     return found
@@ -60,6 +74,10 @@ def describe(found):
         lines.append("Another RSB game ID found. Project+ needs US Brawl (RSBE01).")
     if "unknown" in found:
         lines.append("Unrecognized ISO or WBFS. A filename alone cannot verify Brawl.")
+    if "gap" in found:
+        lines.append("WBFS part missing, empty or misnamed. Check the main .wbfs and numbered parts in the same folder.")
+    elif "split" in found:
+        lines.append("Numbered WBFS parts found. Keep all parts together. Completeness unverified.")
     if "partial" in found:
         lines.append("Scan incomplete. Check the drive before setup.")
     return " ".join(lines) or "No image found in the root, wbfs or games (one title folder deep)."
