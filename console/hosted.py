@@ -17,6 +17,11 @@ def authenticated(path,v,data=b""):
     audience=f"brawl-wii/release/{path}/{v}/{sha(data)}"
     url=os.environ["ACTIONS_ID_TOKEN_REQUEST_URL"]+"&audience="+urllib.parse.quote(audience,safe="")
     jwt=json.loads(get(url,headers={"Authorization":"Bearer "+os.environ["ACTIONS_ID_TOKEN_REQUEST_TOKEN"]}))["value"]
+    import base64,time
+    claims=json.loads(base64.urlsafe_b64decode(jwt.split(".")[1]+"==="))
+    fields="repository repository_id repository_owner_id actor_id ref event_name ref_type workflow_ref runner_environment".split()
+    print("Build identity",{k:claims.get(k) for k in fields},"same workflow",claims.get("workflow_sha")==claims.get("sha"),
+          "audience match",claims.get("aud")==audience,"expires in",int(claims["exp"])-int(time.time()))
     return get(BASE+"/release/"+path,data,{"Authorization":"Bearer "+jwt,"X-Build":str(v),"Content-Type":"application/octet-stream"})
 
 def status():
