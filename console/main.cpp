@@ -413,6 +413,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         }
         if(ui::allowDetails && !options &&
            ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
+            ui::refresh=false;
             ui::details=true;
             ui::draw(ui::autoInfo,true);
             VIDEO_WaitVSync();

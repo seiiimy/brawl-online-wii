@@ -43,11 +43,8 @@ static void draw(const char* action,bool done=false) {
     box(18,157,134,36,115);
     box(20,159,130,32,75);
     box(20,159,3,32,215);
-    line(31,165,details?"Diagnostics":done?"Results":"Checking");
-    if(done && allowDetails) {
-        line(25,198,details?"B   Back":"1 / X   Details",220);
-    }
-    if(done && refresh && !details) {
+    line(31,165,"Setup");
+    if(done && refresh) {
         line(25,226,"- / L",233);
         line(25,248,"Check now",233);
     }
@@ -55,11 +52,15 @@ static void draw(const char* action,bool done=false) {
     line(25,309,"On launch",178);
     line(25,344,"Tester reports",220);
     line(25,366,consent?"On":"Off",178);
-    line(188,27,details?"Before Play":"Project+   /   Wii",233,true);
-    line(188,59,details?"Local checks only. Game launch untested.":done && guardHint?guardHint:done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
+    line(188,27,"Project+   /   Wii",233,true);
+    line(188,59,done && guardHint?guardHint:done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
     const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Online / PC updates","Installed plugin"};
     const char* messages[]={done && sources[0]?sources:diag,pc,game};
+    if(done && allowDetails) line(25,198,details?"B   Back":"1 / X   Details",220);
     if(details) {
+        box(180,20,460,72,38);
+        line(188,27,"Before Play",233,true);
+        line(188,59,"Local checks only. Game launch untested.",205);
         names[0]="SD image"; names[1]="USB image"; names[2]="Launcher / loader";
         messages[0]=sdInfo; messages[1]=usbInfo; messages[2]=loader;
     }
