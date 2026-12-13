@@ -75,6 +75,21 @@ def setup(root,volume,usb,edition,logs,server,ip,progress):
         check.atomic(folder/"theme.bin",data)
     verify_volume(root,volume)
 
+def repair_base(root,volume,usb,edition,cache,progress):
+    validate_target(root,volume,usb)
+    progress("Backing up the SD before repair",0,0)
+    snapshots.protect([(root,volume)],progress)
+    validate_target(root,volume,usb)
+    archive=download(cache,edition,lambda n,t:progress("Downloading Project+ "+edition,n,t))
+    validate_target(root,volume,usb)
+    # prepare verifies the official archive, preflights all conflicts and
+    # publishes missing files only. Recheck the entire card before success.
+    count=prepare(root,archive,edition,False,True,progress,volume)
+    validate_target(root,volume,usb)
+    if prepare(root,archive,edition,False,False,progress,volume):
+        raise ValueError("Some files are still missing. Keep your backup and check the SD.")
+    return count
+
 def next_step(kind,current,offered):
     if kind==b"BWG1":
         if offered and current<offered:
@@ -213,6 +228,7 @@ class Guide:
         self.line("Lite downloads automatically. A compatible Project+ install is kept, including custom files. No website download needed.",10)
         ttk.Checkbutton(self.panel,text="Send Wii Check timing results to this PC",variable=self.logs).pack(anchor="w",pady=5)
         self.button("Back up, install and pair",self.begin,True)
+        self.button("Repair missing Project+ files only",lambda:self.begin(True))
         self.button("Back",self.home)
     def browse(self):
         folder=filedialog.askdirectory(title="Choose the top of your SD card")
@@ -225,7 +241,7 @@ class Guide:
             self.choice.configure(values=[v.label()])
             self.choice.current(0)
         except Exception as exc: messagebox.showerror("Choose the SD",str(exc))
-    def begin(self):
+    def begin(self,repair=False):
         if self.choice.current()<0:
             messagebox.showinfo("Choose your SD","Select the SD drive first. Your USB game drive stays in the Wii.")
             return
@@ -234,21 +250,25 @@ class Guide:
         except Exception as exc:
             messagebox.showerror("Check your SD",str(exc))
             return
-        self.connect(volume)
-    def connect(self,volume=None):
+        self.connect(volume,repair)
+    def connect(self,volume=None,repair=False):
         if self.busy or self.server: return
         if not volume and not (check.BASE/"pair.key").is_file():
             messagebox.showinfo("First setup needed","No pairing on this Windows profile. Use the original PC or choose USB or disc for first setup.")
             return
         question=(f"Back up {volume.root} to this PC, install missing Project+ {self.edition.get()} files and pair this SD?\n\n" if volume else "Leave your SD and USB in the Wii.\n\n")
-        if not messagebox.askokcancel("Enable signed Wii updates?",question+"Enable experimental game updates for compatible Wii cards paired with this PC. Use a backed-up test card."):
+        if repair:
+            question=(f"Back up {volume.root} and verify Project+ {self.edition.get()} against the official download (up to 1.8 GB)? "
+                      "Choose the installed edition. Only missing files will be added. A changed file stops repair. Pairing will stay unchanged.")
+            if not messagebox.askokcancel("Repair Project+ from the internet?",question): return
+        elif not messagebox.askokcancel("Enable signed Wii updates?",question+"Enable experimental game updates for compatible Wii cards paired with this PC. Use a backed-up test card."):
             return
         edition,logs=self.edition.get(),self.logs.get()
         for button in self.nav: button.configure(state="disabled" if button["text"]!="Open backups" else "normal")
         self.busy=True
         self.clear()
         self.title=self.line("2   /   Keep the SD inserted" if volume else "Connecting to your Wii",18)
-        self.stage=self.line("Starting the PC link...")
+        self.stage=self.line("Checking your SD..." if repair else "Starting the PC link...")
         self.bar=ttk.Progressbar(self.panel,mode="indeterminate")
         self.bar.pack(fill="x",pady=14)
         self.bar.start(25)
@@ -260,6 +280,10 @@ class Guide:
             self.events.put(("progress",text,n,total))
         def run():
             try:
+                if repair:
+                    count=repair_base(volume.root,volume,self.usb,edition,check.BASE.parent/"downloads",progress)
+                    self.events.put(("repaired",count))
+                    return
                 ip=check.address()
                 self.server=check.serve(ip,lambda m:self.events.put(("report",m)))
                 self.server.activity=lambda *a:self.events.put(("activity",*a))
@@ -312,13 +336,21 @@ class Guide:
                 self.line("If the card is unreadable, stop using it. You can recover a PC backup without the SD.",10)
                 self.button("Recover files",self.recovery)
                 self.button("Back to setup",self.home,True)
+            elif event=="repaired":
+                self.busy=False
+                self.bar.stop()
+                self.clear()
+                for button in self.nav: button.configure(state="normal")
+                self.line("Project+ verified",18)
+                self.line(f"Added {args[0]} missing files. Pairing unchanged. Safely eject the SD and run Wii Check for the online plugin.")
+                self.button("Back",self.home)
             elif event=="ready":
                 self.busy=False
                 self.bar.stop()
                 self.bar.pack_forget()
                 self.title.configure(text="3   /   Safely eject the SD now" if args[0] else "Ready for Wii Check")
                 self.stage.configure(text=("Put the SD back in your Wii. " if args[0] else "")+"Open Homebrew Channel, then Brawl Online Wii Check. Keep this app open only if upgrading an older checker.")
-                self.hint.configure(text="After a checker update, reopen Wii Check. Wait for Game verified on SD before opening Project+ Launcher. Choose Play.")
+                self.hint.configure(text="After a checker update, reopen Wii Check. Wait for plugin verification before opening Project+ Launcher. Choose Play.")
                 self.footer.configure(text="Choose No for Project+ updates or Wiimmfi. Both 3.2.1 packages display 3.2 in the launcher. Expect WITH FRIENDS and WITH ANYONE.")
             elif event=="feed":
                 game=int.from_bytes(self.server.game[4:8],"big")
