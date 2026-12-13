@@ -8,6 +8,7 @@ with tempfile.TemporaryDirectory() as scratch:
     root = Path(scratch) / "fixtures"
     title = root / "wbfs" / "title"
     title.mkdir(parents=True)
+    (root / "visible" / "Game [RSBE01]").mkdir(parents=True)
     header = b"RSBE01" + bytes(18) + bytes.fromhex("5d1c9ea3") + bytes(4)
     (root / "other").mkdir()
     (root / "other/game.iso").write_bytes(header)
