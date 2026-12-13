@@ -15,6 +15,28 @@ ZIP_HASH = {
 CORE = ["info.pac", "info_training.pac", "sora_menu_main.rel", "mu_menumain.pac"]
 
 
+def part_pins(entries):
+    source=(ROOT/"console/repair_pins.h").read_text(encoding="utf8")
+    rows=re.findall(r"\{(\d+),(\d+),\{([0-9,]+)\}\}",source)
+    expected=[(i,j) for i,(_,_,size,_) in enumerate(entries.values())
+              for j in range((size+524287)//524288)]
+    if [(int(i),int(j)) for i,j,_ in rows]!=expected:
+        raise ValueError("Missing, duplicated or out-of-order chunk pins")
+    pins={(int(i),int(j)):bytes(map(int,raw.split(","))) for i,j,raw in rows}
+    if any(len(pin)!=32 for pin in pins.values()):
+        raise ValueError("Invalid SHA-256 length")
+    return pins
+
+
+def verify_data(data,name,index,entries,pins):
+    _,_,size,digest=entries[name]
+    if len(data)!=size or hashlib.sha256(data).hexdigest()!=digest:
+        raise ValueError("File mismatch: "+name)
+    for j,start in enumerate(range(0,size,524288)):
+        if hashlib.sha256(data[start:start+524288]).digest()!=pins[index,j]:
+            raise ValueError(f"Chunk mismatch: {name} at {start}")
+
+
 def catalog():
     cpp = (ROOT / "console/menus.h").read_text(encoding="utf8")
     js = (ROOT / "worker/repair.mjs").read_text(encoding="utf8")
@@ -35,6 +57,7 @@ def catalog():
 
 
 def verify_zip(path,edition,entries):
+    pins=part_pins(entries)
     with path.open("rb") as stream:
         if hashlib.file_digest(stream,"sha256").hexdigest()!=ZIP_HASH[edition]:
             raise ValueError("Wrong official archive for "+edition)
@@ -45,8 +68,9 @@ def verify_zip(path,edition,entries):
                 if name not in entries:
                     continue
                 offset,compressed,length,digest=entries[name]
-                if name in found or item.file_size!=length or hashlib.sha256(z.read(item)).hexdigest()!=digest:
+                if name in found or item.file_size!=length:
                     raise ValueError("Wrong or duplicate file: "+name)
+                verify_data(z.read(item),name,list(entries).index(name),entries,pins)
                 if edition=="Lite":
                     stream.seek(item.header_offset)
                     header=stream.read(30)
@@ -65,7 +89,7 @@ if __name__=="__main__":
     parser.add_argument("--full",type=Path)
     args=parser.parse_args()
     entries=catalog()
-    print(len(entries),"matching catalog pins. This is not a hardware test.")
+    print(len(entries),"matching catalog pins and",len(part_pins(entries)),"chunk entries. Use archives to verify bytes.")
     for edition,path in (("Lite",args.lite),("Full",args.full)):
         if path:
             verify_zip(path,edition,entries)
