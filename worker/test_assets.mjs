@@ -16,16 +16,16 @@ try {
     assert.equal((await zip.read(part,0,part.length,a)).bytesRead,part.length);
     return new Response(part,{status:206,headers:{"content-range":"bytes "+a+"-"+b+"/1561917280","content-length":part.length}});
   };
-  for(let id=0;id<4;id++){
+  for(let id=0;id<17;id++){
     let size=0;
     do {
       const part=await repairPart(id,size,get);
       size+=part.length;
       if(part.length<524288) break;
     } while(true);
-    assert.equal(size,[353458,415175,356324,5048053][id]);
+    assert.equal(size,[353458,415175,356324,5048053,430487,485150,523092,436818,406897,423886,966846,966843,755168,744605,743611,1838995,2523859][id]);
   }
-  await assert.rejects(repairPart(4,0,get));
+  await assert.rejects(repairPart(17,0,get));
   await assert.rejects(repairPart(1,1,get));
   await assert.rejects(repairPart(0,0,async()=>new Response("ignored range")));
 } finally {await zip.close();}
