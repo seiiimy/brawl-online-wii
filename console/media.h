@@ -12,6 +12,26 @@ enum Result { Unknown, Missing, Other, US };
 static const char *label(Result r) {
     return r==US?"US":r==Other?"other":r==Missing?"-":"?";
 }
+// The launcher in worker/launcher_delta.py uses these top-level, case-sensitive
+// name hints in Auto mode. A Wii header alone does not select USB in Auto.
+enum AutoHint { NoName, NameFound, Unreadable };
+static AutoHint autoHint(const char *folder) {
+    DIR *d=opendir(folder);
+    if(!d) return errno==ENOENT?NoName:Unreadable;
+    AutoHint hint=Unreadable;
+    for(unsigned left=512;left;--left) {
+        errno=0;
+        dirent *e=readdir(d);
+        if(!e) { hint=errno?Unreadable:NoName;break; }
+        const char *s=e->d_name;
+        if(strstr(s,"Super Smash Bros. Brawl") || strstr(s,"RSBE01") ||
+           strstr(s,"RSBP01") || strstr(s,"RSBJ01") || strstr(s,"RSBK01")) {
+            hint=NameFound;break;
+        }
+    }
+    closedir(d);
+    return hint;
+}
 static Result image(const char *path, bool wbfs) {
     FILE *fp=fopen(path,"rb");
     if(!fp) return Unknown;
