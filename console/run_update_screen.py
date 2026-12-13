@@ -53,7 +53,20 @@ bool matches(const char*,const char*){return true;}
 bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}
 bool installGame(unsigned,unsigned){return false;}
 unsigned gameVersion(){return 3;}
-void findMedia(){ui::sources[0]=1; offerSd=mode==7;}
+namespace playcheck {
+const char *archived=guard::backup;
+enum Action {None,RestoreLoader,RestoreOriginal};
+struct Result {Action action=None; const char* issue=nullptr;};
+int restores=0;
+bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return true;}
+}
+playcheck::Result play;
+void findMedia(){
+    ui::sources[0]=1; offerSd=mode==7;
+    if(mode==10 || mode==11) play.issue="loader.dol missing";
+    if(mode==11) play.action=playcheck::RestoreLoader;
+    if(mode==12) play.action=playcheck::RestoreOriginal;
+}
 const char *checkMenus(){return nullptr;}
 void syncLab(const bench::Metrics&,bool=false){++lan;}
 void sendDiagnostic(const bench::Metrics&,unsigned){++reports;}
@@ -66,7 +79,7 @@ unsigned PAD_ButtonsDown(int){return buttons[indexKey++]>>8;}
 """
 tests=r"""
 static bool run(unsigned state,unsigned a,unsigned b=1,unsigned c=1,bool first=false){
-    mode=state;indexKey=0;buttons[0]=a;buttons[1]=b;buttons[2]=c;
+    mode=state;indexKey=0;buttons[0]=a;buttons[1]=b;buttons[2]=c;buttons[3]=1;
     ui::restart=false;
     return checkScreen(true,{},first);
 }
@@ -100,6 +113,11 @@ int main(){
     assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
     assert(!run(8,4,8,1) && strstr(ui::action,"before Play"));
     assert(!run(9,1) && strstr(ui::action,"update error"));
+    assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Details"));
+    assert(!run(10,32,8,1) && ui::details);
+    assert(!run(11,32,8,8|16) && !playcheck::restores);
+    assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
+    assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }
 """

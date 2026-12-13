@@ -15,6 +15,7 @@ src=r"""
 #include <sys/stat.h>
 #include <assert.h>
 #include <unistd.h>
+#include <fcntl.h>
 #ifdef _WIN32
 #include <io.h>
 #define fsync _commit
@@ -51,10 +52,16 @@ bool same(const char* path,unsigned v){
 }
 namespace guard {
 const char *app="boot.dol",*backup="stock321.dol";
-unsigned original=1;
+unsigned original=1,fixed=2;
 bool matches(const char* p,unsigned v){return same(p,v);}
 """ + guard[guard.index("static bool absent"):guard.index("static bool stock")] + guard[guard.index("static bool recover"):guard.index("static bool decode")] + r"""
 }
+using guard::matches;
+namespace sdlaunch {const char *source="loader.dol";unsigned loaderHash=3;}
+bool noSpace=false;
+const char *spaceIssue(unsigned,unsigned){return noSpace?"Full":nullptr;}
+bool syncPart(int fd){return fsync(fd)==0;}
+""" + (root/"play_check.h").read_text(encoding="utf8").replace("#pragma once","").replace("sd:/apps/brawl-sd-test/boot.dol","spare.dol") + r"""
 int main(){
     assert(gameVersion()==0);
     payload(1);assert(installGame(320,0) && gameVersion()==1);
@@ -81,6 +88,33 @@ int main(){
     assert(!guard::recover() && same(guard::app,9));
     assert(!remove(guard::app) && guard::recover() && same(guard::app,1));
     assert(!guard::recover());
+    using namespace playcheck;
+    assert(inspect().issue && inspect().action==None);
+    file(spare,3);
+    assert(inspect().action==RestoreLoader);
+    file(sdlaunch::source,9);
+    assert(!restore(RestoreLoader) && same(sdlaunch::source,9));
+    assert(!remove(sdlaunch::source));
+    noSpace=true;
+    assert(!restore(RestoreLoader) && !exists(sdlaunch::source));
+    noSpace=false;
+    file(staging,9);
+    assert(!restore(RestoreLoader) && same(staging,9));
+    assert(!remove(staging));
+    assert(restore(RestoreLoader) && same(sdlaunch::source,3) && same(spare,3));
+    assert(!inspect().issue && inspect().action==None);
+    file(guard::app,2); file(guard::backup,9);
+    assert(!restore(RestoreOriginal) && same(guard::app,2));
+    file(guard::backup,1);
+    assert(inspect().action==RestoreOriginal);
+    file(archived,9);
+    assert(!restore(RestoreOriginal) && same(archived,9));
+    assert(!remove(archived));
+    file(guard::app,9);
+    assert(!restore(RestoreOriginal) && same(guard::app,9));
+    file(guard::app,2);
+    assert(restore(RestoreOriginal) && same(guard::app,1) && same(archived,2));
+    assert(!restore(RestoreOriginal));
 }
 """
 parser=argparse.ArgumentParser(description=__doc__)
