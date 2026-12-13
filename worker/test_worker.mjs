@@ -1,0 +1,47 @@
+// Run with Node 22+ from worker/. No service credentials or network.
+import {readFileSync} from "node:fs";
+import {webcrypto} from "node:crypto";
+import assert from "node:assert/strict";
+const channel=webcrypto.getRandomValues(new Uint8Array(32));
+const key=await webcrypto.subtle.importKey("raw",channel,{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
+const source=readFileSync("worker.js","utf8").replace(/^import .*;$/gm,"").replace("export default {","return {");
+const pack=Uint8Array.of(0,0,0,0,0,0,0,7,42,43).buffer;
+const handler=new Function("crypto","channel","checker","game","repairPart",source)(
+  webcrypto,channel,pack,pack,async(id,pos)=>{
+    if(id!==3 || pos!==524288) throw Error("invalid part");
+    return Uint8Array.of(7,8,9);
+  });
+let reports=0;
+async function send(kind,version,words=[],bad=false){
+  const msg=new Uint8Array(64);
+  msg.set(new TextEncoder().encode(kind));
+  const view=new DataView(msg.buffer);
+  view.setUint32(4,version);
+  msg[11]=42;
+  words.forEach((word,i)=>view.setUint32(16+4*i,word));
+  msg.set(new Uint8Array(await webcrypto.subtle.sign("HMAC",key,msg.slice(0,32))),32);
+  if(bad)msg[63]^=1;
+  const r=await handler.fetch(new Request("https://test.invalid/v1",{method:"POST",headers:{"content-length":"64"},body:msg}),
+    {REPORTS:{put:async()=>{reports++;}}});
+  if(r.status===404)return null;
+  assert.equal(r.status,200);
+  const reply=new Uint8Array(await r.arrayBuffer());
+  assert(await webcrypto.subtle.verify("HMAC",key,reply.slice(-32),reply.slice(0,-32)));
+  assert.deepEqual(reply.slice(8,16),msg.slice(8,16));
+  assert.equal(new DataView(reply.buffer).getUint32(16),reply.length-52);
+  return [new DataView(reply.buffer).getUint32(4),...reply.slice(20,-32)];
+}
+for(const kind of ["BWU1","BWG1"]){
+  assert.deepEqual(await send(kind,6),[7,42,43]);
+  assert.deepEqual(await send(kind,7),[7]);
+  assert.deepEqual(await send(kind,9),[7]);
+}
+assert.deepEqual(await send("BWM1",321,[3,524288]),[524288,7,8,9]);
+assert.equal(await send("BWM1",321,[3,524288],true),null);
+assert.equal(await send("BWM1",321,[3,524288,1]),null);
+assert.equal(await send("BWM1",320,[3,524288]),null);
+assert.equal(await send("BWM1",321,[99,0]),null);
+assert.equal(reports,0);
+assert.deepEqual(await send("BWD1",7,[3,120,0,1]),[0]);
+assert.equal(reports,1);
+console.log("Update, report and repair framing passed");
