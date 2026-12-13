@@ -45,7 +45,12 @@ void launch(){
     char buf[4];
     assert(__wrap_fread(buf,1,4,f)==4 && last==ReadData);
     assert(!__wrap_fclose(f));
-    for(int i=2;i<8;i++){onPlay();assert(last==Play);}
+    onPlay();leaving();
+    f=__wrap_fopen("loader.dol","rb");
+    char incomplete[8];
+    assert(f && __wrap_fread(incomplete,1,sizeof incomplete,f)==4);
+    assert(last==ReadFailed && !__wrap_fclose(f));
+    for(int i=3;i<8;i++){onPlay();assert(last==Play);}
     onPlay();assert(!last);
 }
 """
@@ -61,7 +66,7 @@ int calls=0;
 bool request(Byte* m){
     ++calls;
     assert(m[0]=='B' && m[1]=='P' && m[2]=='T' && m[3]=='1');
-    assert(m[7]==1 && m[19]==(calls<=3?5:calls==4?6:2));
+    assert(m[7]==1 && m[19]==(calls<=3?5:calls==4?6:calls==5?7:2));
     for(int i=20;i<32;i++)assert(!m[i]);
     reply[7]=calls==2?0:m[19];
     return calls!=1;

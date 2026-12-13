@@ -56,7 +56,8 @@ size_t __wrap_fread(void* data,size_t size,size_t count,FILE* stream) {
     size_t n=__real_fread(data,size,count,stream);
     if(stream==playtrace::loader && size && count) {
         int saved=errno;
-        if(ferror(stream)) playtrace::mark(playtrace::ReadFailed);
+        // BootHomebrew expects exactly the measured file length, even at EOF.
+        if(n!=count || ferror(stream)) playtrace::mark(playtrace::ReadFailed);
         else if(n) playtrace::mark(playtrace::ReadData);
         errno=saved;
     }
