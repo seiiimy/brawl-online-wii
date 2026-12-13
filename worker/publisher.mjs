@@ -21,17 +21,23 @@ async function claims(req,aud) {
   const parts=raw.slice(7).split(".");
   if(parts.length!==3) throw Error();
   const [h,p,s]=parts,header=json(h),c=json(p);
-  if(header.alg!=="RS256" || !allowed(c,Date.now()/1000,aud)) throw Error();
+  if(header.alg!=="RS256") throw Error("algorithm");
+  if(!allowed(c,Date.now()/1000,aud)) {
+    if(c.aud!==aud) throw Error("audience");
+    if(c.iss!==issuer) throw Error("issuer");
+    if(c.exp<=Date.now()/1000 || c.nbf>Date.now()/1000+15) throw Error("time");
+    throw Error("claims");
+  }
   if(!keys || expires<Date.now()) {
-    const res=await fetch(issuer+"/.well-known/jwks",{redirect:"error"});
-    if(!res.ok) throw Error();
+    const res=await fetch(issuer+"/.well-known/jwks",{redirect:"error",headers:{"User-Agent":"BrawlWii-Publisher/1","Accept":"application/json"}});
+    if(!res.ok) throw Error("discovery");
     keys=(await res.json()).keys;
     expires=Date.now()+300000;
   }
   const jwk=keys.find(k=>k.kid===header.kid && k.kty==="RSA");
-  if(!jwk) {expires=0;throw Error();}
-  const k=await crypto.subtle.importKey("jwk",jwk,{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
-  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",k,parse(s),enc.encode(h+"."+p))) throw Error();
+  if(!jwk) {expires=0;throw Error("key");}
+  const k=await crypto.subtle.importKey("jwk",{kty:"RSA",n:jwk.n,e:jwk.e},{name:"RSASSA-PKCS1-v1_5",hash:"SHA-256"},false,["verify"]);
+  if(!await crypto.subtle.verify("RSASSA-PKCS1-v1_5",k,parse(s),enc.encode(h+"."+p))) throw Error("signature");
   return c;
 }
 const denied=()=>new Response("Publisher identity rejected",{status:403});
@@ -49,7 +55,10 @@ export async function publish(req,env,channel) {
   const digest=hex(await crypto.subtle.digest("SHA-256",bytes));
   let c;
   try { c=await claims(req,"brawl-wii"+name+"/"+version+"/"+digest); }
-  catch { return denied(); }
+  catch (error) {
+    const code=["algorithm","audience","issuer","time","claims","discovery","key","signature"].indexOf(error.message);
+    return new Response("Release identity check "+code,{status:403});
+  }
   if(name==="/release/config" && !size)
     return new Response(channel,{headers:{"cache-control":"no-store"}});
   if(name!=="/release/checker" || !Number.isSafeInteger(version) || version<12 ||

@@ -10,8 +10,15 @@ sha=lambda b:hashlib.sha256(b).hexdigest()
 
 def get(url,data=None,headers=None):
     req=urllib.request.Request(url,data,{"User-Agent":"BrawlWii/5",**(headers or {})})
-    with urllib.request.urlopen(req,timeout=40) as res:
-        return res.read(1048640)
+    try:
+        with urllib.request.urlopen(req,timeout=40) as res:
+            return res.read(1048640)
+    except urllib.error.HTTPError as exc:
+        if url.startswith(BASE):
+            detail=exc.read(100)
+            if detail.startswith(b"Release identity check "):
+                print(detail.decode())
+        raise
 
 def authenticated(path,v,data=b""):
     audience=f"brawl-wii/release/{path}/{v}/{sha(data)}"
