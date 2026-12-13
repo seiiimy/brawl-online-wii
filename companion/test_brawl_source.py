@@ -57,3 +57,24 @@ class SourceTest(unittest.TestCase):
         (self.root / "Project+").mkdir()
         (self.root / "Project+" / "custom.iso").write_bytes(self.header)
         self.assertEqual(scan(self.root), set())
+
+    def test_orphan_split_protects_drive(self):
+        (self.root/"Brawl.wbf1").write_bytes(b"x")
+        with self.assertRaisesRegex(ValueError,"WBFS part missing"):
+            check_sd(self.root)
+
+    def test_split_order_and_gap(self):
+        with (self.root/"Game.wbfs").open("wb") as f:
+            f.write(b"WBFS"+bytes(4)+bytes([9,15,0,0,1]))
+            f.seek(32768)
+            f.write(self.header)
+        (self.root/"game.WBF2").write_bytes(b"b")
+        self.assertEqual(scan(self.root),{"US","gap"})
+        (self.root/"Game.wbf1").write_bytes(b"a")
+        self.assertEqual(scan(self.root),{"US","split"})
+
+    def test_same_stem_in_another_directory_is_not_a_match(self):
+        (self.root/"games").mkdir()
+        (self.root/"games"/"title.wbf1").write_bytes(b"a")
+        (self.root/"title.wbfs").write_bytes(b"bad")
+        self.assertIn("gap",scan(self.root))
