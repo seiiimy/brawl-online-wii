@@ -271,11 +271,15 @@ int main() {
         } else ui::note(true,"Plugin unverified. Files kept.");
     }
     if(sd && !ui::restart && !m.failures) findMedia();
-    bool canRepair=sd && !ui::restart && !m.failures && menuIssue && compatible() && repair::eligible();
+    bool extra=false;
+    bool canRepair=sd && !ui::restart && !m.failures && menuIssue && compatible() && repair::inspect(false).ready();
+    bool canScan=ui::verified;
     bool restored=false;
+    ui::showScan=canScan;
     auto finish=[&](){
         ui::draw(ui::restart?"Exit and open Wii Check again.":
             restored?"Reopen Wii Check to finish.":
+            canRepair && extra?"A: Restore missing files   B: Cancel":
             canRepair?"A: Restore missing menu files online":
             ui::verified && sdOnlyHint?"SD image. SD Test is experimental.":
             ui::verified?"Homebrew Channel > Project+ Launcher":"Stop. Send a photo of this screen.",true);
@@ -286,9 +290,27 @@ int main() {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
-        if(canRepair && !options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+        if(canScan && !options && !canRepair && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
+            ui::draw("Checking extra menus. No writes...");
+            auto plan=repair::inspect(true);
+            if(plan.blocked)
+                snprintf(ui::game,sizeof ui::game,"%s: conflict. Files kept.",plan.blocked);
+            else if(plan.missing) {
+                snprintf(ui::game,sizeof ui::game,"%u missing. Download %u KB?",plan.missing,(plan.bytes+1023)/1024);
+                extra=canRepair=true;
+                ui::showScan=false;
+            } else ui::note(true,"Extra menus verified. No changes.");
+            finish();
+        } else if(extra && canRepair && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
+            extra=canRepair=false;
+            ui::showScan=true;
+            ui::note(true,"Cancelled. Files kept.");
+            finish();
+        } else if(canRepair && !options && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             canRepair=false;
-            restored=compatible() && repair::run();
+            canScan=ui::showScan=false;
+            restored=compatible() && (!extra || !checkMenus()) && repair::run(extra);
+            ui::verified=false;
             ui::note(true,restored?"Menu verified. Exit and reopen.":"Repair stopped. Check SD and network.");
             finish();
         } else if(sd && ((w&WPAD_BUTTON_B)||(p&PAD_BUTTON_B))) {
