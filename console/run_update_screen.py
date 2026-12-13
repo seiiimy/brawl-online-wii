@@ -19,6 +19,9 @@ Byte reply[64]={},channel[32]={};
 namespace bench { struct Metrics {unsigned count=120,savePeak=0,loadPeak=0,failures=0;}; }
 namespace media { enum { None }; int sdState=0; }
 namespace ui {
+""" + (lambda ui:ui[ui.index("enum PageId"):ui.index("static int percent")])(
+    Path(__file__).with_name("ui.h").read_text(encoding="utf8")) + r"""
+
 bool details,allowDetails,verified,usbAutoMiss,refresh,restart,consent=true;
 char game[100],pc[100],sources[96],report[96];
 const char *context,*controls,*guardHint,*autoInfo="Auto";
@@ -85,12 +88,12 @@ void findMedia(){
 const char *checkMenus(){return nullptr;}
 void syncLab(const bench::Metrics&,bool=false){++lan;}
 void sendDiagnostic(const bench::Metrics&,unsigned){++reports;}
-enum {WPAD_BUTTON_HOME=1,WPAD_BUTTON_MINUS=2,WPAD_BUTTON_PLUS=4,WPAD_BUTTON_A=8,
+enum {WPAD_BUTTON_UP=128, WPAD_BUTTON_DOWN=256, PAD_BUTTON_UP=128,PAD_BUTTON_DOWN=256,WPAD_BUTTON_HOME=1,WPAD_BUTTON_MINUS=2,WPAD_BUTTON_PLUS=4,WPAD_BUTTON_A=8,
 WPAD_BUTTON_B=16,WPAD_BUTTON_1=32,WPAD_BUTTON_2=64,PAD_BUTTON_START=1,
 PAD_TRIGGER_L=2,PAD_TRIGGER_Z=4,PAD_BUTTON_A=8,PAD_BUTTON_B=16,PAD_BUTTON_X=32,PAD_BUTTON_Y=64};
 void VIDEO_WaitVSync(){} void WPAD_ScanPads(){} void PAD_ScanPads(){}
-unsigned WPAD_ButtonsDown(int){assert(indexKey<6);return buttons[indexKey]&255;}
-unsigned PAD_ButtonsDown(int){return buttons[indexKey++]>>8;}
+unsigned WPAD_ButtonsDown(int){assert(indexKey<6);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
+unsigned PAD_ButtonsDown(int){unsigned k=buttons[indexKey++];return ((k>>8)&255)|((k>>9)&768);}
 """
 tests=r"""
 static bool run(unsigned state,unsigned a,unsigned b=1,unsigned c=1,bool first=false){
@@ -139,6 +142,14 @@ int main(){
     assert(!usbprobe::installs);
     assert(!run(13,16,64) && usbprobe::installs==1 && strstr(ui::action,"USB Test"));
     assert(!run(13,16,64) && !playtrace::active && usbprobe::installs==1);
+    assert(!run(0,8,1) && ui::details);
+    assert(!run(0,1<<16,8,1) && ui::details);
+    assert(run(0,1<<17,1<<17,8<<8));
+    assert(!run(0,128,1<<18,8) && strstr(ui::action,"Restore"));
+    assert(!run(0,128,8,1) && strstr(ui::action,"Restore"));
+    assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
+    assert(!run(0,128,128,8) && strstr(ui::controls,"Back"));
+    assert(!run(0,(1<<16)|8,1) && !ui::details);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }
 """

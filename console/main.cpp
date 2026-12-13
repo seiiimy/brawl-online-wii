@@ -79,6 +79,7 @@ static bool apply(unsigned n,const Byte* key) {
         }
     }
     if(!verified(stage) || !missing(saved)) return false;
+    ui::installScreen();
     updateIssue="Cannot back up Wii Check.";
     if(rename("boot.dol",saved)) return false;
     updateIssue="Check SD backup before retry.";
@@ -99,8 +100,9 @@ static bool apply(unsigned n,const Byte* key) {
     else updateIssue=nullptr;
     return true;
 }
-static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=false) {
+static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=false,const char *item="Wii Check") {
     const unsigned total=n; unsigned last=0;
+    if(payload && total>32) ui::progress(0,total,last,item);
     auto start=gettime();
     while(n) {
         if(ticks_to_millisecs(gettime()-start)>15000) return false;
@@ -108,7 +110,7 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=fals
         int k=sending?net_write(fd,data,chunk):net_read(fd,data,chunk);
         if(k<=0 || unsigned(k)>chunk) return false;
         n-=k; data+=k;
-        if(payload && total>32) ui::progress(total-n,total,last);
+        if(payload && total>32) ui::progress(total-n,total,last,item);
     }
     return true;
 }
@@ -201,7 +203,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         transfer(fd,request,64,true) && transfer(fd,reply,20,false);
     unsigned n=ok?wire::load(reply+16):0;
     ok=ok && n<=wire::Max && !memcmp(reply,"BWR1",4) &&
-       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true) &&
+       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true,game?"Game update":"Wii Check") &&
        wire::valid(cfg+8,reply,n+20);
     net_close(fd);
     if(!ok) { ui::note(false,"PC unavailable. Check app and Wi-Fi."); return; }
@@ -344,6 +346,7 @@ static void findMedia() {
 // rewrite last.txt or repeat the paired PC fallback on button presses.
 static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     updateIssue=nullptr;
+    ui::nav={};
     ui::context=ui::controls=nullptr;
     ui::report[0]=0;
     ui::allowDetails=ui::details=false;
@@ -430,6 +433,12 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             "B   Reports      HOME / START   Exit";
         ui::allowDetails=ui::sources[0] && !canRepair && !confirmGuard && !attemptedWrite;
         ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
+        ui::nav.quickDetails=ui::allowDetails && (!offerSd || usbReady);
+        ui::nav.enabled[ui::Devices]=ui::allowDetails;
+        ui::nav.enabled[ui::Retry]=ui::refresh;
+        ui::nav.enabled[ui::Reports]=canReport;
+        ui::nav.enabled[ui::Menus]=canScan;
+        ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
         ui::draw(ui::restart?"Exit and open Wii Check again.":
             restored?"Reopen Wii Check to finish.":
             canRepair && extra?"A: Restore extra menu files":
@@ -437,7 +446,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             playFinished?"Reopen Wii Check before Play.":
             play.issue && ui::allowDetails?"Check Project+ before Play. 1 / X: Details":
             usbReady && !attemptedWrite && !updateIssue?"Homebrew Channel > Brawl USB Test":
-            ui::verified && sdHint?sdHint:
+            ui::verified && sdHint && !(offerSd && usbReady)?sdHint:
             guardFailed?"Reopen Wii Check before Play.":
             launcherMissing?"Check Project+ on SD before Play.":
             updateIssue?"Review the update error before Play.":
@@ -446,6 +455,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             !sd?"Check SD and reopen Wii Check.":
             m.failures?"Restart Wii and run the check again.":
             "Check the messages above before Play.",true);
+        ui::nav.visible=false;
     };
     finish();
     bool options=false;
@@ -457,6 +467,33 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         // A simultaneous cancel must never confirm a write or enable reports.
         bool cancel=(w&WPAD_BUTTON_B) || (p&PAD_BUTTON_B);
         if(cancel) {w=WPAD_BUTTON_B;p=0;}
+        // Navigate only on the results screen. No row selection confirms a write.
+        if(!options && !confirmGuard && !confirmPlay && !canRepair && !attemptedWrite &&
+           !ui::details && canReport) {
+            bool up=(w&WPAD_BUTTON_UP)||(p&PAD_BUTTON_UP);
+            bool down=(w&WPAD_BUTTON_DOWN)||(p&PAD_BUTTON_DOWN);
+            bool accept=(w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A);
+            if((cancel && ui::nav.focus!=ui::Summary) || up || down) {
+                if(cancel) ui::nav.focus=ui::Summary;
+                else if(up!=down) ui::nav.move(up?-1:1);
+                finish();
+                VIDEO_WaitVSync();
+                continue;
+            }
+            if(accept && ui::nav.focus==ui::Summary && ui::nav.quickDetails) {
+                w=WPAD_BUTTON_1; p=0;
+            } else if(accept && ui::nav.focus!=ui::Summary) {
+                static const unsigned keys[]={0,WPAD_BUTTON_1,WPAD_BUTTON_MINUS,WPAD_BUTTON_B,WPAD_BUTTON_2};
+                w=keys[ui::nav.focus]; p=0;
+                cancel=w==WPAD_BUTTON_B;
+            }
+            // Keep the highlighted row and A in sync when an unused key is pressed.
+            if(cancel || accept ||
+               (ui::allowDetails && ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) ||
+               (canScan && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) ||
+               (canGuard && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))))
+                ui::nav.focus=ui::Summary;
+        }
         if(confirmPlay) {
             if(cancel) {
                 confirmPlay=false;
@@ -525,7 +562,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             ui::controls="B   Cancel      HOME / START   Exit";
             snprintf(ui::report,sizeof ui::report,"Update will exit to Homebrew.");
             ui::draw("A: Back up and replace launcher",true);
-        } else if(!play.issue && offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+        } else if(!play.issue && !usbReady && offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
             offerSd=false;
             attemptedWrite=true;
             ui::draw("Adding a separate SD test app...");
@@ -563,7 +600,9 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 ui::controls="B   Back      HOME / START   Exit";
                 snprintf(ui::report,sizeof ui::report,"2/Y: %s (online for 7 days)",playtrace::enabled()?"Stop Play logs":
                     usbprobe::eligible?"Add USB Test + logs":"Enable Play logs");
+                ui::nav.reports=true;
                 ui::draw(ui::consent?"A: Stop auto reports    1/X: Send issue":"A: Enable & send    1/X: Send issue",true);
+                ui::nav.reports=false;
             } else {ui::report[0]=0;finish();}
         } else if(options && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
             bool ok=playtrace::toggle();

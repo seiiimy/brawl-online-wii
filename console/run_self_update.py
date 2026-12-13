@@ -20,6 +20,7 @@ src=r"""
 using Byte=unsigned char;
 static Byte reply[512],key[1]={42};
 static unsigned Build=10,mode=0;
+namespace ui { void installScreen(){} }
 namespace wire {
 unsigned load(const Byte *p){return p[3];}
 bool valid(const Byte *k,const Byte*,unsigned){return *k==42;}

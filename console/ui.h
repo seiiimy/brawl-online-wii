@@ -51,7 +51,20 @@ static bool verified=false;
 static bool consent=false,details=false,allowDetails=false;
 static const char *boot="Launcher / loader";
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
+enum PageId { Summary, Devices, Retry, Reports, Menus, PageCount };
+struct Navigation {
+    int focus=Summary;
+    bool enabled[PageCount]={true};
+    bool visible=false,reports=false,quickDetails=false;
+    void move(int direction) {
+        do {focus=(focus+direction+PageCount)%PageCount;} while(!enabled[focus]);
+    }
+};
+static Navigation nav;
 static int percent=-1;
+static const char* download=nullptr;
+static bool installing=false;
+static unsigned receivedBytes,totalBytes;
 static char report[96];
 static const char* savedMethod="Load Method: Unknown";
 static const char* guardHint=nullptr;
@@ -108,51 +121,98 @@ static void draw(const char* action,bool done=false) {
     char version[26];
     snprintf(version,sizeof version,"Wii Check %u",Build);
     line(25,114,version,184,false,155);
-    frame(18,155,136,40,true);
-    line(31,165,details?"Details":"Setup",252,false,155);
-    if(done && refresh) {
-        line(25,226,"Check now",233,false,155);
-        line(25,248,"Press - or L",233,false,155);
-    }
-    line(25,287,"Auto updates",220,false,155);
-    line(25,309,"On launch",178,false,155);
-    line(25,344,"Tester reports",220,false,155);
-    line(25,366,consent?"On":"Off",178,false,155);
-    line(188,27,"Project+   /   Wii",233,true);
-    line(188,59,!done?"Keep the SD inserted until the check finishes.":
-        context?context:restart?"Update installed. Restart Wii Check.":
-        guardHint?guardHint:verified?"Project+ update prompt? Choose No.":
-        "Read the results below.",205);
-    const char* names[]={done && sources[0]?savedMethod:"Rollback timing","Update service","Game update"};
-    const char* messages[]={done && sources[0]?sources:diag,pc,game};
-    if(done && allowDetails) line(25,198,details?"B   Back":"1 / X   Details",220,false,155);
-    if(details) {
-        box(180,20,460,72,Page);
-        line(188,27,"Before Play",233,true);
-        line(188,59,"Local checks only. Game launch untested.",205);
-        names[0]="SD image"; names[1]="USB image"; names[2]=boot;
-        messages[0]=sdInfo; messages[1]=usbInfo; messages[2]=loader;
-    }
-    for(int k=0;k<3;k++) {
-        int y=93+71*k;
-        frame(186,y,428,64);
-        line(201,y+8,names[k],182);
-        line(201,y+31,messages[k][0]?messages[k]:done?"Not checked":"Waiting");
-    }
-    frame(186,311,428,44,done);
-    line(201,322,action,252,false,600);
-    if(percent>=0) {
-        box(190,365,420,9,Panel);
-        box(190,365,420*percent/100,9,Mint);
-        line(188,383,"Keep power on and SD inserted.",206);
-    } else if(details) {
-        line(188,365,"B   Back      HOME / START   Exit",206);
-        line(188,389,savedMethod,215);
+    const char *rows[]={"Overview","Details","Check now","Reports","Menu files"};
+    const char *tips[]={"","A   View SD, USB and launcher","A   Check for updates again",
+        "A   Open report settings","A   Scan optional menu files"};
+    bool browsing=done && nav.visible;
+    if(browsing) {
+        int y=148;
+        for(int i=0;i<PageCount;i++) {
+            if(!nav.enabled[i]) continue;
+            if(i==nav.focus) frame(18,y,138,39,true);
+            line(31,y+9,rows[i],i==nav.focus?252:219,false,150);
+            y+=44;
+        }
+        line(25,380,"Up / Down",207,false,154);
     } else {
-        line(188,365,done?(controls?controls:"HOME / START   Exit"):"Please wait. Keep power on.",206);
-        if(done && report[0]) line(188,389,report,215);
-        else if(done && usbAutoMiss) line(188,389,"Auto may miss USB. Try USB mode.",215);
-        else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
+        frame(18,155,138,40,true);
+        line(31,165,percent>=0?"Download":details?"Details":nav.reports?"Reports":
+             done?"Overview":"Wii Check",252,false,150);
+        if(done && refresh && !details && !nav.reports) line(25,219,"- / L   Retry",222,false,155);
+        line(25,323,"Auto updates",215,false,155);
+        line(25,348,"On launch",180,false,155);
+    }
+    if(percent>=0) {
+        bool complete=percent==100;
+        line(188,30,download?download:"Menu files",246,true);
+        line(188,63,installing?"Installing verified Wii Check...":complete?"Download complete. Checking data...":"Downloading to Wii",204);
+        frame(186,108,428,184);
+        char pct[12],size[64];
+        snprintf(pct,sizeof pct,"%d%%",percent);
+        if(download) snprintf(size,sizeof size,"%u / %u KiB",
+            receivedBytes==totalBytes?(totalBytes+1023)/1024:receivedBytes/1024,(totalBytes+1023)/1024);
+        // Render a double-size percentage using the installed theme.
+        int width=widthOf(pct,true);
+        int left=400-width;
+        line(left,126,pct,252,true,600);
+        for(int j=29;j>=0;j--) {
+            unsigned char tmp[190];
+            int n=width+20;
+            memcpy(tmp,gray[126+j]+left,n);
+            for(int i=0;i<n;i++) {
+                int x=left+i*2,y=126+j*2;
+                gray[y][x]=gray[y][x+1]=gray[y+1][x]=gray[y+1][x+1]=tmp[i];
+            }
+        }
+        box(208,202,384,16,Panel+12);
+        box(208,202,384*percent/100,16,Mint+12);
+        const char *amount=download?size:game;
+        int x=400-widthOf(amount,false)/2;
+        line(x<203?203:x,239,amount,240,false,596);
+        const char *steps[]={"Download","Verify","Install"};
+        for(int i=0;i<3;i++) {
+            int x=186+i*146;
+            bool active=i==(installing?2:complete?1:0);
+            box(x,318,136,4,active?Mint+18:Panel+13);
+            line(x+9,332,steps[i],active?252:180,false,x+135);
+        }
+        line(188,382,"Keep the Wii on and the SD inserted.",230);
+    } else if(!done) {
+        line(188,34,"Project+   /   Wii",240,true);
+        frame(186,139,428,128);
+        line(205,168,action,250,true,595);
+        line(205,210,"Keep the Wii on and the SD inserted.",211,false,595);
+    } else {
+        bool reports=nav.reports;
+        bool focus=browsing && nav.focus!=Summary;
+        line(188,27,details?"Before Play":reports?"Reports":"Project+   /   Wii",242,true);
+        line(188,58,details?"Local checks only. Game launch untested.":
+            context?context:restart?"Update installed. Restart Wii Check.":
+            guardHint?guardHint:verified?"Auto updates on launch":"Check the results below.",207);
+        const char* names[]={sources[0]?savedMethod:"Rollback timing","Updates","Game files"};
+        const char* messages[]={sources[0]?sources:diag,pc,game};
+        if(details) {
+            names[0]="SD image"; names[1]="USB image"; names[2]=boot;
+            messages[0]=sdInfo; messages[1]=usbInfo; messages[2]=loader;
+        } else if(reports) {
+            names[0]="Tester reports"; names[1]="Play diagnostics"; names[2]="Report a problem";
+            messages[0]=consent?"A   Turn off automatic reports":"A   Enable and send a report";
+            messages[1]=report; messages[2]="1 / X   Send one issue report";
+        }
+        for(int k=0;k<3;k++) {
+            int y=93+71*k;
+            frame(186,y,428,64);
+            line(201,y+8,names[k],190,false,600);
+            line(201,y+31,messages[k][0]?messages[k]:"Not checked",245,false,600);
+        }
+        frame(186,311,428,44,!focus);
+        line(201,322,reports?"B   Back":focus?tips[nav.focus]:action,252,false,600);
+        line(188,365,details || focus?"B   Back      HOME / START   Exit":
+            reports?"HOME / START   Exit":browsing?(nav.quickDetails?"A   Details      HOME / START   Exit":"HOME / START   Exit"):
+            controls?controls:"HOME / START   Exit",221);
+        if(details) line(188,389,savedMethod,215);
+        else if(!reports && report[0]) line(188,389,report,213);
+        else if(!reports && usbAutoMiss) line(188,389,"Auto may miss USB. Try USB mode.",215);
     }
     box(0,420,640,60,Paper);
     box(0,420,640,1,Paper+34);
@@ -172,17 +232,27 @@ static void draw(const char* action,bool done=false) {
     DCFlushRange(target,stride*height*2);
 }
 // Limit redraws on slower consoles. Count bytes received, including the envelope.
-static void progress(unsigned received,unsigned total,unsigned &last) {
+static void progress(unsigned received,unsigned total,unsigned &last,const char *item="Wii Check") {
     if(!total || received>total) return;
     unsigned value=unsigned(100ull*received/total);
-    if(value<100 && value<last+10) return;
+    if(received && value<100 && value<last+5) return;
     last=value;
     percent=int(value);
-    char action[64];
-    snprintf(action,sizeof action,"Download %u%%   %u / %u KB",value,
-             (received+1023)/1024,(total+1023)/1024);
-    draw(value==100?"Received. Verifying update...":action);
+    download=item;
+    receivedBytes=received;
+    totalBytes=total;
+    draw("Downloading...");
+    download=nullptr;
     percent=-1;
+}
+static inline void installScreen() {
+    installing=true;
+    percent=100;
+    download="Wii Check";
+    draw("Installing...");
+    download=nullptr;
+    percent=-1;
+    installing=false;
 }
 static void note(bool isGame,const char* text) {
     snprintf(isGame?game:pc,100,"%s",text);
