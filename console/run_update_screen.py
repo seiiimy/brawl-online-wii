@@ -19,6 +19,9 @@ Byte reply[64]={},channel[32]={};
 namespace bench { struct Metrics {unsigned count=120,savePeak=0,loadPeak=0,failures=0;}; }
 namespace media { enum { None }; int sdState=0; }
 namespace ui {
+""" + (lambda ui:ui[ui.index("enum PageId"):ui.index("static int percent")])(
+    Path(__file__).with_name("ui.h").read_text(encoding="utf8")) + r"""
+
 bool details,allowDetails,verified,usbAutoMiss,refresh,restart,consent=true;
 char game[100],pc[100],sources[96],report[96];
 const char *context,*controls,*guardHint,*autoInfo="Auto";
@@ -31,7 +34,7 @@ const char *app="app",*backup="backup",*fixed="";
 bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6;}
 bool install(){assert(mode==8);return false;} bool recover(){return mode==5;}
 }
-namespace sdlaunch {bool install(){assert(false);return false;}}
+namespace sdlaunch {int writes=0;bool install(){assert(mode==7);++writes;return true;}}
 namespace repair {
 struct Plan {const char *reason=nullptr,*blocked=nullptr; unsigned missing=0,bytes=512;bool ready(){return missing>0;}};
 Plan inspect(bool){Plan p;p.missing=1;return p;} const char *run(Plan){assert(false);return "";}
@@ -70,12 +73,12 @@ void findMedia(){
 const char *checkMenus(){return nullptr;}
 void syncLab(const bench::Metrics&,bool=false){++lan;}
 void sendDiagnostic(const bench::Metrics&,unsigned){++reports;}
-enum {WPAD_BUTTON_HOME=1,WPAD_BUTTON_MINUS=2,WPAD_BUTTON_PLUS=4,WPAD_BUTTON_A=8,
+enum {WPAD_BUTTON_UP=128, WPAD_BUTTON_DOWN=256, PAD_BUTTON_UP=128,PAD_BUTTON_DOWN=256,WPAD_BUTTON_HOME=1,WPAD_BUTTON_MINUS=2,WPAD_BUTTON_PLUS=4,WPAD_BUTTON_A=8,
 WPAD_BUTTON_B=16,WPAD_BUTTON_1=32,WPAD_BUTTON_2=64,PAD_BUTTON_START=1,
 PAD_TRIGGER_L=2,PAD_TRIGGER_Z=4,PAD_BUTTON_A=8,PAD_BUTTON_B=16,PAD_BUTTON_X=32,PAD_BUTTON_Y=64};
 void VIDEO_WaitVSync(){} void WPAD_ScanPads(){} void PAD_ScanPads(){}
-unsigned WPAD_ButtonsDown(int){assert(indexKey<6);return buttons[indexKey]&255;}
-unsigned PAD_ButtonsDown(int){return buttons[indexKey++]>>8;}
+unsigned WPAD_ButtonsDown(int){assert(indexKey<6);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
+unsigned PAD_ButtonsDown(int){unsigned k=buttons[indexKey++];return ((k>>8)&255)|((k>>9)&768);}
 """
 tests=r"""
 static bool run(unsigned state,unsigned a,unsigned b=1,unsigned c=1,bool first=false){
@@ -113,11 +116,29 @@ int main(){
     assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
     assert(!run(8,4,8,1) && strstr(ui::action,"before Play"));
     assert(!run(9,1) && strstr(ui::action,"update error"));
-    assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Details"));
+    assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Game info"));
     assert(!run(10,32,8,1) && ui::details);
     assert(!run(11,32,8,8|16) && !playcheck::restores);
     assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
     assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
+    assert(!run(0,8,1) && ui::details);
+    assert(run(0,1<<16,8,1));
+    assert(run(0,1<<17,8<<8));
+    assert(!run(0,128,1<<18,8) && indexKey==3);
+    assert(!run(0,128,8,1) && indexKey==2);
+    assert(!sdlaunch::writes);
+    assert(!run(7,128,128,8) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
+    assert(!run(7,8,1) && ui::details && sdlaunch::writes==1);
+    assert(!run(0,128<<8,8<<8) && indexKey==2);
+    assert(!run(0,32,4) && strstr(ui::controls,"Cancel"));
+    assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
+    assert(!run(0,128,128,8) && strstr(ui::action,"Restore"));
+    assert(!run(0,1<<16,1<<16,8) && strstr(ui::controls,"Back"));
+    unsigned before=reports;
+    assert(!run(0,16,1<<16,8) && reports==before+1);
+    assert(!run(0,16<<8,1<<17,8<<8) && reports==before+2);
+    assert(!run(0,16,128,8) && reports==before+3);
+    assert(!run(0,(1<<16)|8,1) && !ui::details);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }
 """

@@ -36,8 +36,8 @@ static void initPalette() {
 }
 static Yuv sample(int x,int y) {
     Yuv pixel=palette[y>=420?60:y/7][gray[y][x]];
-    if(x>=26 && x<74 && y>=28 && y<76) {
-        const auto* p=pixels+((y-28)*192+(x-26)*2)*4;
+    if(x>=40 && x<88 && y>=28 && y<76) {
+        const auto* p=pixels+((y-28)*192+(x-40)*2)*4;
         auto logo=color(p[0],p[1],p[2]);
         pixel.y+=(int(logo.y)-pixel.y)*p[3]/255;
         pixel.u+=(int(logo.u)-pixel.u)*p[3]/255;
@@ -47,11 +47,25 @@ static Yuv sample(int x,int y) {
 }
 static char sources[96],diag[96],pc[100],game[100];
 static bool restart=false,refresh=false,usbAutoMiss=false;
-static bool verified=false;
+static bool verified=false,homebrewWarning=false;
 static bool consent=false,details=false,allowDetails=false;
 static const char *boot="Launcher / loader";
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
+enum PageId { Summary, Retry, Reports, Menus, SdTest, Exit, PageCount };
+struct Navigation {
+    int focus=Summary;
+    bool enabled[PageCount]={true};
+    bool visible=false,reports=false;
+    int reportRow=0;
+    void move(int direction) {
+        do {focus=(focus+direction+PageCount)%PageCount;} while(!enabled[focus]);
+    }
+};
+static Navigation nav;
 static int percent=-1;
+static const char* download=nullptr;
+static bool installing=false;
+static unsigned receivedBytes,totalBytes;
 static char report[96];
 static const char* savedMethod="Load Method: Unknown";
 static const char* guardHint=nullptr;
@@ -93,71 +107,115 @@ static void line(int x,int y,const char* s,int fg=233,bool big=false,int right=6
         x=start+(advance*fit)/width;
     }
 }
-static void frame(int x,int y,int w,int h,bool selected=false) {
-    int base=selected?Mint:Panel;
-    box(x,y,w,h,Panel);
-    box(x+1,y+1,w-2,h-2,base+(selected?32:18));
-    box(x+2,y+2,w-4,h-4,base);
-    if(selected) box(x+1,y+2,4,h-4,Mint+51);
+static void rounded(int x,int y,int w,int h,int color) {
+    const int corner[]={7,5,3,2,2,1,1,0};
+    for(int j=0;j<h;j++) {
+        int d=j<h-1-j?j:h-1-j;
+        int pad=d<8?corner[d]:0;
+        if(w>pad*2) box(x+pad,y+j,w-2*pad,1,color);
+    }
+}
+static void centre(int y,const char *s,int fg=240,bool big=false) {
+    if(big && widthOf(s,true)>550) big=false;
+    int x=(640-widthOf(s,big))/2;
+    line(x<45?45:x,y,s,fg,big,595);
+}
+static void row(int y,const char *title,const char *hint,bool focus,bool compact=false) {
+    int h=compact?40:50;
+    rounded(40,y,560,h,focus?Mint+25:Panel+1);
+    if(focus) rounded(42,y+2,556,h-4,Mint);
+    if(compact) {
+        line(58,y+9,title,250,false,250);
+        line(257,y+9,hint,focus?242:190,false,576);
+    } else {
+        line(58,y+1,title,252,true,570);
+        line(58,y+26,hint,focus?236:185,false,576);
+    }
+    if(focus) line(578,y+(h-21)/2,">",252,false,596);
 }
 static void draw(const char* action,bool done=false) {
     initPalette();
     memset(gray,Page,sizeof gray);
-    box(0,0,170,420,Paper);
-    line(25,83,"Brawl Online",233,!themed,155);
-    char version[26];
+    char version[40];
     snprintf(version,sizeof version,"Wii Check %u",Build);
-    line(25,114,version,184,false,155);
-    frame(18,155,136,40,true);
-    line(31,165,details?"Details":"Setup",252,false,155);
-    if(done && refresh) {
-        line(25,226,"Check now",233,false,155);
-        line(25,248,"Press - or L",233,false,155);
-    }
-    line(25,287,"Auto updates",220,false,155);
-    line(25,309,"On launch",178,false,155);
-    line(25,344,"Tester reports",220,false,155);
-    line(25,366,consent?"On":"Off",178,false,155);
-    line(188,27,"Project+   /   Wii",233,true);
-    line(188,59,!done?"Keep the SD inserted until the check finishes.":
-        context?context:restart?"Update installed. Restart Wii Check.":
-        guardHint?guardHint:verified?"Project+ update prompt? Choose No.":
-        "Read the results below.",205);
-    const char* names[]={done && sources[0]?savedMethod:"Rollback timing","Update service","Game update"};
-    const char* messages[]={done && sources[0]?sources:diag,pc,game};
-    if(done && allowDetails) line(25,198,details?"B   Back":"1 / X   Details",220,false,155);
-    if(details) {
-        box(180,20,460,72,Page);
-        line(188,27,"Before Play",233,true);
-        line(188,59,"Local checks only. Game launch untested.",205);
-        names[0]="SD image"; names[1]="USB image"; names[2]=boot;
-        messages[0]=sdInfo; messages[1]=usbInfo; messages[2]=loader;
-    }
-    for(int k=0;k<3;k++) {
-        int y=93+71*k;
-        frame(186,y,428,64);
-        line(201,y+8,names[k],182);
-        line(201,y+31,messages[k][0]?messages[k]:done?"Not checked":"Waiting");
-    }
-    frame(186,311,428,44,done);
-    line(201,322,action,252,false,600);
+    line(102,20,"Brawl Online",252,true,425);
+    line(103,52,"Project+   /   Wii",197,false,410);
+    int vx=600-widthOf(version,false);
+    line(vx<428?428:vx,36,version,238,false,600);
+    box(40,88,560,2,Mint+16);
+    const char *footer="Please wait. Keep power on and SD inserted.";
     if(percent>=0) {
-        box(190,365,420,9,Panel);
-        box(190,365,420*percent/100,9,Mint);
-        line(188,383,"Keep power on and SD inserted.",206);
+        bool complete=percent==100;
+        centre(113,download?download:"Menu files",245,true);
+        char pct[12],size[64];
+        snprintf(pct,sizeof pct,"%d%%",percent);
+        if(download) snprintf(size,sizeof size,"%u / %u KiB",
+            receivedBytes==totalBytes?(totalBytes+1023)/1024:receivedBytes/1024,(totalBytes+1023)/1024);
+        int width=widthOf(pct,true);
+        int left=320-width;
+        line(left,157,pct,252,true,580);
+        for(int j=29;j>=0;j--) {
+            unsigned char tmp[130];
+            int n=width+20;
+            memcpy(tmp,gray[157+j]+left,n);
+            for(int i=0;i<n;i++) {
+                int x=left+i*2,y=157+j*2;
+                gray[y][x]=gray[y][x+1]=gray[y+1][x]=gray[y+1][x+1]=tmp[i];
+            }
+        }
+        rounded(84,229,472,20,Panel+6);
+        int fill=472*percent/100;
+        if(fill) rounded(84,229,fill,20,Mint+14);
+        centre(262,download?size:game);
+        centre(315,installing?"Installing verified Wii Check...":complete?"Verifying download...":"Downloading...",244,true);
+        if(!installing) centre(357,"Files are checked before installation.",192);
+    } else if(!done) {
+        centre(207,action,250,true);
+    } else if(nav.visible) {
+        const char *titles[]={"Game info","Check for updates","Reports","Menu files","SD test","Exit to Homebrew Channel"};
+        const char *hints[]={"Check your SD, USB and Project+ files",pc,
+            "Choose what to share or report a problem","Check for missing menu files",
+            "Add a separate test app to Homebrew", "Return to your list of apps"};
+        int count=0;
+        for(bool e:nav.enabled) if(e) ++count;
+        int y=104;
+        for(int i=0;i<PageCount;++i) if(nav.enabled[i]) {
+            row(y,titles[i],hints[i][0]?hints[i]:"Check online",i==nav.focus,count>5);
+            y+=count>5?45:55;
+        }
+        line(43,380,action,249,false,600);
+        const char* status=report[0]?report:homebrewWarning?"Homebrew label pending. Check SD space and files.":usbAutoMiss?"Auto may miss USB. Try USB mode.":
+            !refresh && pc[0]?pc:game[0]?game:sources;
+        line(43,403,status,205,false,600);
+        footer="Up / Down   Move       A   Select       HOME / START   Exit";
+    } else if(nav.reports) {
+        centre(105,"Reports",248,true);
+        row(150,"Tester reports",consent?"On   /   Select to stop":"Off   /   Select to enable and send",nav.reportRow==0);
+        row(207,"Report a problem","Send one issue report",nav.reportRow==1);
+        centre(344,context?context:"Reports are optional.",210);
+        footer="Up / Down   Move       A   Select       B   Back";
     } else if(details) {
-        line(188,365,"B   Back      HOME / START   Exit",206);
-        line(188,389,savedMethod,215);
+        centre(101,savedMethod,242,true);
+        row(138,"SD",sdInfo,false);
+        row(194,"USB",usbInfo,false);
+        row(250,boot,loader,false);
+        centre(318,action,250);
+        centre(350,guardHint?guardHint:"Local files only. Game launch untested.",202);
+        centre(377,sources,196);
+        centre(405,"Brawl Online by sarahkittyy    /    Wii port by Hero88go and Seimy",188);
+        footer="B   Back       HOME / START   Exit";
     } else {
-        line(188,365,done?(controls?controls:"HOME / START   Exit"):"Please wait. Keep power on.",206);
-        if(done && report[0]) line(188,389,report,215);
-        else if(done && usbAutoMiss) line(188,389,"Auto may miss USB. Try USB mode.",215);
-        else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
+        centre(111,restart?"Update installed":context?context:"Wii Check",245,true);
+        row(162,"Updates",pc[0]?pc:"Not checked",false);
+        row(218,"Game files",game[0]?game:"Not checked",false);
+        rounded(40,294,560,52,Mint);
+        centre(309,action,252);
+        centre(362,report[0]?report:guardHint?guardHint:"",212);
+        footer=controls?controls:"HOME / START   Exit";
     }
-    box(0,420,640,60,Paper);
-    box(0,420,640,1,Paper+34);
-    line(25,431,"Brawl Online by sarahkittyy",225,false,306);
-    line(322,431,"Wii port by Hero88go and Seimy",225);
+    box(0,434,640,46,Paper);
+    box(0,434,640,1,Mint+5);
+    centre(441,footer,227);
     // YUYV 4:2:2 shares U and V across two adjacent pixels. Use both
     // colors for the pair so high-contrast glyphs do not get colored edges.
     if(!target || stride<=0 || height<=0 || (stride&1)) return;
@@ -172,17 +230,27 @@ static void draw(const char* action,bool done=false) {
     DCFlushRange(target,stride*height*2);
 }
 // Limit redraws on slower consoles. Count bytes received, including the envelope.
-static void progress(unsigned received,unsigned total,unsigned &last) {
+static void progress(unsigned received,unsigned total,unsigned &last,const char *item="Wii Check") {
     if(!total || received>total) return;
     unsigned value=unsigned(100ull*received/total);
-    if(value<100 && value<last+10) return;
+    if(received && value<100 && value<last+5) return;
     last=value;
     percent=int(value);
-    char action[64];
-    snprintf(action,sizeof action,"Download %u%%   %u / %u KB",value,
-             (received+1023)/1024,(total+1023)/1024);
-    draw(value==100?"Received. Verifying update...":action);
+    download=item;
+    receivedBytes=received;
+    totalBytes=total;
+    draw("Downloading...");
+    download=nullptr;
     percent=-1;
+}
+static inline void installScreen() {
+    installing=true;
+    percent=100;
+    download="Wii Check";
+    draw("Installing...");
+    download=nullptr;
+    percent=-1;
+    installing=false;
 }
 static void note(bool isGame,const char* text) {
     snprintf(isGame?game:pc,100,"%s",text);
