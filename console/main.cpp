@@ -8,6 +8,7 @@
 #include <fcntl.h>
 #include <malloc.h>
 #include "media.h"
+#include "load_method.h"
 #include "bench.h"
 #include "wire.h"
 
@@ -282,19 +283,22 @@ static bool offerSd=false;
 static const char* sdHint=nullptr;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
+    auto method=loadmethod::scan();
+    ui::savedMethod=loadmethod::heading;
     int sdBudget=512,usbBudget=512;
     media::Scan sdInfo,usbInfo;
     auto card=media::scan("sd:/",sdBudget,sdInfo);
     ui::draw("Reading USB headers and part sizes...");
     auto drive=media::scan("usb:/",usbBudget,usbInfo);
-    ui::usbAutoMiss=drive==media::US && !usbInfo.autoName && !usbInfo.partial;
+    ui::usbAutoMiss=loadmethod::suggestUsb(method,usbInfo.copies,usbInfo.sizesOk,
+                                          usbInfo.partial,usbInfo.autoName);
     ui::sdInfo=sdInfo.summary(card);
     ui::usbInfo=usbInfo.summary(drive);
     bool loaderOk=matches(sdlaunch::source,sdlaunch::loaderHash);
     ui::loader=guard::absent(guard::app)?"Launcher missing":
         loaderOk?"3.2.1 loader matches":"Loader missing or changed";
-    ui::autoInfo=usbInfo.partial?"USB scan incomplete":usbInfo.autoName?"USB name matches Auto filter":
-        media::autoHint("usb:/wbfs")==media::NameFound?"Auto name without matching US image":"No matching US image for Auto";
+    ui::autoInfo=loadmethod::guidance(method,usbInfo.copies,usbInfo.sizesOk,
+                                      usbInfo.partial,usbInfo.autoName);
     const char *disc=discPresence();
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);

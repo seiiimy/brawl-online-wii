@@ -15,7 +15,7 @@ static const char *label(Result r) {
 // The launcher in worker/launcher_delta.py uses these top-level, case-sensitive
 // name hints in Auto mode. A Wii header alone does not select USB in Auto.
 enum AutoHint { NoName, NameFound, Unreadable };
-static AutoHint autoHint(const char *folder) {
+static inline AutoHint autoHint(const char *folder) {
     DIR *d=opendir(folder);
     if(!d) return errno==ENOENT?NoName:Unreadable;
     AutoHint hint=Unreadable;

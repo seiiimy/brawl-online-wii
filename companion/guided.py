@@ -25,7 +25,7 @@ def validate_target(root,expected,usb):
         for p in (config,config.parent,config.parent.parent):
             snapshots.check_path(p)
         if config.stat().st_size>65536:
-            raise ValueError("Unexpected Project+ settings. Leave this card intact and try a spare SD.")
+            raise ValueError("Unexpected Project+ settings. Keep the files intact and check your backup.")
         method=ET.parse(config).findtext("./launcher/config/global/loadMethod","").strip().lower()
         if method not in ("auto","usb" if usb else "disc"):
             raise ValueError("The existing Project+ launcher settings don't match your game. Choose Auto in Project+. Your settings were kept.")
@@ -165,11 +165,11 @@ class Guide:
         return b
     def home(self):
         self.clear()
-        self.line("Set up your Wii",20)
-        self.line("Have Brawl on SD? Open Wii Check 10 on the Wii for the split WBFS test. For USB or disc, use setup below.",10)
-        self.button("Find Brawl on SD / USB (read only)",self.find_game)
-        self.usb_button=self.button("Brawl is on USB   -   Set up my SD",lambda:self.select(True),True)
-        self.button("I use a Brawl disc",lambda:self.select(False))
+        self.line("1   /   Where is Brawl?",20)
+        self.line("Already set up? Open Brawl Online Wii Check on your Wii. Updates download automatically.",10)
+        self.button("Find my game on SD or USB",self.find_game)
+        self.usb_button=self.button("USB drive   /   Set up SD card",lambda:self.select(True),True)
+        self.button("Brawl disc   /   Set up SD card",lambda:self.select(False))
         self.button("Already paired   -   Connect without an SD reader",lambda:self.connect())
         self.button("Recover files from a PC backup",self.recovery)
         self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
@@ -252,7 +252,7 @@ class Guide:
     def select(self,usb):
         self.clear()
         self.usb=usb
-        self.line("1   /   Choose your SD card",18)
+        self.line("2   /   Choose your SD card",18)
         self.line("Leave Brawl on USB in the Wii. Put only the SD in this PC." if usb else "Leave your disc in the Wii. Put the SD in this PC.")
         self.drives=cards()
         self.choice=ttk.Combobox(self.panel,state="readonly",values=[label for _,label in self.drives])
@@ -390,8 +390,8 @@ class Guide:
                 self.bar.pack_forget()
                 self.title.configure(text="3   /   Safely eject the SD now" if args[0] else "Ready for Wii Check")
                 self.stage.configure(text=("Put the SD back in your Wii. " if args[0] else "")+"Open Homebrew Channel, then Brawl Online Wii Check. Keep this app open only if upgrading an older checker.")
-                self.hint.configure(text="After a checker update, reopen Wii Check. Wait for plugin verification before opening Project+ Launcher. Choose Play.")
-                self.footer.configure(text="Choose No for Project+ updates or Wiimmfi. Both 3.2.1 packages display 3.2 in the launcher. Expect WITH FRIENDS and WITH ANYONE.")
+                self.hint.configure(text="Reopen Wii Check after each update. When current, use minus or GameCube L to check again.")
+                self.footer.configure(text="Use Wii Check for updates. Skip Project+ Update. This test verifies menus only.")
             elif event=="feed":
                 game=int.from_bytes(self.server.game[4:8],"big")
                 status=f"Wii Check {self.server.checker[0]}   /   Game {game}   /   "

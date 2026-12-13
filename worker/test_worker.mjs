@@ -4,7 +4,7 @@ import {webcrypto} from "node:crypto";
 import assert from "node:assert/strict";
 const channel=webcrypto.getRandomValues(new Uint8Array(32));
 const key=await webcrypto.subtle.importKey("raw",channel,{name:"HMAC",hash:"SHA-256"},false,["sign","verify"]);
-const source=readFileSync("worker.js","utf8").replace(/^import .*;$/gm,"").replace("export default {","return {");
+const source=readFileSync("worker.js","utf8").replace(/^import .*;$/gm,"").replace("export {WiiPublisher};","").replace("export default {","return {");
 const pack=Uint8Array.of(0,0,0,0,0,0,0,7,42,43).buffer;
 const handler=new Function("crypto","channel","checker","game","launcher","prep","prepClient","repairPart",source)(
   webcrypto,channel,pack,pack,pack,pack,channel,async(id,pos)=>{

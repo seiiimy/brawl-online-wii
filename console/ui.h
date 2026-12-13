@@ -11,6 +11,7 @@ static bool consent=false,details=false,allowDetails=false;
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
 static int percent=-1;
 static char report[96];
+static const char* savedMethod="Load Method: Unknown";
 static const char* guardHint=nullptr;
 static unsigned char custom[190][751];
 static bool themed=false;
@@ -43,18 +44,18 @@ static void draw(const char* action,bool done=false) {
     box(18,157,134,36,115);
     box(20,159,130,32,75);
     box(20,159,3,32,215);
-    line(31,165,"Setup");
+    line(31,165,"Wii updates");
     if(done && refresh) {
-        line(25,226,"- / L",233);
-        line(25,248,"Check now",233);
+        line(25,226,"Check now",233);
+        line(25,248,"Press - or L",233);
     }
     line(25,287,"Auto updates",220);
     line(25,309,"On launch",178);
     line(25,344,"Tester reports",220);
     line(25,366,consent?"On":"Off",178);
-    line(188,27,"Project+   /   Wii",233,true);
+    line(188,27,done && sources[0]?savedMethod:"Project+   /   Wii",233,true);
     line(188,59,done && guardHint?guardHint:done && verified?"Project+ update prompt? Choose No.":"Keep the SD inserted until the check finishes.",205);
-    const char* names[]={done && sources[0]?"Brawl headers / disc presence":"Rollback timing","Online / PC updates","Installed plugin"};
+    const char* names[]={done && sources[0]?"1. Find Brawl":"Rollback timing","2. Check for updates","3. Verify game"};
     const char* messages[]={done && sources[0]?sources:diag,pc,game};
     if(done && allowDetails) line(25,198,details?"B   Back":"1 / X   Details",220);
     if(details) {
@@ -82,7 +83,7 @@ static void draw(const char* action,bool done=false) {
         line(188,383,"Keep power on and SD inserted.",206);
     } else if(details) {
         line(188,365,"B   Back      HOME / START   Exit",206);
-        line(188,389,"Black screen? Compare Auto and USB.",215);
+        line(188,389,savedMethod,215);
     } else {
         line(188,365,done?(showScan && !report[0]?"HOME/START Exit   B Reports   2/Y Menus":"HOME / START   Exit       B   Report options"):"Please wait. Keep power on.",206);
         if(report[0]) line(188,389,report,215);

@@ -1,3 +1,5 @@
+import {publish,WiiPublisher} from "./publisher.mjs";
+export {WiiPublisher};
 import {repairPart} from "./repair.mjs";
 // Neither the pairing key nor the release signing key is a server credential.
 import channel from "./channel.bin";
@@ -13,6 +15,7 @@ const deny=()=>new Response(null,{status:404});
 export default {
   async fetch(req,env) {
     const url=new URL(req.url);
+    if(url.protocol==="https:" && url.pathname.startsWith("/release/")) return publish(req,env,channel);
     if(url.protocol!=="https:" || !["/v1","/prep"].includes(url.pathname) || req.method!=="POST" ||
        req.headers.get("content-length")!=="64") return deny();
     const msg=new Uint8Array(await req.arrayBuffer());
@@ -43,7 +46,13 @@ export default {
       await env.REPORTS.put("report-"+id,JSON.stringify({version,build,count,failures,reason,at:new Date().toISOString()}),{expirationTtl:2592000});
     } else {
       if(!["BWU1","BWG1"].includes(kind) || msg.slice(16,32).some(Boolean)) return deny();
-      const pack=kind==="BWG1"?game:checker;
+      let pack=kind==="BWG1"?game:checker;
+      if(kind==="BWU1" && version>=11 && env.RELEASES) {
+        const store=env.RELEASES.get(env.RELEASES.idFromName("checker-v1"));
+        const res=await store.fetch("https://internal/current");
+        if(res.status===200) pack=await res.arrayBuffer();
+        else if(res.status!==204) return deny();
+      }
       offer=new DataView(pack).getUint32(4);
       if(offer>version) bytes=new Uint8Array(pack,8);
     }
