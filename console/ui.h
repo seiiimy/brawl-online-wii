@@ -6,7 +6,7 @@ static int stride,height;
 static unsigned char gray[480][640];
 static char sources[96],diag[96],pc[100],game[100];
 static bool restart=false;
-static bool verified=false;
+static bool verified=false,showScan=false;
 static bool consent=false;
 static char report[96];
 static unsigned char custom[190][751];
@@ -61,7 +61,7 @@ static void draw(const char* action,bool done=false) {
     box(188,313,426,40,145);
     box(190,315,422,36,done?100:58);
     line(201,322,action,244);
-    line(188,365,done?"HOME / START   Exit       B   Report options":"Checking online. No computer needed.",206);
+    line(188,365,done?(showScan && !report[0]?"HOME/START Exit   B Reports   2/Y Menus":"HOME / START   Exit       B   Report options"):"Checking online. No computer needed.",206);
     if(report[0]) line(188,389,report,215);
     else if(done && verified) line(188,389,"Wiimmfi prompt? Choose No. Send a photo.",215);
     box(0,420,640,60,31);
