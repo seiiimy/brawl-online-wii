@@ -11,7 +11,7 @@ const handler=new Function("crypto","channel","checker","game","launcher","prep"
     if(id!==3 || pos!==524288) throw Error("invalid part");
     return Uint8Array.of(7,8,9);
   });
-let reports=0;
+let reports=0,last;
 async function send(kind,version,words=[],bad=false,path="/v1"){
   const msg=new Uint8Array(64);
   msg.set(new TextEncoder().encode(kind));
@@ -22,7 +22,7 @@ async function send(kind,version,words=[],bad=false,path="/v1"){
   msg.set(new Uint8Array(await webcrypto.subtle.sign("HMAC",key,msg.slice(0,32))),32);
   if(bad)msg[63]^=1;
   const r=await handler.fetch(new Request("https://test.invalid"+path,{method:"POST",headers:{"content-length":"64"},body:msg}),
-    {REPORTS:{put:async()=>{reports++;}}});
+    {REPORTS:{put:async(...args)=>{reports++;last=args;}}});
   if(r.status===404)return null;
   if(path==="/prep")return r.status===204?204:[...new Uint8Array(await r.arrayBuffer())];
   assert.equal(r.status,200);
@@ -54,3 +54,19 @@ assert.deepEqual(await send("BWP2",6,[],false,"/prep"),[...new Uint8Array(pack)]
 assert.equal(await send("BWP2",7,[],false,"/prep"),204);
 assert.equal(await send("BWP2",6,[],true,"/prep"),null);
 assert.equal(await send("BWU1",6,[],false,"/prep"),null);
+
+for(let stage=1;stage<=13;stage++){
+  assert.deepEqual(await send("BPT1",1,[stage]),[stage]);
+  assert.match(last[0],/^play-[0-9a-f]{16}$/);
+  const data=JSON.parse(last[1]);
+  assert.deepEqual(Object.keys(data).sort(),["at","stage","version"]);
+  assert.equal(data.stage,stage);
+  assert.equal(last[2].expirationTtl,604800);
+}
+assert.equal(await send("BPT1",1,[0]),null);
+assert.equal(await send("BPT1",1,[14]),null);
+assert.equal(await send("BPT1",2,[1]),null);
+assert.equal(await send("BPT1",1,[1,1]),null);
+assert.equal(await send("BPT1",1,[1],true),null);
+assert.equal(reports,14);
+console.log("Play stage validation and retention passed");

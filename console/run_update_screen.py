@@ -56,6 +56,21 @@ bool matches(const char*,const char*){return true;}
 bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}
 bool installGame(unsigned,unsigned){return false;}
 unsigned gameVersion(){return 3;}
+namespace playtrace {
+bool active=false;
+bool enabled(){return active;}
+bool toggle(){active=!active;return true;}
+void upload(){}
+}
+namespace usbprobe {
+struct Baseline {};
+bool baseline(Baseline&){return true;}
+bool eligible=false;
+int installs=0;
+bool ready(){return installs>0;}
+bool arm(){++installs;return true;}
+void collect(){} void disarm(){}
+}
 namespace playcheck {
 const char *archived=guard::backup;
 enum Action {None,RestoreLoader,RestoreOriginal};
@@ -65,7 +80,7 @@ bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return 
 }
 playcheck::Result play;
 void findMedia(){
-    ui::sources[0]=1; offerSd=mode==7;
+    ui::sources[0]=1; offerSd=mode==7; usbprobe::eligible=mode==13;
     if(mode==10 || mode==11) play.issue="loader.dol missing";
     if(mode==11) play.action=playcheck::RestoreLoader;
     if(mode==12) play.action=playcheck::RestoreOriginal;
@@ -121,6 +136,12 @@ int main(){
     assert(!run(11,32,8,8|16) && !playcheck::restores);
     assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
     assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
+    assert(!run(0,16,64|16) && !playtrace::active);
+    assert(!run(0,16,64) && playtrace::active);
+    assert(!run(0,16<<8,64<<8) && !playtrace::active);
+    assert(!usbprobe::installs);
+    assert(!run(13,16,64) && usbprobe::installs==1 && strstr(ui::action,"USB Test"));
+    assert(!run(13,16,64) && !playtrace::active && usbprobe::installs==1);
     assert(!run(0,8,1) && ui::details);
     assert(run(0,1<<16,8,1));
     assert(run(0,1<<17,8<<8));
@@ -134,10 +155,10 @@ int main(){
     assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
     assert(!run(0,128,128,8) && strstr(ui::action,"Restore"));
     assert(!run(0,1<<16,1<<16,8) && strstr(ui::controls,"Back"));
+    assert(!run(0,16,1<<16,8) && playtrace::active);
+    assert(!run(0,16<<8,1<<17,8<<8) && !playtrace::active);
     unsigned before=reports;
-    assert(!run(0,16,1<<16,8) && reports==before+1);
-    assert(!run(0,16<<8,1<<17,8<<8) && reports==before+2);
-    assert(!run(0,16,128,8) && reports==before+3);
+    assert(!run(0,16,128,8) && reports==before+1);
     assert(!run(0,(1<<16)|8,1) && !ui::details);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
 }

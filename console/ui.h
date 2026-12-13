@@ -191,7 +191,8 @@ static void draw(const char* action,bool done=false) {
     } else if(nav.reports) {
         centre(105,"Reports",248,true);
         row(150,"Tester reports",consent?"On   /   Select to stop":"Off   /   Select to enable and send",nav.reportRow==0);
-        row(207,"Report a problem","Send one issue report",nav.reportRow==1);
+        row(207,"Play diagnostics",!strncmp(report,"2/Y: ",5)?report+5:report,nav.reportRow==1);
+        row(264,"Report a problem","Send one issue report",nav.reportRow==2);
         centre(344,context?context:"Reports are optional.",210);
         footer="Up / Down   Move       A   Select       B   Back";
     } else if(details) {

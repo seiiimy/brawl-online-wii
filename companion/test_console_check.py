@@ -47,9 +47,22 @@ class Check(unittest.TestCase):
             with self.assertRaises(ValueError):
                 install("8.8.8.8")
             folder=install()
+            from xml.etree import ElementTree
+            xml=ElementTree.parse(folder/"meta.xml")
+            self.assertEqual(xml.findtext("version"),str(c.VERSION))
+            icon=(folder/"icon.png").read_bytes()
+            self.assertEqual(icon[:8],b"\x89PNG\r\n\x1a\n")
+            self.assertEqual(struct.unpack(">II",icon[16:24]),(128,48))
+            self.assertEqual(icon,c.ICON)
+            import re
+            header=Path(__file__).resolve().parents[1]/"console"/"check_icon.h"
+            raw=bytes.fromhex("".join(re.findall(r"\\x([0-9a-fA-F]{2})",header.read_text())))
+            self.assertEqual(icon,raw)
+            (folder/"icon.png").write_bytes(b"existing icon")
             self.assertEqual((folder/"pair.bin").read_bytes()[-4:],bytes(4))
             (assets/"boot.dol").write_bytes(b"b"*500)
             install(logs=True)
+            self.assertEqual((folder/"icon.png").read_bytes(),b"existing icon")
             self.assertEqual((folder/"pair.bin").read_bytes()[-1],1)
             self.assertEqual((folder/"previous.dol").read_bytes(),b"a"*500)
             self.assertEqual((folder/"boot.dol").read_bytes(),b"b"*500)
