@@ -162,6 +162,11 @@ def live_corrections(log):
     return dict(predicted=len(costs),replayed=sum(bool(t) for t in costs),peakTicks=max(costs),port=port)
 
 
+def complete_set(raw,log,starts):
+    ends=re.findall(r"^Desktop end ([^\r\n]*)",raw,re.M)
+    return (starts>0 and len(ends)==starts and log.count("final frame=")==starts
+            and all(re.fullmatch(r"\S+ \d+ game set \d+ \d+\s*",end) for end in ends))
+
 def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False):
     rec = dict(exitCode=code, passed=False)
     found = re.search(r"^Evidence (.+)$", raw, re.M)
@@ -201,7 +206,7 @@ def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False)
     rec["starts"] = log.count("desktop started ms=")
     rec["staling"] = sorted(set(re.findall(
         r"staling tick=\d+ mode=(\d+ flags=[0-9a-f]+ penalty=[0-9a-f]+)",log)))
-    rec["gameSet"] = "Desktop end " in raw and "final frame=" in log
+    rec["gameSet"] = complete_set(raw,log,rec["starts"])
     rec["history"] = "four histories" in raw
     rec["sessions"] = "PC survives game logout" in raw
     rec["classic"] = "Classic tick, early used and queued" in raw

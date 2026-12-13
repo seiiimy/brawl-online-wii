@@ -965,7 +965,9 @@ namespace OnlineMatch {
 #ifdef WII_CORRECTION_TEST
             if(wii::trialRunning()) continue;
 #ifdef WII_PREDICT_TEST
-            if(g_onlineCss && g_onlineMatchGame && frame>=120) wii::observeStocks(p,*stocks);
+            // Require a fresh in-range pose before predicting. A fighter
+            // may disappear or respawn without a usable position.
+            if(g_onlineCss && g_onlineMatchGame && frame>=120) wii::observeStocks(p,0);
 #endif
 #endif
             if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
@@ -1006,6 +1008,16 @@ namespace OnlineMatch {
                 u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
                 u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
                 u32 status=isPtr(modules)?*(u32*)(modules+0x70):0;
+#ifdef WII_PREDICT_TEST
+                if(frame>=120 && isPtr(pose) && isPtr(status)) {
+                    // The stage-5 trace diverged by one percent after a
+                    // correction deep below the stage. Use confirmed pads
+                    // outside the central region. No writes to fighters.
+                    const float x=*(float*)(pose+0xc), y=*(float*)(pose+0x10);
+                    if(x>=-96.f && x<=96.f && y>=-16.f && y<=96.f)
+                        wii::observeStocks(p,*stocks);
+                }
+#endif
                 if(isPtr(pose) && isPtr(status))
                     OSReport("[BO-Wii] pose frame=%u port=%u x=%08x y=%08x lr=%08x action=%u\n",frame,p,
                         *(u32*)(pose+0xc),*(u32*)(pose+0x10),*(u32*)(pose+0x40),*(u32*)(status+0x34));

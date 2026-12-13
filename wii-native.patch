@@ -2333,7 +2333,7 @@ index 132efa7..9832c86 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index acf4774..6bbd101 100644
+index acf4774..0cc56c6 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -2383,7 +2383,7 @@ index acf4774..6bbd101 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -942,6 +968,56 @@ namespace OnlineMatch {
+@@ -942,6 +968,68 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -2391,7 +2391,9 @@ index acf4774..6bbd101 100644
 +#ifdef WII_CORRECTION_TEST
 +            if(wii::trialRunning()) continue;
 +#ifdef WII_PREDICT_TEST
-+            if(g_onlineCss && g_onlineMatchGame && frame>=120) wii::observeStocks(p,*stocks);
++            // Require a fresh in-range pose before predicting. A fighter
++            // may disappear or respawn without a usable position.
++            if(g_onlineCss && g_onlineMatchGame && frame>=120) wii::observeStocks(p,0);
 +#endif
 +#endif
 +            if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
@@ -2432,6 +2434,16 @@ index acf4774..6bbd101 100644
 +                u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
 +                u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
 +                u32 status=isPtr(modules)?*(u32*)(modules+0x70):0;
++#ifdef WII_PREDICT_TEST
++                if(frame>=120 && isPtr(pose) && isPtr(status)) {
++                    // The stage-5 trace diverged by one percent after a
++                    // correction deep below the stage. Use confirmed pads
++                    // outside the central region. No writes to fighters.
++                    const float x=*(float*)(pose+0xc), y=*(float*)(pose+0x10);
++                    if(x>=-96.f && x<=96.f && y>=-16.f && y<=96.f)
++                        wii::observeStocks(p,*stocks);
++                }
++#endif
 +                if(isPtr(pose) && isPtr(status))
 +                    OSReport("[BO-Wii] pose frame=%u port=%u x=%08x y=%08x lr=%08x action=%u\n",frame,p,
 +                        *(u32*)(pose+0xc),*(u32*)(pose+0x10),*(u32*)(pose+0x40),*(u32*)(status+0x34));
@@ -2440,7 +2452,7 @@ index acf4774..6bbd101 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1127,6 +1203,41 @@ namespace OnlineMatch {
+@@ -1127,6 +1215,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2482,7 +2494,7 @@ index acf4774..6bbd101 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1862,8 +1973,38 @@ namespace OnlineMatch {
+@@ -1862,8 +1985,38 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -7317,10 +7329,10 @@ index 0000000..cdb03a9
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..6bccf93
+index 0000000..219547c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
-@@ -0,0 +1,402 @@
+@@ -0,0 +1,407 @@
 +"""Serial mixed-game tests using disposable accounts and controlled opponents.
 +
 +From PPOnline, after building the native staging REL and loopback services.
@@ -7485,6 +7497,11 @@ index 0000000..6bccf93
 +    return dict(predicted=len(costs),replayed=sum(bool(t) for t in costs),peakTicks=max(costs),port=port)
 +
 +
++def complete_set(raw,log,starts):
++    ends=re.findall(r"^Desktop end ([^\r\n]*)",raw,re.M)
++    return (starts>0 and len(ends)==starts and log.count("final frame=")==starts
++            and all(re.fullmatch(r"\S+ \d+ game set \d+ \d+\s*",end) for end in ends))
++
 +def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False):
 +    rec = dict(exitCode=code, passed=False)
 +    found = re.search(r"^Evidence (.+)$", raw, re.M)
@@ -7524,7 +7541,7 @@ index 0000000..6bccf93
 +    rec["starts"] = log.count("desktop started ms=")
 +    rec["staling"] = sorted(set(re.findall(
 +        r"staling tick=\d+ mode=(\d+ flags=[0-9a-f]+ penalty=[0-9a-f]+)",log)))
-+    rec["gameSet"] = "Desktop end " in raw and "final frame=" in log
++    rec["gameSet"] = complete_set(raw,log,rec["starts"])
 +    rec["history"] = "four histories" in raw
 +    rec["sessions"] = "PC survives game logout" in raw
 +    rec["classic"] = "Classic tick, early used and queued" in raw
@@ -10560,10 +10577,10 @@ index 0000000..c4e6b28
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..0d3b8cd
+index 0000000..b6b0fd3
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
-@@ -0,0 +1,237 @@
+@@ -0,0 +1,247 @@
 +"""A successful subprocess alone cannot certify a mixed run."""
 +import tempfile
 +import unittest
@@ -10573,6 +10590,16 @@ index 0000000..0d3b8cd
 +
 +
 +class MixedGate(unittest.TestCase):
++    def test_timeout_after_first_win_is_incomplete(self):
++        win="Desktop end connected 1383 game set 1472 1598\n"
++        lost="Desktop end ended 182 peer timed out -1 414\n"
++        final="[BO-Wii] final frame=1472\n"
++        self.assertTrue(matrix.complete_set(win*2,final*2,2))
++        self.assertFalse(matrix.complete_set(win+lost,final*2,2))
++        self.assertFalse(matrix.complete_set(win*2,final,2))
++        self.assertFalse(matrix.complete_set(win,final,2))
++        self.assertFalse(matrix.complete_set("","",0))
++
 +    def test_each_game_needs_its_own_live_correction(self):
 +        from disc_evidence import corrections
 +        good=dict(liveCorrections=dict(replayed=2,predicted=10,peakTicks=20,port=0))
