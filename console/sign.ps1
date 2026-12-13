@@ -1,4 +1,4 @@
-param([switch]$Initialize,[int]$Version=8,[string]$Game)
+param([switch]$Initialize,[int]$Version=9,[string]$Game)
 $ErrorActionPreference="Stop"
 Set-Location $PSScriptRoot
 $name="BrawlOnlineWii.Check.Release.1"

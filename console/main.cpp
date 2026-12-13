@@ -12,7 +12,7 @@
 
 using wire::Byte;
 #ifndef CHECK_BUILD
-#define CHECK_BUILD 8
+#define CHECK_BUILD 9
 #endif
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
@@ -236,8 +236,8 @@ static void findMedia() {
         else if(spaceIssue(2461000,3)) sdHint="SD test needs 3 MB free.";
         else {offerSd=true;sdHint="A: Add Brawl SD Test (experimental)";}
         break;
-    case media::WrongPath: sdHint="Use wbfs/RSBE01/RSBE01.wbfs"; break;
-    case media::Iso: sdHint="Full ISO needs split WBFS on FAT32."; break;
+    case media::WrongPath: sdHint="Use wbfs/RSBE01/RSBE01.iso or .wbfs"; break;
+    case media::Iso: sdHint="ISO incomplete. Check .is1 / .is2."; break;
     case media::Incomplete: sdHint="Check WBFS size and all .wbf parts."; break;
     case media::Multiple: sdHint="Multiple SD copies. No selection."; break;
     default: break;

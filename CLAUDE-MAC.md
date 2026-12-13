@@ -7,7 +7,10 @@ Wii port by Hero88go and Seimy
 
 Use your **one existing card**. Leave it in the Wii. Open Homebrew Channel >
 Brawl Online Wii Check with internet. After an update, exit and reopen it.
-Look for **Wii Check 8** and **Plugin 3 verified**.
+Skip Play and Update in Project+. Those buttons do not update Wii Check.
+If you see an exception screen, press RESET once and return to Homebrew.
+Use the version shown inside Wii Check, since Homebrew may show an older label.
+Look for **Wii Check 9** and **Plugin 3 verified**.
 
 If it offers **A: Add Brawl SD Test**, remove any disc and press A.
 Wait until the screen says **Homebrew Channel > Brawl SD Test**.
@@ -18,10 +21,15 @@ to Homebrew, loads regular Brawl, asks to format or shows Wiimmfi, stop.
 Send the last screen and Wii Check screen to Walter. Never format or
 replace anything. This is a boot test, public matchmaking is unfinished.
 
-## Only if Wii Check asks for split WBFS or cannot find the game
+Wii Check also recognizes a complete US raw image split into sector-aligned
+files under wbfs/RSBE01/ named RSBE01.iso, RSBE01.is1, RSBE01.is2 and so on.
+It checks the ID and total size, not the contents of every sector.
+Leave any working split set in place.
 
-A full dual-layer ISO cannot fit as one FAT32 file. This is the one case
-where you need your Mac to prepare the image. A filename ending in .iso
+## Only if Wii Check reports missing or incomplete media
+
+A full dual-layer ISO cannot fit as one FAT32 file. If the parts are missing,
+use your Mac and your complete original image. A filename ending in .iso
 does not prove a complete dump. Do not rename it to .wbfs.
 
 1. Back up your existing card to your Mac and verify the copy. Leave Melee,

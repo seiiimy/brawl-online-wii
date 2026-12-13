@@ -164,7 +164,7 @@ class Guide:
     def home(self):
         self.clear()
         self.line("Set up your Wii",20)
-        self.line("Have Brawl on SD? Open Wii Check 8 on the Wii for the split WBFS test. For USB or disc, use setup below.",10)
+        self.line("Have Brawl on SD? Open Wii Check 9 on the Wii for the split WBFS test. For USB or disc, use setup below.",10)
         self.button("Find Brawl on SD / USB (read only)",self.find_game)
         self.usb_button=self.button("Brawl is on USB   -   Set up my SD",lambda:self.select(True),True)
         self.button("I use a Brawl disc",lambda:self.select(False))

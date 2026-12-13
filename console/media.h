@@ -63,13 +63,39 @@ static bool complete(const char *file) {
     }
     return total==required && total>=(1ull<<h[9]);
 }
-static bool layout(const char *path) {
+// Brawl Mod Loader's frag.c advances the last character for both WBFS
+// and ISO. Unlike a WBFS, a raw disc has no virtual-to-physical map.
+static bool rawComplete(const char* file) {
+    char path[512];
+    size_t len=strlen(file);
+    if(len<5 || len>=sizeof path || strcasecmp(file+len-4,".iso")) return false;
+    memcpy(path,file,len+1);
+    unsigned long long total=0;
+    bool gap=false;
+    for(int i=0;i<10;i++) {
+        if(i) path[len-1]='0'+i;
+        struct stat st;
+        if(stat(path,&st)) {
+            if(!i || errno!=ENOENT) return false;
+            gap=true;
+            continue;
+        }
+        if(gap || !S_ISREG(st.st_mode)) return false;
+        unsigned long long size=sizeof(st.st_size)>4 ? (unsigned long long)st.st_size : (unsigned)st.st_size;
+        if(!size || size%512 || size>8511160320ull-total) return false;
+        total+=size;
+    }
+    return total==8511160320ull;
+}
+static bool layout(const char *path,bool wbfs=true) {
     if(strncasecmp(path,"sd:/wbfs/",9)) return false;
     const char *name=path+9,*slash=strchr(name,'/');
-    if(!slash) return !strcasecmp(name,"RSBE01.wbfs") ||
-        (strlen(name)>13 && !strcasecmp(name+strlen(name)-13,"[RSBE01].wbfs"));
+    const char *canonical=wbfs?"RSBE01.wbfs":"RSBE01.iso";
+    const char *suffix=wbfs?"[RSBE01].wbfs":"[RSBE01].iso";
+    if(!slash) return !strcasecmp(name,canonical) ||
+        (strlen(name)>strlen(suffix) && !strcasecmp(name+strlen(name)-strlen(suffix),suffix));
     size_t n=slash-name;
-    if(strcasecmp(slash+1,"RSBE01.wbfs")) return false;
+    if(strcasecmp(slash+1,canonical)) return false;
     return (n==6 && !strncasecmp(name,"RSBE01",6)) ||
            (n>=8 && !strncasecmp(name,"RSBE01_",7)) ||
            (n>=8 && !strncasecmp(slash-8,"[RSBE01]",8));
@@ -105,7 +131,8 @@ static Result scan(const char *base,int &budget,int depth=0) {
             result=US;
             if(strncasecmp(path,"sd:/",4)) break;
             if(S_ISREG(st.st_mode)) {
-                SdState s=!wbfs?Iso:!layout(path)?WrongPath:!complete(path)?Incomplete:Ready;
+                SdState s=wbfs ? (!layout(path)?WrongPath:!complete(path)?Incomplete:Ready)
+                               : (!rawComplete(path)?Iso:!layout(path,false)?WrongPath:Ready);
                 if(s==Ready && sdState==Ready) sdState=Multiple;
                 else if(s>sdState) sdState=s;
             }
