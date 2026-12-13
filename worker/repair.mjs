@@ -8,10 +8,13 @@ const assets = [
   [457811384,4562206,5048053,"9a3691456aef4a4b60c20ce28de271956f3bc493ccff93fdd5d8f7aa99ce4982"]
 ];
 const chunk = 524288;
+// One bounded, verified public asset per warm isolate. Never cache request data.
+let recent;
 export async function repairPart(id,offset,get=fetch) {
   const item=assets[id];
   if(!item || !Number.isInteger(id) || !Number.isInteger(offset) ||
      offset<0 || offset%chunk || offset>=item[2]) throw Error("invalid part");
+  if(get===fetch && recent?.id===id) return recent.bytes.slice(offset,offset+chunk);
   const [start,length,size,digest]=item, end=start+length-1;
   const response=await get(archive,{headers:{Range:"bytes="+start+"-"+end,"Accept-Encoding":"identity"}});
   if(response.status!==206 || response.headers.get("content-range")!=="bytes "+start+"-"+end+"/1561917280" ||
@@ -34,5 +37,6 @@ export async function repairPart(id,offset,get=fetch) {
   if(used!==size) throw Error("short asset");
   const hash=new Uint8Array(await crypto.subtle.digest("SHA-256",output));
   if(Array.from(hash,x=>x.toString(16).padStart(2,"0")).join("")!==digest) throw Error("wrong asset");
+  if(get===fetch) recent={id,bytes:output};
   return output.slice(offset,offset+chunk);
 }
