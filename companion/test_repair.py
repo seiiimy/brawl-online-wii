@@ -69,3 +69,29 @@ class Repair(unittest.TestCase):
         with patch("guided.prepare",side_effect=[1,1]):
             with self.assertRaisesRegex(ValueError,"still missing"):
                 self.repair()
+
+    def test_late_drive_change_blocks_publication(self):
+        import card
+        original = card.check_file
+        def read_back(path,member):
+            ok=original(path,member)
+            card.verify_volume.side_effect=ValueError("volume changed")
+            return ok
+        with patch.object(card,"check_file",side_effect=read_back):
+            with self.assertRaisesRegex(ValueError,"volume changed"):
+                self.repair()
+        self.assertFalse((self.root/"Project+/pf/menu.pac").exists())
+        self.assertFalse((self.root/"apps/project+/boot.dol").exists())
+
+    def test_new_custom_file_wins_during_copy(self):
+        import card
+        original = card.check_file
+        target = self.root/"Project+/pf/menu.pac"
+        def read_back(path,member):
+            target.write_bytes(b"custom")
+            return original(path,member)
+        with patch.object(card,"check_file",side_effect=read_back):
+            with self.assertRaises(FileExistsError):
+                self.repair()
+        self.assertEqual(target.read_bytes(),b"custom")
+        self.assertFalse((self.root/"apps/project+/boot.dol").exists())
