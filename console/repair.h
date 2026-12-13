@@ -1,0 +1,58 @@
+#pragma once
+#include <fcntl.h>
+#include <unistd.h>
+#include <errno.h>
+#include <sys/stat.h>
+
+// The wire MAC protects framing. The local SHA-256 pins authorize the content.
+// Requests contain a fixed menu index and offset only.
+namespace repair {
+static bool absent(const char *path) {
+    struct stat st;
+    errno=0;
+    return stat(path,&st)!=0 && errno==ENOENT;
+}
+static bool eligible() {
+    bool missing=false;
+    for(const auto &asset:menuAssets) {
+        if(absent(asset.path)) missing=true;
+        else if(!matches(asset.path,asset.digest)) return false;
+    }
+    return missing;
+}
+static bool restore(unsigned id) {
+    const auto &asset=menuAssets[id];
+    if(!absent(asset.path)) return matches(asset.path,asset.digest);
+    char tmp[160];
+    int n=snprintf(tmp,sizeof tmp,"%s.bwpart",asset.path);
+    if(n<=0 || n>=int(sizeof tmp)) return false;
+    // Never open a pre-existing file for writing, even after a power cut.
+    int fd=open(tmp,O_WRONLY|O_CREAT|O_EXCL
+#ifdef O_BINARY
+        |O_BINARY
+#endif
+        ,0600);
+    if(fd<0) return false;
+    bool ok=true;
+    for(unsigned pos=0;pos<asset.size;) {
+        const unsigned len=asset.size-pos>524288?524288:asset.size-pos;
+        if(!fetchMenuPart(id,pos,len) || write(fd,reply+20,len)!=(int)len) {
+            ok=false;
+            break;
+        }
+        pos+=len;
+    }
+    if(close(fd)!=0) ok=false;
+    if(!ok || !matches(tmp,asset.digest) || !absent(asset.path) || rename(tmp,asset.path)!=0) {
+        remove(tmp);
+        return false;
+    }
+    return matches(asset.path,asset.digest);
+}
+static bool run() {
+    if(!eligible()) return false;
+    for(unsigned i=0;i<sizeof(menuAssets)/sizeof(menuAssets[0]);++i)
+        if(!restore(i)) return false;
+    return !checkMenus();
+}
+}
