@@ -35,7 +35,7 @@ struct Shell {
     Shell(int widthIn,int heightIn):width(widthIn),height(heightIn),
         side(widthIn*28/100),x(side+18),w(widthIn-x-32) {}
 
-    void frame(int selected,bool settings) const {
+    void frame(int selected,bool settings,bool dirty=false,bool reset=false,bool confirm=false,bool failed=false) const {
         fill(0,0,width,height,page);
         fill(0,0,side,height,paper);
         fill(side,0,1,height,rule);
@@ -53,10 +53,30 @@ struct Shell {
             label(36,y+18,side-48,items[i],i==selected?accent:ink);
         }
         fill(28,height-102,side-46,1,rule);
-        label(30,height-79,side-38,settings?L"A   Change":L"A   Select",ink);
-        label(30,height-55,side-38,settings?L"B   Save & back":L"B   Go to exit",muted);
+        const wchar_t* a=failed?L"A   Retry":confirm?L"A   Reset":reset?L"A   Review":settings?L"A   Change":L"A   Select";
+        label(30,height-79,side-38,a,ink);
+        label(30,height-55,side-38,failed?L"B   Exit":confirm?L"B   Cancel":settings?(dirty?L"B   Save & back":L"B   Back"):L"B   Go to exit",muted);
         label(x,44,w,settings?L"Settings":L"Project+",ink,24);
+        if (settings && dirty && !confirm) label(x+w-110,45,110,L"Unsaved",accent);
         fill(x,72,w,1,rule);
+    }
+
+    void saveError() const {
+        fill(x,114,w,198,panel);
+        fill(x,114,4,198,accent);
+        label(x+18,150,w-36,L"Could not save settings",ink,20);
+        label(x+18,193,w-36,L"Keep the SD card inserted.",ink);
+        label(x+18,220,w-36,L"If this repeats, exit and check the card.",muted);
+        label(x+18,271,w-36,L"B   Leave settings       A   Retry",accent);
+    }
+
+    void confirmReset() const {
+        fill(x,114,w,176,panel);
+        fill(x,114,4,176,accent);
+        label(x+18,150,w-36,L"Reset all settings?",ink,20);
+        label(x+18,195,w-36,L"This replaces your choices on the SD card.",ink);
+        label(x+18,222,w-36,L"Changes take effect immediately.",muted);
+        label(x+18,260,w-36,L"B   Cancel          A   Reset to defaults",accent);
     }
 
     void home(int selected,const wchar_t* method) const {
