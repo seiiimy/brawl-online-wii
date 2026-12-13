@@ -1,10 +1,28 @@
 # Hero · PR #3 release and USB Play investigation
 
-[Draft PR #3](https://github.com/seiiimy/brawl-online-wii/pull/3) · [Candidate code](https://github.com/seiiimy/brawl-online-wii/commit/1d56257ac62576d4cefe42e40715d5e8cad9163a) · [USB investigation](USB-PLAY-CHECK.md) · [Recovery tests](SD-REPAIR.md)
+[Draft PR #3](https://github.com/seiiimy/brawl-online-wii/pull/3) · [Candidate code](https://github.com/seiiimy/brawl-online-wii/commit/c592df401dc31ca35b19ee3019ae5818a101e809) · [USB investigation](USB-PLAY-CHECK.md) · [Recovery tests](SD-REPAIR.md)
 
 **Hero, please validate this candidate on the original signing PC and a physical Wii.** The release goal is a simpler signed update check and clearer USB diagnostics. The physical black screen after Play is still unresolved. Keep the existing signed game module and launcher intact. No release has been signed or deployed for this PR.
 
 Use this guide for PR #3. HERO-HANDOFF.md describes the earlier PR #2. Its build 7 reference is historical. The reviewed source here defaults to Wii Check 10. Read the live channel before choosing the next number.
+
+## Recovery checks before signing
+
+The checker now verifies prior.bin against game.bwg before restoring a missing PPOnline.rel and verifies the installed bytes again. It checks the old backup against prior.bwg before rotating it. A mismatch can block the update. Preserve all transaction files for inspection. Diagnostic reports derive the plugin version from the live file and its signed receipt. Zero means no verified version was available.
+
+On a disposable SD clone, use known signed builds and prepare each state offline with the console powered down. Keep a separate clean backup. Run twice to verify stable recovery.
+
+| Starting state | Expected result |
+| --- | --- |
+| Pending game.new, live plugin missing, previous bytes match the active receipt | Restore and verify the previous plugin |
+| Same state with a changed prior.bin or wrong receipt | Leave the live slot empty and retain the transaction |
+| Custom live plugin and a pending update | Preserve both files |
+| New plugin matches game.new after interrupted receipt rotation | Complete the receipt switch |
+| Project+ boot.dol missing, pinned stock321.dol available | Show restoration, then use Minus or L to recheck |
+| No verified launcher backup and missing boot.dol | Show a missing launcher warning. Preserve backups |
+| SD no longer has space after receiving a block | Stop before appending and resume from the verified boundary after space is available |
+
+Host tests passed for the screen, media scan, transaction fixtures, low space during transfer and 38 simulated network interruptions across 17 resources. The transaction harness substitutes signature and hash checks. The resource matrix compares final bytes against verified local inputs. Real signature checks, Wii filesystem durability and USB Play still require hardware validation. This does not recover a missing Wii Check executable. The launcher binary and its pinned hashes remain unchanged.
 
 ## 1. Reproduce the USB issue first
 
@@ -47,6 +65,7 @@ Run on the reviewed code with Python 3.12, Node 22+ and a C++17 host compiler. R
 ```powershell
 py -3.12 -m unittest discover -s companion
 py -3.12 console/run_update_screen.py
+py -3.12 console/run_recovery.py
 g++ -std=c++17 console/test_media.cpp -o "$env:TEMP\wii-pr3-media.exe"
 py -3.12 console/run_media.py "$env:TEMP\wii-pr3-media.exe"
 py -3.12 worker/verify_catalog.py --lite "<LITE_ZIP>" --full "<FULL_ZIP>"
