@@ -48,6 +48,7 @@ export async function publish(req,env,channel) {
   const name=new URL(req.url).pathname;
   const service=env.RELEASES.get(env.RELEASES.idFromName("checker-v1"));
   if(name==="/release/status" && req.method==="GET") return service.fetch("https://internal/status");
+  if(name==="/release/game-status" && req.method==="GET") return service.fetch("https://internal/game-status");
   if(req.method!=="POST") return denied();
   const size=Number(req.headers.get("content-length"));
   if(!Number.isInteger(size)||size<0||size>1048512) return denied();
@@ -63,13 +64,14 @@ export async function publish(req,env,channel) {
   }
   if(name==="/release/config" && !size)
     return new Response(channel,{headers:{"cache-control":"no-store"}});
-  if(name!=="/release/checker" || !Number.isSafeInteger(version) || version<12 ||
-     version>2147483647 || size<65536 || new DataView(bytes).getUint32(0)!==256) return denied();
-  return service.fetch("https://internal/update",{method:"POST",body:bytes,
+  const game=name==="/release/game";
+  if((!game && name!=="/release/checker") || !Number.isSafeInteger(version) || version<(game?4:12) ||
+     version>2147483647 || size<65536 || new DataView(bytes).getUint32(0)!==(game?0x5051:256)) return denied();
+  return service.fetch(game?"https://internal/game-update":"https://internal/update",{method:"POST",body:bytes,
     headers:{"x-build":String(version),"x-sha":c.sha,"x-actor":c.actor_id,"x-run":c.run_id,"x-digest":digest}});
 }
 
-// The key never leaves this private Durable Object. Only checker bytes can be signed.
+// The key never leaves this private Durable Object. The product prefix is covered by each signature.
 export class WiiPublisher {
   constructor(ctx) {
     this.ctx=ctx;
@@ -90,20 +92,25 @@ export class WiiPublisher {
   }
   async fetch(req) {
     const path=new URL(req.url).pathname;
-    const read=()=>this.sql.exec("SELECT version,sha,actor,run,digest FROM live WHERE id=1").toArray()[0]||{version:11};
-    if(path==="/status") return Response.json({version:read().version,publicKey:this.pub},{headers:{"cache-control":"no-store"}});
-    if(path==="/current") {
-      const row=this.sql.exec("SELECT packet FROM live WHERE id=1").toArray()[0];
+    const game=path.startsWith("/game-");
+    const id=game?2:1;
+    const read=()=>this.sql.exec("SELECT version,sha,actor,run,digest FROM live WHERE id="+id).toArray()[0]||{version:game?3:11};
+    if(path==="/status" || path==="/game-status") {
+      const {version,digest}=read();
+      return Response.json({version,digest,publicKey:this.pub},{headers:{"cache-control":"no-store"}});
+    }
+    if(path==="/current" || path==="/game-current") {
+      const row=this.sql.exec("SELECT packet FROM live WHERE id="+id).toArray()[0];
       return row?new Response(row.packet):new Response(null,{status:204});
     }
-    if(path!=="/update" || req.method!=="POST") return denied();
+    if((path!=="/update" && path!=="/game-update") || req.method!=="POST") return denied();
     const data=new Uint8Array(await req.arrayBuffer());
     const [v,sha,actor,run,digest]=["build","sha","actor","run","digest"].map(k=>req.headers.get("x-"+k));
     const version=Number(v);
     const valid=()=>{const last=read();return version===last.version+1 && (!last.run || BigInt(run)>BigInt(last.run));};
     if(!valid()) return new Response("Stale or duplicate publish",{status:409});
     const prefix=new Uint8Array(8);
-    prefix.set(enc.encode("BWC1"));new DataView(prefix.buffer).setUint32(4,version);
+    prefix.set(enc.encode(game?"BWG1":"BWC1"));new DataView(prefix.buffer).setUint32(4,version);
     const payload=new Uint8Array(data.length+8);
     payload.set(prefix);payload.set(data,8);
     const alg={name:"ECDSA",hash:"SHA-256"};
@@ -112,7 +119,7 @@ export class WiiPublisher {
     const packet=new Uint8Array(data.length+72);
     packet.set(prefix);packet.set(new Uint8Array(sig),8);packet.set(data,72);
     if(!valid()) return new Response("Publisher advanced",{status:409});
-    this.sql.exec("INSERT OR REPLACE INTO live VALUES (1,?,?,?,?,?,?)",version,sha,actor,run,digest,packet.buffer);
+    this.sql.exec("INSERT OR REPLACE INTO live VALUES ("+id+",?,?,?,?,?,?)",version,sha,actor,run,digest,packet.buffer);
     return new Response(packet);
   }
 }
