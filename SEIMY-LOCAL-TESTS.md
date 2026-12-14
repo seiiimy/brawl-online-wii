@@ -64,7 +64,7 @@ powershell.exe -NoProfile -File $runner -Source $PWD -Mode Training -Plugin C:\B
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode Direct -Plugin C:\BrawlLab\hand.rel -DesktopPlugin C:\BrawlLab\desktop.rel
 ```
 
-PC runs two installed desktop clients on isolated profiles. Training uses the original desktop plugin and the Wii launcher's Unranked command. Watch character select, training banner, fighter, Sandbag, exit to match, game end and history. Separately test holding START for 30 frames to cancel and verify a new search. Direct uses the optional PC game plugin, Friends, Classic input, packet loss, jitter and a rematch. The Wii Direct test currently uses a playback seat. Verify ordinary menu entry separately. Neither path validates public matchmaking.
+PC runs two installed desktop clients on isolated profiles. Training uses the original desktop plugin and the Wii launcher's Unranked command. Watch character select, training banner, fighter, Sandbag, exit to match, game end and history. For a separate comparison run -Mode TrainingGuarded with the same Wii training plugin and -DesktopPlugin pointing to the optional PC add-on. Keep the installed desktop control result separate. The console test sends scripted START pulses on the idle character grid only. Separately test holding START for 30 frames to cancel and verify a new search. Direct uses the optional PC game plugin, Friends, Classic input, packet loss, jitter and a rematch. The Wii Direct test currently uses a playback seat. Verify ordinary menu entry separately. Neither path validates public matchmaking.
 
 ## 3. Read results and continue development
 

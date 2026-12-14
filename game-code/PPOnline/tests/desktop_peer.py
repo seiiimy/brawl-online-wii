@@ -198,6 +198,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 # A fast rematch can reach running before the outer poll.
                 # Start scripted inputs exactly once on its first inner sample.
                 phases=set()
+                tie_input=False
                 next_snapshot=180
                 while time.monotonic()<deadline:
                     if (evidence/"native-aborted").exists():
@@ -224,13 +225,25 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                             if "--approach" in sys.argv:
                                 seat=0 if "--pc-host" in sys.argv else 1
                                 fighter=next(p for p in B.read_match_state(c.read_mem).players if p.port==seat)
-                                if fighter.x<0:
-                                    approach=[{"hold":128},{"main":[240,128],"hold":38},
-                                              {"hold":6},{"main":[48,128],"hold":2},{"hold":4}]
+                                if fighter.x is not None:
+                                    toward,reverse=(240,48) if fighter.x<0 else (16,208)
+                                    approach=[{"hold":128},{"main":[toward,128],"hold":38},
+                                              {"hold":6},{"main":[reverse,128],"hold":2},{"hold":4}]
                                 print("Desktop approach",bool(approach),flush=True)
                             c.pad_script(0,approach+([{"buttons":["A"],"hold":3},{"hold":17},
                                          {"buttons":["X"],"hold":2},{"hold":15},
                                          {"buttons":["A"],"hold":2},{"hold":35}]*50))
+                    # P+ restarts the last seconds on a tied timeout. If both
+                    # isolated fighters have never scored, keep moving instead
+                    # of exhausting the pad script on opposite platforms.
+                    if (phase=="running" and not tie_input and full and
+                        os.environ.get("BO_TRAINING_TEST")=="1" and "--new-accounts" in sys.argv
+                        and "--approach" in sys.argv and status.get("current_frame",0)>=3200):
+                        fighters=[p for p in B.read_match_state(c.read_mem).players if p.port in (0,1)]
+                        if len(fighters)==2 and all(p.stocks==4 and p.damage==0 for p in fighters):
+                            c.pad_script(0,[{"main":[240,128],"hold":150},{"hold":8}]*4)
+                            print("Desktop tied practice match: continued pad movement",flush=True)
+                        tie_input=True
                     if status.get("desynced") or status.get("session_desyncs"):
                         print("Desktop desync",status.get("last_desync_frame"),flush=True)
                         return False

@@ -2,7 +2,7 @@
 [CmdletBinding()]
 param(
     [Parameter(Mandatory)][string]$Source,
-    [ValidateSet('Check','Unit','Pairs','PC','Direct','Training')][string]$Mode='Check',
+    [ValidateSet('Check','Unit','Pairs','PC','Direct','Training','TrainingGuarded')][string]$Mode='Check',
     [string]$Plugin=$env:PPHARNESS_PLUGIN,
     [string]$DesktopPlugin=$env:BO_DESKTOP_TEST_REL,
     [ValidateRange(1,200)][int]$Pairs=10
@@ -23,7 +23,7 @@ if ($Mode -ne 'Unit') {
 }
 $missing=@(foreach($f in $need){if(!(Test-Path -LiteralPath "$root/$f" -PathType Leaf)){$f}})
 if(!(Test-Path "$root/toolchains/kuribo-llvm-*/bin/clang.exe")){$missing+='kuribo clang.exe'}
-if ($Mode -in @('Check','Direct','Training','PC')) {
+if ($Mode -in @('Check','Direct','Training','TrainingGuarded','PC')) {
     $card="$env:APPDATA/Brawl Online/netplay/User/Wii/sd.raw"
     if(!(Test-Path -LiteralPath $card)){$card="$env:APPDATA/Brawl Online/netplay/pponline-sd/sd.raw"}
     foreach($file in @($env:BO_STOCK_DOLPHIN,$env:PPHARNESS_ISO,$env:BO_WII_DISC_IMAGE,
@@ -39,7 +39,7 @@ try {
     if($LASTEXITCODE){throw 'Install the CPython 3.12 pyenet module.'}
     if($Mode -eq 'Check'){Write-Output 'Paths and ENet import passed. No accounts or emulators started.'; return}
     $out=Join-Path $root ("run/lab-$Mode-"+(Get-Date -Format 'yyyyMMdd-HHmmss-fff'))
-    if($Mode -in @('Direct','Training','PC')) {
+    if($Mode -in @('Direct','Training','TrainingGuarded','PC')) {
         if(!$Plugin -or !(Test-Path -LiteralPath $Plugin -PathType Leaf)){throw 'Set -Plugin to the absolute test REL path.'}
         $env:PPHARNESS_PLUGIN=(Resolve-Path -LiteralPath $Plugin).Path
     }
@@ -49,12 +49,16 @@ try {
         $flags=@('tests/test_wii_staging.py','--desktop-control','--desktop','--desktop-menu',
             '--new-accounts','--stock','--stream','--full-set','--both-pads','--check-companion','--unranked')
     }
-    if($Mode -in @('Direct','Training')){
+    if($Mode -in @('Direct','Training','TrainingGuarded')){
         $flags=@('tests/mixed_matrix.py',$out,'--predict-test','--full-set','--check-companion',
             '--approach','--stop-on-native-fault','--jitter','--wii-delay=-2','--private-bridge','--wii-disc')
-        if($Mode -eq 'Training'){
+        if($Mode -in @('Training','TrainingGuarded')){
             $env:BO_TRAINING_TEST='1'
             $flags+=@('--stages','45')
+            if($Mode -eq 'TrainingGuarded'){
+                if(!$DesktopPlugin){throw 'TrainingGuarded requires -DesktopPlugin. Use Training for the installed desktop control.'}
+                $flags+=@('--desktop-test-rel',(Resolve-Path -LiteralPath $DesktopPlugin).Path)
+            }
         } else {
             if(!$DesktopPlugin){throw 'Set -DesktopPlugin to the absolute desktop test REL path.'}
             $env:BO_HAND_TEST='1'
@@ -65,7 +69,7 @@ try {
     Write-Output "Private evidence prefix $out"
     py -3.12 -u @flags | Tee-Object -FilePath "$out.log"
     if($LASTEXITCODE){throw "Trial failed. Inspect $out.log"}
-    if($Mode -in @('Direct','Training')){
+    if($Mode -in @('Direct','Training','TrainingGuarded')){
         $rows=(Get-Content -Raw -LiteralPath "$out/matrix.json" | ConvertFrom-Json).results
         if(!$rows -or @($rows | Where-Object { $_.passed -ne $true }).Count){throw "Strict checks failed. Inspect $out/matrix.json"}
     }
