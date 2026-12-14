@@ -243,7 +243,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                     # isolated fighters have never scored, keep moving instead
                     # of exhausting the pad script on opposite platforms.
                     if (phase=="running" and not tie_input and full and
-                        os.environ.get("BO_TRAINING_TEST")=="1" and "--new-accounts" in sys.argv
+                        (os.environ.get("BO_TRAINING_TEST")=="1" or os.environ.get("BO_INVITE_TEST")=="1")
+                        and "--new-accounts" in sys.argv
                         and "--approach" in sys.argv and status.get("current_frame",0)>=3200):
                         fighters=[p for p in B.read_match_state(c.read_mem).players if p.port in (0,1)]
                         if len(fighters)==2 and all(p.stocks==4 and p.damage==0 for p in fighters):
@@ -265,6 +266,11 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                               "sync",status.get("session_desyncs"),flush=True)
                         next_snapshot+=120
                     if full and "running" in phases and phase!="running":
+                        if move_test and retry:
+                            # Stop gameplay *before* the CSS gets the first A
+                            # press. At this point the glove is over the tag list.
+                            c.pad_clear(0)
+                            c.pad_set(0)
                         trace=c.call("frame_trace",since=120)["rows"]
                         if trace: (round_dir/"frames.json").write_text(json.dumps(trace))
                         (round_dir/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
@@ -283,7 +289,20 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                                 if time.monotonic()>=until_grid:
                                     raise TimeoutError("Wii rematch grid missing")
                                 time.sleep(.05)
-                            exercise_hand()
+                            # The previous gameplay script can still be holding
+                            # attacks when Game Set returns to character select.
+                            # Replace its remaining polls, release the pad, then
+                            # move away from the bottom edge before sweeping.
+                            c.pad_clear(0)
+                            c.pad_script(0,[{"hold":30},{"main":[128,235],"hold":22},
+                                            {"main":[219,128],"hold":18},{"main":[128,60],"hold":15},
+                                            {"main":[60,128],"hold":15},{"hold":4}])
+                            until_motion=time.monotonic()+3
+                            while c.pad_script_status(0).active:
+                                if time.monotonic()>=until_motion:
+                                    raise TimeoutError("Rematch controller stalled")
+                                time.sleep(.05)
+                            c.pad_set(0)
                         if unranked:
                             online_set.lock_in_next([g],2,"unranked")
                         else:

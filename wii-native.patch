@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..f3c2bcb 100644
+index 3b0d43e..7ee6833 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -42,7 +42,7 @@ index 3b0d43e..f3c2bcb 100644
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
 +ifeq ($(WII_NATIVE),1)
-+dol_calls.o online.o online_menu.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
++dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
 +menu.o: CXXFLAGS += -Oz
 +ifeq ($(WII_STAGING),1)
 +CXXFLAGS += -DWII_STAGING=1
@@ -2381,7 +2381,7 @@ index 132efa7..9832c86 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index acf4774..4f3956e 100644
+index acf4774..539ebac 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -2405,7 +2405,28 @@ index acf4774..4f3956e 100644
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -909,6 +916,25 @@ namespace OnlineMatch {
+@@ -779,6 +786,20 @@ namespace OnlineMatch {
+             s_pickedAsl = picked ? s_sssAsl : 0;
+         }
+         s_sssAsl = 0;
++#ifdef WII_NATIVE
++        // Both players locked before the simultaneous stage vote. Once
++        // the host decision has arrived, use the ordinary validated setup
++        // directly rather than loading the CSS just to leave it again.
++        const auto& ready = PPOM::g_block.session;
++        if (ready.mode == PPOM::MODE_DIRECT && ready.play.anyonePicks &&
++            ready.state == PPOM::SS_MATCH_READY && ready.game &&
++            PPOM::g_block.local.state == PPOM::LS_CONNECTED) {
++            g_onlineMatchGame = ready.game;
++            clearPickedStage();
++            if (setupMatch(seq)) return 1;
++            g_onlineMatchGame = 0;
++        }
++#endif
+         backToCss(seq);
+         return 1;
+     }
+@@ -909,6 +930,25 @@ namespace OnlineMatch {
      //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
      // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
      // fighter tables before this one builds its own is never read as "out".
@@ -2431,7 +2452,7 @@ index acf4774..4f3956e 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -942,6 +968,73 @@ namespace OnlineMatch {
+@@ -942,6 +982,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -2505,7 +2526,7 @@ index acf4774..4f3956e 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1127,6 +1220,41 @@ namespace OnlineMatch {
+@@ -1127,6 +1234,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2547,7 +2568,7 @@ index acf4774..4f3956e 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1862,8 +1990,38 @@ namespace OnlineMatch {
+@@ -1862,8 +2004,38 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -6918,10 +6939,10 @@ index 0000000..a3c9c5e
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..d44ca36
+index 0000000..12547e1
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,415 @@
+@@ -0,0 +1,434 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -7167,7 +7188,8 @@ index 0000000..d44ca36
 +                    # isolated fighters have never scored, keep moving instead
 +                    # of exhausting the pad script on opposite platforms.
 +                    if (phase=="running" and not tie_input and full and
-+                        os.environ.get("BO_TRAINING_TEST")=="1" and "--new-accounts" in sys.argv
++                        (os.environ.get("BO_TRAINING_TEST")=="1" or os.environ.get("BO_INVITE_TEST")=="1")
++                        and "--new-accounts" in sys.argv
 +                        and "--approach" in sys.argv and status.get("current_frame",0)>=3200):
 +                        fighters=[p for p in B.read_match_state(c.read_mem).players if p.port in (0,1)]
 +                        if len(fighters)==2 and all(p.stocks==4 and p.damage==0 for p in fighters):
@@ -7189,6 +7211,11 @@ index 0000000..d44ca36
 +                              "sync",status.get("session_desyncs"),flush=True)
 +                        next_snapshot+=120
 +                    if full and "running" in phases and phase!="running":
++                        if move_test and retry:
++                            # Stop gameplay *before* the CSS gets the first A
++                            # press. At this point the glove is over the tag list.
++                            c.pad_clear(0)
++                            c.pad_set(0)
 +                        trace=c.call("frame_trace",since=120)["rows"]
 +                        if trace: (round_dir/"frames.json").write_text(json.dumps(trace))
 +                        (round_dir/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
@@ -7207,7 +7234,20 @@ index 0000000..d44ca36
 +                                if time.monotonic()>=until_grid:
 +                                    raise TimeoutError("Wii rematch grid missing")
 +                                time.sleep(.05)
-+                            exercise_hand()
++                            # The previous gameplay script can still be holding
++                            # attacks when Game Set returns to character select.
++                            # Replace its remaining polls, release the pad, then
++                            # move away from the bottom edge before sweeping.
++                            c.pad_clear(0)
++                            c.pad_script(0,[{"hold":30},{"main":[128,235],"hold":22},
++                                            {"main":[219,128],"hold":18},{"main":[128,60],"hold":15},
++                                            {"main":[60,128],"hold":15},{"hold":4}])
++                            until_motion=time.monotonic()+3
++                            while c.pad_script_status(0).active:
++                                if time.monotonic()>=until_motion:
++                                    raise TimeoutError("Rematch controller stalled")
++                                time.sleep(.05)
++                            c.pad_set(0)
 +                        if unranked:
 +                            online_set.lock_in_next([g],2,"unranked")
 +                        else:
