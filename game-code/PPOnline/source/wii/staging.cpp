@@ -31,6 +31,15 @@
 #include "wii_xxhash.h"
 
 
+#ifdef WII_HAND_TEST
+extern "C" void handDrawn(int x,int y) {
+    static int lastX=-1,lastY=-1;
+    if(x!=lastX || y!=lastY) {
+        OSReport("[BO-Wii] CSS hand drawn x=%d y=%d\n",x,y);
+        lastX=x; lastY=y;
+    }
+}
+#endif
 namespace wii {
 namespace {
 // Explicit emulator fixture. Never contacts a public server. No profile
@@ -91,12 +100,20 @@ void publish(PPOM::Session& shadow) {
             shadow.rules.pause=shadow.mode==PPOM::MODE_DIRECT;
         }
         block.session=shadow;
+#ifdef WII_TRAINING_TEST
+        // Preserve the validated ready session. The game's own training
+        // transition starts it. Do not request a replay or enter CSS again.
+        return;
+#endif
         // Let the CSS construct before asking it to leave (the first tick
         // has no panel yet on stock Dolphin with the MMU enabled).
         block.session.state=PPOM::SS_LOBBY;
         block.local.localPort=room.match.localPort-1;
         block.local.state=PPOM::LS_CONNECTED;
         block.local.directNumber=PPOM::QUEUE_PLAYBACK;
+#ifdef WII_HAND_TEST
+        if(block.local.screen!=PPOM::SCREEN_ONLINE_CSS)
+#endif
         ++block.local.directJoin;
         ++block.local.seq;
 }
@@ -116,6 +133,9 @@ void desktopSetup() {
         shadow.numPlayers=2; shadow.game=room.index+1;
         shadow.players[0].present=shadow.players[1].present=1;
         if(!stageSession(room,shadow)) { shadow.seq=0; return; }
+#ifdef WII_TRAINING_TEST
+        OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
+#endif
         publish(shadow);
         OSReport("[BO-Wii] desktop setup stage=%u small=%u hints=%u\n",shadow.stageKind,room.peerSmallPieces,room.inputs.peerAccepts);
     }
@@ -1305,17 +1325,59 @@ void stagingTick(unsigned ms) {
     const unsigned screen=PPOM::g_block.local.screen;
     const bool menuReady=screen==PPOM::SCREEN_MENUS || screen==PPOM::SCREEN_ONLINE_CSS;
     if(!requested && ms-startTime>8000 && menu.ticket==Off && (!bridgeIp || menuReady)) {
+#ifdef WII_TRAINING_TEST
+        if(cfg.version<19 || (cfg.version&1)) return;
+        auto& seat=PPOM::g_block.local;
+        seat.directNumber=PPOM::QUEUE_UNRANKED;
+        ++seat.directJoin;
+        ++seat.seq;
+        OSReport("[BO-Wii] launcher Unranked requested\n");
+#else
         PPOM::FindOpponent q={};
         q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
         const char* code=cfg.peerCode;
         for(int i=0;q.mode==PPOM::MODE_DIRECT && code[i];++i) q.code[i]=code[i];
         PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
+#endif
         requested=true;
     }
 #ifndef WII_SPARSE_AUDIT
     if(menu.inRoom && cfg.version<19) exercise(ms);
 #endif
 
+#ifdef WII_TRAINING_TEST
+    static unsigned trainingState;
+    const unsigned status=PPOM::g_block.debug.scratch[5]&0xffffff;
+    if(status!=trainingState) {
+        trainingState=status;
+        OSReport("[BO-Wii] training state=%x screen=%u\n",status,unsigned(screen));
+    }
+#else
+#ifdef WII_HAND_TEST
+    // Give the controlled PC opponent a chance to move before auto-lock.
+    // No simulated positions. Record only changes decoded from peer state.
+    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
+        static unsigned connectedAt,changes,round=~0u;
+        static Pointer previous;
+        if(round!=room.index) {
+            connectedAt=ms; round=room.index; changes=0; previous={};
+            // Join the actual grid before controller input arrives. The
+            // regular playback harness waits until both players lock.
+            if(!room.index) {
+                auto& seat=PPOM::g_block.session;
+                seat.mode=(cfg.version&1)?PPOM::MODE_DIRECT:PPOM::MODE_UNRANKED;
+                seat.numPlayers=2; seat.game=1; ++seat.seq;
+                publish(seat);
+            }
+        }
+        const auto& p=room.remote.hand;
+        if(room.visibleHand(ms) && (!previous.on || previous.x!=p.x || previous.y!=p.y)) {
+            previous=p;
+            OSReport("[BO-Wii] CSS hand sample=%u x=%d y=%d\n",++changes,int(p.x),int(p.y));
+        }
+        if(ms-connectedAt<(room.index?2300u:4400u)) return;
+    }
+#endif
     if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
         room.inputs.hint=hint;
         Pick p={};
@@ -1324,6 +1386,7 @@ void stagingTick(unsigned ms) {
         room.select(p);
         OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
     }
+#endif
     if(menu.inRoom && cfg.version>=19) desktopSetup();
     static unsigned lastScreen=~0u;
     auto& block=PPOM::g_block;
@@ -1342,7 +1405,11 @@ void stagingTick(unsigned ms) {
     }
     if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
        block.local.screen==PPOM::SCREEN_ONLINE_CSS &&
+#ifdef WII_HAND_TEST
+       room.agreed.configured &&
+#else
        (!room.index || room.agreed.configured) &&
+#endif
        (cfg.version<19 || room.match.host || room.agreed.haveInit) && ++cssFrames==45) {
         block.session.state=PPOM::SS_MATCH_READY;
         ++block.session.seq;

@@ -47,6 +47,21 @@ def corrections(row):
     return (0 < stats.get("replayed",0) <= stats.get("predicted",0)
             and stats.get("peakTicks",0)>0 and stats.get("port") in (0,1))
 
+def hand_motion(log):
+    """Separate network changes from HUD draws, including a fresh rematch."""
+    samples=[]
+    for part in log.split("[BO-Wii] rematch game=2"):
+        def positions(pattern):
+            return set((int(x),int(y)) for x,y in re.findall(
+                r"\[BO-Wii\] CSS hand "+pattern+r" x=(-?\d+) y=(-?\d+)",part))
+        received=positions(r"sample=\d+")
+        drawn=positions("drawn")
+        def moving(points):
+            return len(points)>=4 and all(len(set(axis))>=2 for axis in zip(*points))
+        samples.append(dict(received=len(received),drawn=len(drawn),
+                            moved=moving(received) and moving(drawn)))
+    return samples
+
 def check(path,baseline):
     stock=baseline.read_text(errors="replace")
     matrix=json.loads((path/"matrix.json").read_text())
@@ -77,11 +92,18 @@ def check(path,baseline):
                            stockBootWarningsOnly=ready,matched=complete,
                            accountThroughResults=login and ready and complete,
                            strictMatrixPassed=r["passed"]))
+        if "[BO-Wii] CSS hand " in game:
+            checks[-1]["handMotion"]=hand_motion(game)
     return checks
 
 if __name__=="__main__":
     import sys
     results=check(Path(sys.argv[1]),Path(sys.argv[2]))
     print(json.dumps(results,indent=2))
+    if "--require-hand" in sys.argv[3:]:
+        for row in results:
+            hands=row.get("handMotion",[])
+            if len(hands)!=row["rounds"] or not all(h["moved"] for h in hands):
+                raise SystemExit("Missing two-axis network or HUD motion on character select")
     if not results or not all(r["accountThroughResults"] for r in results):
         raise SystemExit(1)

@@ -129,6 +129,14 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             B.write_rules(c, stocks=4, minutes=1, items_off=True)
             ppom.allow_test_rules(c)
             if unranked:
+                if os.environ.get("BO_TRAINING_TEST")=="1":
+                    until=time.monotonic()+110
+                    while not (evidence/"0/training-banner").exists():
+                        if time.monotonic()>until or (evidence/"0/network.log").exists():
+                            raise TimeoutError("Wii training banner absent")
+                        time.sleep(.25)
+                    print("Wii waiting room banner observed before desktop search",flush=True)
+                    time.sleep(6)
                 n=g.finds()
                 g.press_until("START",lambda:g.finds()>n,"find opponent")
             else:
@@ -140,9 +148,25 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         round_dir=evidence/"game1" if retry else evidence
         round_dir.mkdir(exist_ok=True)
         locked=False
+        was_connected=False
+        move_test=menu and "--desktop-test-rel" in sys.argv and os.environ.get("BO_HAND_TEST")=="1"
+        move_hand=move_test
+        def exercise_hand():
+            try:
+                for v in [(200,128),(60,128),(128,200),(128,60)]:
+                    c.pad_set(0,main=v)
+                    time.sleep(.22)
+            finally:
+                c.pad_set(0)
         previous=None
         until=time.monotonic()+_RUN_SCALE*(100 if "--wii-disc" in sys.argv else 50)
         while time.monotonic()<until:
+            if (evidence/"0/network.log").is_file():
+                print("Wii trial exited before the match started",flush=True)
+                return False
+            if (evidence/"0/guest-fault.json").is_file():
+                print("Wii guest fault before start",flush=True)
+                return False
             mm=c.call("mm_status")
             gp=c.call("gprb_status")
             state=(mm["state"],gp.get("phase"),mm.get("match",{}).get("is_host") if mm.get("match") else None)
@@ -151,10 +175,18 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             if state!=previous:
                 print("Desktop",state,flush=True)
                 previous=state
+            if move_hand and state[1]=="connected" and not locked:
+                move_hand=False
+                time.sleep(1.6)
+                exercise_hand()
             if menu and ready and state[1]=="connected" and not locked:
                 locked=True
                 print("Desktop locked",flush=True)
-            if locked and state[1]=="idle": return False
+            if state[1]=="connected":
+                was_connected=True
+            elif was_connected and state[1] in ("idle","ended"):
+                print("Opponent left before the match started",flush=True)
+                return False
             if menu and locked and state[1] in ("barrier","running","playing"):
                 full="--full-set" in sys.argv
                 deadline=time.monotonic()+_RUN_SCALE*(105 if full else 45 if "--stream" in sys.argv else 9)
@@ -218,13 +250,15 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                         if trace: (round_dir/"frames.json").write_text(json.dumps(trace))
                         (round_dir/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
                         print("Desktop end",phase,last_game,status.get("end_reason"),status.get("game_set_frame"),status.get("end_game_frame"),flush=True)
-                        time.sleep(3)
+                        if not (move_test and retry): time.sleep(3)
                         completed=(phase in ("ended","connected") and last_game>=360 and
                                 status.get("end_reason")=="game set" and status.get("game_set_frame",-1)>=0)
                         if not completed or not retry:
                             return completed
                         import online_set
                         online_set.back_on_css([g],1)
+                        if move_test:
+                            exercise_hand()
                         if unranked:
                             online_set.lock_in_next([g],2,"unranked")
                         else:

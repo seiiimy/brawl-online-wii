@@ -10,7 +10,7 @@ struct Menu {
     const char* lan;
     TicketState ticket;
     bool inRoom,needsClose;
-    unsigned now;
+    unsigned now,lockSeen;
     bool attach(Transport&,const Identity&,const char*);
     void detach();
     void tick(PPOM::Mailbox&,unsigned ms,PPOM::Local* local=nullptr);

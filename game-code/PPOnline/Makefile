@@ -56,10 +56,16 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
 CXXFLAGS	:= $(CCFLAGS)
 ifeq ($(WII_NATIVE),1)
-dol_calls.o online.o online_menu.o match_hud.o: CXXFLAGS += -DWII_NATIVE=1
+dol_calls.o online.o online_menu.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
 menu.o: CXXFLAGS += -Oz
 ifeq ($(WII_STAGING),1)
 CXXFLAGS += -DWII_STAGING=1
+ifeq ($(WII_TRAINING_TEST),1)
+staging.o: CXXFLAGS += -DWII_TRAINING_TEST=1
+endif
+ifeq ($(WII_HAND_TEST),1)
+staging.o match_hud.o: CXXFLAGS += -DWII_HAND_TEST=1
+endif
 ifeq ($(WII_GC_AGE_TEST),1)
 ifneq ($(WII_SPARSE_AUDIT),1)
 staging.o: CXXFLAGS += -DWII_GC_AGE_TEST=1

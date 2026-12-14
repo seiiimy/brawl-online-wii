@@ -1,58 +1,3 @@
---- a/core/include/BrawlOnline/Rollback/GameplaySession.h
-+++ b/core/include/BrawlOnline/Rollback/GameplaySession.h
-@@ -470,6 +470,7 @@
-   u8 page = 0;
-   s16 x = 0, y = 0;
-   u8 turns = 0;     // its page turns (where anyone picks, everyone shows the page of the most)
-+  bool character = false;  // character select only, never sent as a stage cursor
-   bool operator==(const SssCursor&) const = default;
- };
- // This player's cursor (the game's, every frame; GameBridge), sent with the state message.
---- a/core/src/Rollback/GameplaySession.cpp
-+++ b/core/src/Rollback/GameplaySession.cpp
-@@ -3200,7 +3200,7 @@
-     if (s.local_sss_cursor.on && !InMatchPhase())
-     {
-       const SssCursor& c = s.local_sss_cursor;
--      o["sc"] = picojson::value(picojson::array{picojson::value(static_cast<double>(c.page)),
-+      o[c.character ? "wii_css" : "sc"] = picojson::value(picojson::array{picojson::value(static_cast<double>(c.page)),
-                                                 picojson::value(static_cast<double>(c.x)),
-                                                 picojson::value(static_cast<double>(c.y)),
-                                                 picojson::value(static_cast<double>(c.turns))});
-@@ -3835,6 +3835,12 @@
-   if (const auto c = PeerData::ParseSssCursor(get("sc"), SSS_PAGES, SSS_CURSOR_RANGE))
-   {
-     p.sss_cursor = {true, c->page, c->x, c->y, c->turns};
-+    p.sss_cursor_at = p.last_heard;
-+  }
-+  else if (const auto hand = PeerData::ParseSssCursor(get("wii_css"), 2, SSS_CURSOR_RANGE);
-+           hand && hand->page == 1 && !hand->turns)
-+  {
-+    p.sss_cursor = {true, 1, hand->x, hand->y, 0, true};
-     p.sss_cursor_at = p.last_heard;
-   }
-   else
---- a/core/src/Online/GameBridge.cpp
-+++ b/core/src/Online/GameBridge.cpp
-@@ -2740,6 +2740,9 @@
-   {
-     Gprb::Session::SssCursor own;
-     own.on = local[L_OWN_CURSOR + CUR_STATE] == 1 && local[L_OWN_CURSOR + CUR_PAGE] < Gprb::Session::SSS_PAGES;
-+    own.character = local[L_OWN_CURSOR + CUR_STATE] == 2 && local[L_OWN_CURSOR + CUR_PAGE] == 1 &&
-+                    !local[L_OWN_CURSOR + CUR_TURNS];
-+    own.on = own.on || own.character;
-     if (own.on)
-     {
-       own.page = local[L_OWN_CURSOR + CUR_PAGE];
-@@ -2757,7 +2760,7 @@
-       std::fill(out, out + CURSOR_SIZE, u8{0});
-       if (!c.on || i == lobby.local_port)
-         continue;
--      out[CUR_STATE] = 1;
-+      out[CUR_STATE] = c.character ? 2 : 1;
-       out[CUR_PAGE] = c.page;
-       out[CUR_TURNS] = c.turns;
-       out[CUR_X] = static_cast<u8>(static_cast<u16>(c.x) >> 8);
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
 @@ -454,6 +454,12 @@
@@ -78,7 +23,7 @@
 +            if (isPtr((u32)hand)) {
 +                float x = *(float*)(hand + 0x90), y = *(float*)(hand + 0x94);
 +                if (x >= -64 && x <= 64 && y >= -64 && y <= 64)
-+                    cssHand = {2,1,0,0,(s16)(x*64),(s16)(y*64)};
++                    cssHand = {PPOM::CURSOR_ON,7,0,0,(s16)(x*64),(s16)(y*64)};
 +            }
 +        }
          if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
@@ -94,7 +39,21 @@
  namespace SssCursors {
 
      static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
-@@ -211,6 +212,7 @@
+@@ -198,9 +199,12 @@
+         return (s16)(f < 0 ? f - 0.5f : f + 0.5f);
+     }
+
++    // Page seven is reserved for hand coordinates on P+. Never follow
++    // that page or display the hand as a stage crosshair on transitions.
++    static_assert(Build::STAGE_PAGES <= 7 && PPOM::SSS_PAGES > 7,"page conflict");
+     static bool validPeer(const PPOM::SssCursor& c)
+     {
+-        if (c.state != PPOM::CURSOR_ON) return false;
++        if (c.state != PPOM::CURSOR_ON || c.page == 7) return false;
+         if (c.page >= PPOM::SSS_PAGES || c.x > PPOM::SSS_CURSOR_RANGE || c.x < -PPOM::SSS_CURSOR_RANGE ||
+             c.y > PPOM::SSS_CURSOR_RANGE || c.y < -PPOM::SSS_CURSOR_RANGE) {
+             g_sssCursors.refused++;
+@@ -211,6 +215,7 @@
 
      void tick()
      {
@@ -102,7 +61,7 @@
          PPOM::SssCursor mine;
          memset(&mine, 0, sizeof(mine));
          u8* task = g_onlineCss && g_onlinePickStage && Online::inScene("scSelStage") ? stageSelectTask() : NULL;
-@@ -224,7 +226,7 @@
+@@ -224,7 +229,7 @@
          }
          u8* own = task ? ownCursor(task) : NULL;
          if (!own) {
@@ -111,9 +70,46 @@
              return;
          }
          const u8 page = (u8)Build::stageCurrentPage();
+@@ -238,7 +243,7 @@
+             u8 most = s_turns;
+             for (int p = 0; p < PPOM::SESSION_PLAYERS_LOCAL; p++) {
+                 const PPOM::SssCursor& in = lo.cursors[p];
+-                if (p == lo.localPort || in.state != PPOM::CURSOR_ON || in.page >= PPOM::SSS_PAGES) continue;
++                if (p == lo.localPort || in.state != PPOM::CURSOR_ON || in.page >= 7) continue;
+                 s8 d = (s8)(u8)(in.turns - most);
+                 if (d > 0 || (d == 0 && p < leader)) {
+                     leader = p;
 --- a/game-code/PPOnline/source/match_hud.cpp
 +++ b/game-code/PPOnline/source/match_hud.cpp
-@@ -825,6 +825,31 @@
+@@ -821,10 +821,55 @@
+     }
+
+     // Inline hook at 0x8001792C (gfApplication frame loop, `addi r3, r30, 0x118`).
++    // Tip is the transmitted selection point. Draw an original glove and
++    // player cuff with the HUD's existing primitives, without a texture load.
++    static void drawPeerHand(float x,float y,u32 tint,const char* label)
++    {
++        const u32 edge=0x101421FF, white=0xFFFFFFFF;
++        for(int pass=0;pass<2;++pass) {
++            float b=pass?0.f:1.5f;
++            u32 ink=pass?white:edge;
++            quad(x-2-b,y-b,x+3+b,y+17+b,ink);
++            quad(x+3-b,y+8-b,x+8+b,y+17+b,ink);
++            quad(x+8-b,y+10-b,x+13+b,y+17+b,ink);
++            quad(x+13-b,y+12-b,x+17+b,y+22+b,ink);
++            quad(x-9-b,y+13-b,x-4+b,y+18+b,ink);
++            quad(x-7-b,y+16-b,x+15+b,y+22+b,ink);
++            quad(x-4-b,y+21-b,x+14+b,y+25+b,ink);
++        }
++        for(int i=0;i<3;++i)
++            quad(x+2+5*i,y+8+2*i,x+3+5*i,y+15,edge);
++        if(y>437) y-=68;
++        quad(x-9,y+24,x+19,y+43,edge);
++        quad(x-8,y+25,x+18,y+42,tint);
++        printFitted(label,x+5,y+25,0.52f,23,white);
++    }
++
+     static void onFrameDrawn()
      {
          OnlineMatch::onFrameDrawn();
          draw();
@@ -124,23 +120,19 @@
 +        const char* labels[4]={"P1","P2","P3","P4"};
 +        for(int i=0;i<4;++i) {
 +            const auto& c=loc.cursors[i];
-+            if(loc.ownCursor.state!=2 || c.state!=2 || c.page!=1 || c.turns ||
++            if(loc.ownCursor.state!=1 || loc.ownCursor.page!=7 || c.state!=1 || c.page!=7 || c.turns ||
 +               c.x < -4096 || c.x > 4096 || c.y < -4096 || c.y > 4096) {
 +                tracking[i]=false;
 +                continue;
 +            }
-+            float tx=320.f+c.x*(10.f/64.f),ty=240.f-c.y*(13.333333f/64.f);
++            float tx=320.f+c.x*(8.f/64.f),ty=240.f-c.y*((480.f/45.f)/64.f);
 +            float x=xx[i]=tracking[i]?(xx[i]+tx)*0.5f:tx;
 +            float y=yy[i]=tracking[i]?(yy[i]+ty)*0.5f:ty;
 +            tracking[i]=true;
 +            begin2D();
 +            s_aspectX=aspectX();
 +            quadSetup();
-+            quad(x-10,y-1,x+10,y+1,0xFFFFFFFF);
-+            quad(x-1,y-10,x+1,y+10,0xFFFFFFFF);
-+            quad(x+4,y+4,x+32,y+24,0x111122EA);
-+            quad(x+5,y+5,x+31,y+23,colours[i]);
-+            printFitted(labels[i],x+18,y+5,0.55f,23,0xFFFFFFFF);
++            drawPeerHand(x,y,colours[i],labels[i]);
 +        }
          drawPingPopup();
          drawFade();

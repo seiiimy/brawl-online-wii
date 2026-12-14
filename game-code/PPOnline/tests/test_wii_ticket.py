@@ -44,6 +44,15 @@ API int inspectPointer(char* buf,unsigned n,int x,int y) {
     if(!p.on) return 0;
     return p.x==x && p.y==y?1:-2;
 }
+API int freshHand(char* buf,unsigned n,unsigned index) {
+    Match m={};
+    m.remotePort=1; m.host=false;
+    Pick parsed={};
+    Offer extra={};
+    return parseRoom(buf,n,m,parsed,&extra,index)==HandMessage &&
+           !parsed.ready && !extra.haveInit && !extra.configured &&
+           parsed.hand.on && parsed.hand.x==101 && parsed.hand.y==100;
+}
 API int inspectRoom(char* buf,unsigned n,unsigned index) {
     Match m={};
     m.remotePort=2;
@@ -51,6 +60,8 @@ API int inspectRoom(char* buf,unsigned n,unsigned index) {
     Pick parsed={};
     Offer extra={};
     Control status=parseRoom(buf,n,m,parsed,&extra,index);
+    if(status==HandMessage)
+        return parsed.hand.on && !parsed.ready && !extra.configured && !extra.haveInit ? 4 : -1;
     return status==StateMessage && extra.smallPieces?3:status;
 }
 // Synthetic hook confirmations, never compiled into the REL.
@@ -138,20 +149,23 @@ API int rematchTimer(unsigned now) {
         && test.step(now+7199)==Present && test.step(now+7200)==Silent;
 }
 API int room(unsigned now) { return lobby.step(now); }
+static PPOM::Local gameLocal;
 API int pick(unsigned kind) {
-    static PPOM::Local local;
-    static unsigned seen;
+    auto& local=gameLocal;
     auto& b=local.lockIn;
     ++b.seq;
     b.ready=1; b.game=1; b.cssChar=kind; b.charKind=kind; b.costume=2;
     b.stagePick=0x41; b.asl=4; local.lockAslHigh=1;
     local.lockPad=8;
-    if(selectFromGame(lobby,local,seen)) return 0;
+    static PPOM::Mailbox idle={};
+    menu.tick(idle,menu.now,&local);
+    if(menu.lockSeen==b.seq) return 0;
     local.lockPad=blue?7:3;
-    return selectFromGame(lobby,local,seen) && !selectFromGame(lobby,local,seen);
+    menu.tick(idle,menu.now,&local);
+    return menu.lockSeen==b.seq && lobby.local.ready && lobby.local.kind==kind;
 }
 API int remoteKind() {
-    return lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&
+    return gameLocal.remoteReady && lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&
       lobby.remote.controls[59]==!blue && lobby.remote.costume==2 ? (int)lobby.remote.kind : -1;
 }
 API unsigned token() { return ticketResult()->localToken; }
@@ -172,7 +186,6 @@ API int begin(unsigned ms, unsigned local, unsigned remote, int mode, const char
     return beginTicket(net,ms,id,(Request)mode,lan,code,count);
 }
 static PPOM::Mailbox mb;
-static PPOM::Local gameLocal;
 API void pointerMode(int mode) {
     gameLocal.ownCursor={};
     if(mode==1) gameLocal.ownCursor={1,7,255,0,-4200,4096};
@@ -200,7 +213,11 @@ static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
         auto& q=*(PPOM::FindOpponent*)req.payload;
         q.mode=mode;
         const char* code=opponent;
-        for(int i=0;i<PPOM::CODE_LEN;++i) q.code[i]=*code?*code++:0;
+        for(int i=0;i<PPOM::CODE_LEN;++i) {
+            unsigned ch=*code?*code++:0;
+            if(blue && ch>='A' && ch<='Z') ch+='a'-'A';
+            q.code[i]=ch && blue?ch+0xfee0:ch;
+        }
     }
     menu.tick(mb,ms,&gameLocal);
 }
@@ -230,6 +247,21 @@ API int separateStorage() {
     auto wire=wii::roomScratch(16386);
     if(!journal || !wire || wii::journalStorage(32768) || wii::roomScratch(32768)) return 0;
     return journal+17284<=reinterpret_cast<unsigned char*>(wire);
+}
+API int peerMatches(const char* name,const char* code) {
+    const auto& s=*(const PPOM::MatchState*)mb.resp.payload;
+    if(!gameLocal.seq || gameLocal.state!=PPOM::LS_CONNECTED ||
+       gameLocal.localPort+1!=lobby.match.localPort || gameLocal.disconnected) return 0;
+    if(s.mmState!=PPOM::MM_CONNECTION_SUCCESS || s.role!=(lobby.match.host?1:2)) return 0;
+    for(unsigned i=0;i<PPOM::NAME_LEN;++i) {
+        if(s.peerName[i]!=gameLocal.peerName[i] || s.peerName[i]!=*name) return 0;
+        if(*name) ++name;
+    }
+    for(unsigned i=0;i<PPOM::CODE_LEN;++i) {
+        if(s.peerCode[i]!=*code) return 0;
+        if(*code) ++code;
+    }
+    return 1;
 }
 API int menuTick(unsigned now) {
     command(now,PPOM::CMD_GET_MATCH_STATE);
@@ -276,6 +308,11 @@ API int parse(char* buf,unsigned n) {
     Match match;
     return parseReply(buf,n,InQueue,"red",match);
 }
+API int peerUnit(char* buf,unsigned n,unsigned index) {
+    Match m={};
+    if(parseReply(buf,n,InQueue,"red",m)!=Matched || index>=25) return -1;
+    return index<16?m.peerName[index]:m.peerCode[index-16];
+}
 """)
 runtime=p/"memory.c"
 runtime.write_text("""
@@ -321,6 +358,17 @@ def parse(obj):
     raw=data(obj) if isinstance(obj,dict) else obj
     return client.parse(raw,len(raw))
 assert parse(match)==5
+for ascii_only in (True,False):
+    for name,expected in [("Ren\u00e9\u30a2","Ren\u00e9\u30a2"),("A\U0001f4a5B","A?B"),
+                          ('a"b\\c','a"b\\c'),("A\nB","A?B"),("a"*30,"a"*15),("","")]:
+        for reverse in (False,True):
+            pair=[dict(players[0],displayName=name,connectCode="BLUE#123"),
+                  dict(players[1],displayName="local",connectCode="RED#1")]
+            raw=json.dumps(dict(match,players=pair[::-1] if reverse else pair),
+                           ensure_ascii=ascii_only,separators=(",",":")).encode()
+            got=[client.peerUnit(raw,len(raw),i) for i in range(25)]
+            assert got==list(map(ord,expected.ljust(16,"\0")+"BLUE#123\0")),got
+print("PASS 24 peer labels across seat order, raw UTF-8 and JSON escapes")
 for bad in [dict(match,players=players[:1]),dict(match,players=players*2),
             dict(match,players=[dict(players[0],isLocalPlayer=True),players[1]]),
             dict(match,players=[players[0],dict(players[1],uid="alien")]),
@@ -480,6 +528,15 @@ def check_room():
         assert not check(current,index-1)
         assert not check(dict(current,match=index-1),index)
         assert not check(dict(current,lock=dict(pick,game=index)),index)
+        moving=dict(current,lock=dict(pick,game=index),sc=[7,101,100,0])
+        assert check(moving,index)==4
+        prior=dict(moving,host=True,slot=0,init_match=index-1,init="00"*32)
+        raw=data(prior)
+        assert client.freshHand(raw,len(raw),index)==1
+        for bad in (dict(prior,slot=1),dict(prior,match=index-1),dict(prior,sc=[0,101,100,0])):
+            raw=data(bad)
+            assert not client.freshHand(raw,len(raw),index)
+        assert not check(dict(moving,match=index-1),index)
         assert not check(dict(current,init_match=index-1),index)
     print("PASS rematch indices 1..254 reject stale matches, locks and init blocks")
     assert check(dict(message,sp=0))==1
@@ -547,6 +604,7 @@ def two_peers(red,blue,mm_port,unranked=False):
         room=[None,None]
         start=time.monotonic()
         selected=leaving=False
+        hand_wire=[False,False]
         cursor_modes=[1,2,*range(3,23),0]
         lost=[False,False]
         dropped=[False,False]
@@ -576,6 +634,13 @@ def two_peers(red,blue,mm_port,unranked=False):
                             messages[i]+=1
                             assert obj["match"]==0 and obj["v"]==1
                             assert len(obj["lock"]["pv"])==120
+                            assert "wii_css" not in obj
+                            if "sc" in obj:
+                                page,x,y,turns=obj["sc"]
+                                assert page==7 and turns in (0,255)
+                                if not turns:
+                                    assert abs(x)<=4096 and abs(y)<=4096
+                                    hand_wire[i]=True
                             if not lost[i]:
                                 lost[i]=True
                                 continue
@@ -585,12 +650,15 @@ def two_peers(red,blue,mm_port,unranked=False):
                     except BlockingIOError: break
                     if src==(loop,dest[i]): assert cl.writeRx(payload,len(payload))
             if room==[1,1] and not selected:
+                for cl,peer in zip(clients,(blue,red)):
+                    assert cl.peerMatches(peer["displayName"].encode(),peer["connectCode"].encode())
                 assert all(cl.separateStorage() for cl in clients)
                 if cursor_modes:
                     mode=cursor_modes[0]
                     for cl in clients: cl.pointerMode(mode)
                     if all(cl.pointerSeen(now,mode)==1 for cl in clients): cursor_modes.pop(0)
                     continue
+                assert all(hand_wire)
                 assert clients[0].matchId()==clients[1].matchId()
                 assert not clients[0].pick(0x2c)
                 assert clients[0].pick(3) and clients[1].pick(7)

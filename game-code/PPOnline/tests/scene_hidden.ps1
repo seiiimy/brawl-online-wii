@@ -52,6 +52,7 @@ try {
     if ($Args -notmatch '-u "([^"]+)"') { throw "Missing isolated profile" }
     $logFile = Join-Path $Matches[1] 'Logs/dolphin.log'
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    if (($env:BO_HAND_TEST -eq '1' -or $env:BO_TRAINING_TEST -eq '1') -and $ShotEvery -gt 0) { $ShotEvery = 1 }
     $next = $ShotEvery
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
@@ -63,6 +64,13 @@ try {
         }
         if (Test-Path -LiteralPath $logFile) {
             $record = Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue
+            if ($env:BO_TRAINING_TEST -eq '1' -and $ShotDir -and
+                $record -match 'BO-Wii\] training state=[0-9a-f]*[13579bdf][0-9a-f]{4} screen=') {
+                $flag = Join-Path $ShotDir 'training-banner'
+                if (-not (Test-Path -LiteralPath $flag)) {
+                    New-Item -Path $flag -ItemType File | Out-Null
+                }
+            }
             $finish = $record
             if ($Rematch) {
                 $finish = $record -replace '(?s)^.*?BO-Wii\] game set frame=', ''

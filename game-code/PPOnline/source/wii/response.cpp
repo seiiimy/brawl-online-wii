@@ -130,7 +130,7 @@ bool once(unsigned& mask,unsigned flag) {
     mask|=flag; return true;
 }
 struct Player {
-    Text uid,externalText;
+    Text uid,externalText,name,code;
     Endpoint external,lan;
     unsigned slot;
     bool local,hasLan;
@@ -155,6 +155,10 @@ struct Player {
                 if(!once(mask,16) || !c.string(t)) return false;
                 hasLan=t.n!=0;
                 if(hasLan && !address(t,lan)) return false;
+            } else if(key.eq("displayName")) {
+                if(!once(mask,64) || !c.string(name)) return false;
+            } else if(key.eq("connectCode")) {
+                if(!once(mask,128) || !c.string(code)) return false;
             } else if(key.eq("isBot")) {
                 bool bot;
                 if(!once(mask,32) || !c.boolean(bot) || bot) return false;
@@ -165,12 +169,48 @@ struct Player {
 };
 }
 
+// PPOM displays the BMP. A supplementary character occupies one fallback
+// glyph, whether transported as UTF-8 or a JSON surrogate pair.
+void displayText(unsigned short* dst,unsigned units,const char* s,unsigned bytes,bool json) {
+    unsigned out=0;
+    for(unsigned i=0;s && i<bytes && out+1<units;) {
+        unsigned cp=(unsigned char)s[i++];
+        if(json && cp=='\\') {
+            if(i>=bytes) break;
+            cp=(unsigned char)s[i++];
+            if(cp=='u') {
+                if(bytes-i<4) break;
+                cp=0;
+                for(unsigned k=0;k<4;k++) {
+                    // Cursor::string has already validated these digits.
+                    unsigned ch=(unsigned char)s[i++];
+                    cp=cp*16+(ch<='9'?ch-'0':(ch|32)-'a'+10);
+                }
+                if(cp>=0xd800 && cp<=0xdbff && bytes-i>=6 && s[i]=='\\' && s[i+1]=='u' &&
+                   (s[i+2]|32)=='d' && (s[i+3]|32)>='c' && (s[i+3]|32)<='f') i+=6;
+            } else if(cp!='\\' && cp!='"' && cp!='/') cp='?';
+        } else if(cp>=128) {
+            unsigned n=cp>=0xf0?3:cp>=0xe0?2:1;
+            bool ok=cp>=0xc2 && cp<=0xf4;
+            cp&=0x7f>>(n+1);
+            for(unsigned j=0;ok && j<n;++j) {
+                if(i>=bytes || (s[i]&0xc0)!=0x80) { ok=false; break; }
+                cp=(cp<<6)|(s[i++]&63);
+            }
+            if(!ok || n==3 || (n==2 && cp<0x800)) cp='?';
+        }
+        if(cp<32 || (cp>=127 && cp<160) || (cp>=0xd800 && cp<=0xdfff)) cp='?';
+        dst[out++]=(unsigned short)cp;
+    }
+    while(out<units) dst[out++]=0;
+}
+
 TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char* uid,Match& result) {
     if(!bytes || !uid || !n || n>8192) return InvalidReply;
     Cursor c={bytes,bytes+n};
     Text type={},id={};
     unsigned mask=0;
-    Player pair[2];
+    Player pair[2]={};
     bool host=false;
     if(!c.take('{')) return InvalidReply;
     do {
@@ -215,6 +255,8 @@ TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char
     result.localToken=token(id,us.externalText,us.slot);
     result.remoteToken=token(id,them.externalText,them.slot);
     result.host=host;
+    displayText(result.peerName,16,them.name.p,them.name.n,true);
+    displayText(result.peerCode,9,them.code.p,them.code.n,true);
     for(unsigned i=0;i<id.n;++i) result.id[i]=id.p[i];
     result.id[id.n]=0;
     return Matched;
@@ -251,7 +293,7 @@ bool readPointer(Cursor& c,Pointer& out,bool stage=false) {
     out.page=page; out.turns=turns; out.on=true;
     return true;
 }
-bool readPick(Cursor& c,Pick& out,unsigned number) {
+bool readPick(Cursor& c,Pick& out,unsigned number,bool& pastLock) {
     if(!c.take('{')) return false;
     unsigned flags=0,high=0,team=255;
     do {
@@ -292,7 +334,17 @@ bool readPick(Cursor& c,Pick& out,unsigned number) {
         } else if(k.eq("px") || !c.skip()) return false;
     } while(c.take(','));
     if(!(out.asl&128)) out.asl|=high<<8;
-    return c.take('}') && (flags&127)==127 && out.valid(number);
+    if(!c.take('}') || (flags&127)!=127) return false;
+    // During the rematch grid the desktop can still advertise the previous
+    // lock. Never apply it to this game. Keep only independently fresh CSS
+    // data from a packet whose outer match index was already validated.
+    if(out.ready && number>1 && out.game==number-1 && out.valid(number-1)) {
+        pastLock=true; out.ready=false;
+        out.kind=out.css=255;
+        out.costume=0; out.stage=65535; out.asl=0;
+        for(auto& value:out.controls) value=0;
+    }
+    return out.valid(number);
 }
 }
 
@@ -435,6 +487,7 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
     if(!data || !size || size>16384) return Ignore;
     Cursor c={data,data+size};
     Text type={},game={};
+    bool pastLock=false,pastSetup=false,pastInit=false;
     unsigned flags=0,slot=0,v=0,index=0;
     bool host=false;
     Pick pick={};
@@ -461,7 +514,11 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             extra.smallPieces=version>=1;
         } else if(k.eq("init_match")) {
             unsigned number;
-            if(m.host || !once(flags,65536) || !c.number(number,expected) || number!=expected) return Ignore;
+            if(m.host || !once(flags,65536) || !c.number(number,expected)) return Ignore;
+            if(number!=expected) {
+                if(!expected || number+1!=expected) return Ignore;
+                pastInit=true;
+            }
         } else if(k.eq("init")) {
             Text init;
             if(m.host || !once(flags,131072) || !c.string(init) || init.n!=64) return Ignore;
@@ -493,7 +550,14 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             if(m.host || !once(flags,128) || !c.number(extra.seed,0xffffffffu)) return Ignore;
             extra.seeded=true;
         } else if(k.eq("match_setup")) {
-            if(m.host || !once(flags,256) || !readSetup(c,extra.setup,expected+1)) return Ignore;
+            if(m.host || !once(flags,256)) return Ignore;
+            Cursor trial=c;
+            if(readSetup(trial,extra.setup,expected+1)) c=trial;
+            else {
+                extra.setup={};
+                if(!expected || !readSetup(c,extra.setup,expected)) return Ignore;
+                pastSetup=true;
+            }
             extra.configured=true;
         } else if(k.eq("at_s")) {
             if(!once(flags,512) || !c.boolean(extra.status.atS)) return Ignore;
@@ -513,7 +577,7 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
                 word=word*16+v;
             }
         } else if(k.eq("lock")) {
-            if(!once(flags,64) || !readPick(c,pick,expected+1)) return Ignore;
+            if(!once(flags,64) || !readPick(c,pick,expected+1,pastLock)) return Ignore;
         } else if(!c.skip()) return Ignore;
     } while(c.take(','));
     if(!c.take('}')) return Ignore;
@@ -522,6 +586,20 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
     if(type.eq("leave")) return LeaveMessage;
     if(!type.eq("st") || (flags&127)!=127) return Ignore;
     if(bool(flags&65536)!=extra.haveInit) return Ignore;
+    // Filter before publishing stage pointers to the game. Older Wii
+    // builds can also send a separate wii_css field.
+    if(pick.stagePointer.on && pick.stagePointer.page==7 && !pick.stagePointer.turns) {
+        pick.hand=pick.stagePointer;
+        pick.stagePointer={};
+    }
+    // A desktop host can still carry last game's init and setup while
+    // moving on the next grid. Only the current envelope's hand is fresh.
+    if(pastLock || pastSetup || pastInit) {
+        if(!pick.hand.on || !expected) return Ignore;
+        result={};
+        result.hand=pick.hand;
+        return HandMessage;
+    }
     if(offer) *offer=extra;
     result=pick;
     return StateMessage;

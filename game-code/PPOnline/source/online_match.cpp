@@ -1014,7 +1014,12 @@ namespace OnlineMatch {
                     // correction deep below the stage. Use confirmed pads
                     // outside the central region. No writes to fighters.
                     const float x=*(float*)(pose+0xc), y=*(float*)(pose+0x10);
-                    if(x>=-96.f && x<=96.f && y>=-16.f && y<=96.f)
+                    // Direct rematch trace 24 diverged on the transition
+                    // from 69 to 73 after replaying 69. Wait for actual
+                    // inputs in both states until their timers round-trip.
+                    const u32 action=*(u32*)(status+0x34);
+                    if(action!=69 && action!=73 &&
+                       x>=-96.f && x<=96.f && y>=-16.f && y<=96.f)
                         wii::observeStocks(p,*stocks);
                 }
 #endif

@@ -118,10 +118,11 @@ bool announce(Lobby& l) {
         o.put(','); o.coord(cursor.x); o.put(','); o.coord(cursor.y);
         o.put(','); o.num(cursor.turns); o.put(']');
     }
-    // Optional Wii extension. Never repurpose a stage cursor or a locked pick.
+    // The shipped desktop bridge transports pages 0..7. Project+ stage
+    // tables use 0..4. Reserve (7,0) for a hand, outside the stage pages.
     const Pointer& hand=l.local.hand;
     if(hand.on && !cursor.on && !l.inputsActive) {
-        o.str(R"(,"wii_css":[1,)"); o.coord(hand.x);
+        o.str(R"(,"sc":[7,)"); o.coord(hand.x);
         o.put(','); o.coord(hand.y); o.str(",0]");
     }
     const Signals& sig=l.barrier.local;
@@ -352,6 +353,10 @@ RoomState Lobby::step(unsigned now) {
                 Offer incoming={};
                 Pick candidate={};
                 Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,candidate,&incoming,index);
+                if(msg==HandMessage && !inputsActive && !agreed.configured) {
+                    remote.hand=candidate.hand;
+                    handAt=now;
+                }
                 if(msg==StateMessage) {
                     Pick previous=remote;
                     remote=candidate;
@@ -380,7 +385,7 @@ RoomState Lobby::step(unsigned now) {
                             haveStart=readStart(frag?parts.text:(const char*)b+1,size,startData);
                         }
 #endif
-                        seen=true; stateAt=heard=now;
+                        seen=true; handAt=stateAt=heard=now;
                     }
                     else remote=previous;
                 }

@@ -20,6 +20,17 @@ class Evidence(unittest.TestCase):
                 (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
             compare(Path(temp))
 
+    def test_hand_requires_network_and_draw_motion_each_round(self):
+        from disc_evidence import hand_motion
+        def trace(kind,flat=False):
+            return "".join(f"[BO-Wii] CSS hand {kind} x={i} y={0 if flat else -i}\n"
+                           for i in range(5))
+        rx=trace("sample=1")
+        draw=trace("drawn")
+        for partial in ("",rx,draw,rx+trace("drawn",True),trace("sample=2",True)+draw):
+            checks=hand_motion(rx+draw+"[BO-Wii] rematch game=2\n"+partial)
+            self.assertEqual([r["moved"] for r in checks],[True,False])
+
     def test_heap_windows(self):
         row="full heap tick=247 bytes=671744 blocks=57 peakTicks=3881 restores=7\n"
         validate_heap_audit(row+row.replace("247","547"))

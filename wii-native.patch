@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..226060a 100644
+index 3b0d43e..140bf6d 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -37,15 +37,21 @@ index 3b0d43e..226060a 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +55,41 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,47 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
 +ifeq ($(WII_NATIVE),1)
-+dol_calls.o online.o online_menu.o match_hud.o: CXXFLAGS += -DWII_NATIVE=1
++dol_calls.o online.o online_menu.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
 +menu.o: CXXFLAGS += -Oz
 +ifeq ($(WII_STAGING),1)
 +CXXFLAGS += -DWII_STAGING=1
++ifeq ($(WII_TRAINING_TEST),1)
++staging.o: CXXFLAGS += -DWII_TRAINING_TEST=1
++endif
++ifeq ($(WII_HAND_TEST),1)
++staging.o match_hud.o: CXXFLAGS += -DWII_HAND_TEST=1
++endif
 +ifeq ($(WII_GC_AGE_TEST),1)
 +ifneq ($(WII_SPARSE_AUDIT),1)
 +staging.o: CXXFLAGS += -DWII_GC_AGE_TEST=1
@@ -79,7 +85,7 @@ index 3b0d43e..226060a 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -67,7 +120,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +126,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -88,7 +94,7 @@ index 3b0d43e..226060a 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +130,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +136,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -97,7 +103,7 @@ index 3b0d43e..226060a 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +187,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +193,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -528,7 +534,7 @@ index 0000000..05f4dfb
 +}
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..ccc34fd
+index 0000000..3da9897
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
 @@ -0,0 +1,79 @@
@@ -553,7 +559,7 @@ index 0000000..ccc34fd
 +    bool valid(unsigned gameNumber=1) const;
 +};
 +enum RoomState { Waiting, Present, BothLocked, Left, Silent };
-+enum Control { Ignore, StateMessage, LeaveMessage };
++enum Control { Ignore, StateMessage, LeaveMessage, HandMessage };
 +Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr,unsigned index=0);
 +struct Lobby {
 +    Transport* net;
@@ -581,7 +587,7 @@ index 0000000..ccc34fd
 +    bool configure(unsigned seed,unsigned stage,unsigned asl);
 +    bool agrees(const Setup&) const;
 +    RoomState state;
-+    unsigned stateAt,heard,sent,pingAt,rtt,pongs;
++    unsigned handAt,stateAt,heard,sent,pingAt,rtt,pongs;
 +    InputDelay timing;
 +    bool seen,inputsActive;
 +    bool connectInputs(unsigned magic,unsigned now);
@@ -602,7 +608,7 @@ index 0000000..ccc34fd
 +    }
 +    bool visibleHand(unsigned now) const {
 +        return (state==Present || state==BothLocked) && !inputsActive &&
-+               remote.hand.on && now-stateAt<1000 && match.remotePort>=1 &&
++               remote.hand.on && now-handAt<1000 && match.remotePort>=1 &&
 +               match.remotePort<=2 && match.remotePort!=match.localPort;
 +    }
 +    RoomState step(unsigned now);
@@ -613,7 +619,7 @@ index 0000000..ccc34fd
 +}
 diff --git a/game-code/PPOnline/include/wii/menu.h b/game-code/PPOnline/include/wii/menu.h
 new file mode 100644
-index 0000000..4b0a119
+index 0000000..484ae02
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/menu.h
 @@ -0,0 +1,19 @@
@@ -629,7 +635,7 @@ index 0000000..4b0a119
 +    const char* lan;
 +    TicketState ticket;
 +    bool inRoom,needsClose;
-+    unsigned now;
++    unsigned now,lockSeen;
 +    bool attach(Transport&,const Identity&,const char*);
 +    void detach();
 +    void tick(PPOM::Mailbox&,unsigned ms,PPOM::Local* local=nullptr);
@@ -1744,10 +1750,10 @@ index 0000000..21cec31
 +}
 diff --git a/game-code/PPOnline/include/wii/ticket.h b/game-code/PPOnline/include/wii/ticket.h
 new file mode 100644
-index 0000000..bf0b295
+index 0000000..9f1a714
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/ticket.h
-@@ -0,0 +1,29 @@
+@@ -0,0 +1,32 @@
 +#pragma once
 +#include "wii/mm.h"
 +#include "wii/udp.h"
@@ -1761,6 +1767,8 @@ index 0000000..bf0b295
 +    unsigned localToken, remoteToken;
 +    bool host;
 +    char id[128];
++    // PPOM units, including the terminator. No borrowed packet pointers.
++    unsigned short peerName[16],peerCode[9];
 +};
 +// Single owner. Call after the UDP worker has bound its port. Time in monotonic ms.
 +// Poll until terminal, then close UDP on failure or keep the same socket on success.
@@ -1775,6 +1783,7 @@ index 0000000..bf0b295
 +char* roomScratch(unsigned bytes);
 +#endif
 +const Match* ticketResult();
++void displayText(unsigned short* dst,unsigned units,const char* utf8,unsigned bytes,bool json);
 +TicketState parseReply(const char* bytes, unsigned n, TicketState stage, const char* uid, Match& result);
 +}
 diff --git a/game-code/PPOnline/include/wii/udp.h b/game-code/PPOnline/include/wii/udp.h
@@ -2016,20 +2025,52 @@ index 6add234..d6cf0cc 100644
 +#include "wii/dol.inc"
 +#endif
 diff --git a/game-code/PPOnline/source/match_hud.cpp b/game-code/PPOnline/source/match_hud.cpp
-index 4e537ec..1e0d479 100644
+index 4e537ec..a97d861 100644
 --- a/game-code/PPOnline/source/match_hud.cpp
 +++ b/game-code/PPOnline/source/match_hud.cpp
-@@ -30,6 +30,9 @@
+@@ -30,6 +30,12 @@
  #include "online_menu.h"
  #include "local_aspect.h"
  #include "ppom.h"
 +#ifdef WII_NATIVE
 +#include "wii/menu.h"
++#ifdef WII_HAND_TEST
++extern "C" void handDrawn(int,int);
++#endif
 +#endif
  #include "training_room.h"
 
  extern "C" {
-@@ -825,6 +828,31 @@ namespace MatchHud {
+@@ -820,11 +826,59 @@ namespace MatchHud {
+         OnlineMenu::pingPopupDrawn();
+     }
+
++    // Tip is the transmitted selection point. Draw an original glove and
++    // player cuff with the HUD's existing primitives, without a texture load.
++    static void drawPeerHand(float x,float y,u32 tint,const char* label)
++    {
++        const u32 edge=0x101421FF, white=0xFFFFFFFF;
++        for(int pass=0;pass<2;++pass) {
++            float b=pass?0.f:1.5f;
++            u32 ink=pass?white:edge;
++            quad(x-2-b,y-b,x+3+b,y+17+b,ink);
++            quad(x+3-b,y+8-b,x+8+b,y+17+b,ink);
++            quad(x+8-b,y+10-b,x+13+b,y+17+b,ink);
++            quad(x+13-b,y+12-b,x+17+b,y+22+b,ink);
++            quad(x-9-b,y+13-b,x-4+b,y+18+b,ink);
++            quad(x-7-b,y+16-b,x+15+b,y+22+b,ink);
++            quad(x-4-b,y+21-b,x+14+b,y+25+b,ink);
++        }
++        for(int i=0;i<3;++i)
++            quad(x+2+5*i,y+8+2*i,x+3+5*i,y+15,edge);
++        if(y>437) y-=68;
++        quad(x-9,y+24,x+19,y+43,edge);
++        quad(x-8,y+25,x+18,y+42,tint);
++        printFitted(label,x+5,y+25,0.52f,23,white);
++    }
++
+     // Inline hook at 0x8001792C (gfApplication frame loop, `addi r3, r30, 0x118`).
+     static void onFrameDrawn()
      {
          OnlineMatch::onFrameDrawn();
          draw();
@@ -2041,8 +2082,9 @@ index 4e537ec..1e0d479 100644
 +        const auto& r=wii::room;
 +        if(wii::menu.inRoom && !wii::menu.needsClose && r.local.hand.on &&
 +           r.visibleHand(wii::menu.now)) {
-+            const float tx=320.f+r.remote.hand.x*(10.f/64.f);
-+            const float ty=240.f-r.remote.hand.y*(13.333333f/64.f);
++            // CSS panels are 15 world units apart, 120 pixels at 640 wide.
++            const float tx=320.f+r.remote.hand.x*(8.f/64.f);
++            const float ty=240.f-r.remote.hand.y*((480.f/45.f)/64.f);
 +            x=tracking?x+(tx-x)*0.5f:tx; y=tracking?y+(ty-y)*0.5f:ty;
 +            tracking=true;
 +            begin2D();
@@ -2050,12 +2092,10 @@ index 4e537ec..1e0d479 100644
 +            quadSetup();
 +            const bool first=r.match.remotePort==1;
 +            const u32 tint=first?0xE5383CFF:0x267FFAFF;
-+            // Keep the player label offset from the selected portrait.
-+            quad(x-10,y-1,x+10,y+1,0xFFFFFFFF);
-+            quad(x-1,y-10,x+1,y+10,0xFFFFFFFF);
-+            quad(x+4,y+4,x+32,y+24,0x111122EA);
-+            quad(x+5,y+5,x+31,y+23,tint);
-+            printFitted(first?"P1":"P2",x+18,y+5,0.55f,23,0xFFFFFFFF);
++            drawPeerHand(x,y,tint,first?"P1":"P2");
++#ifdef WII_HAND_TEST
++            handDrawn(int(x),int(y));
++#endif
 +        } else tracking=false;
 +#endif
          drawPingPopup();
@@ -2333,7 +2373,7 @@ index 132efa7..9832c86 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index acf4774..0cc56c6 100644
+index acf4774..4f3956e 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -2383,7 +2423,7 @@ index acf4774..0cc56c6 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -942,6 +968,68 @@ namespace OnlineMatch {
+@@ -942,6 +968,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -2440,7 +2480,12 @@ index acf4774..0cc56c6 100644
 +                    // correction deep below the stage. Use confirmed pads
 +                    // outside the central region. No writes to fighters.
 +                    const float x=*(float*)(pose+0xc), y=*(float*)(pose+0x10);
-+                    if(x>=-96.f && x<=96.f && y>=-16.f && y<=96.f)
++                    // Direct rematch trace 24 diverged on the transition
++                    // from 69 to 73 after replaying 69. Wait for actual
++                    // inputs in both states until their timers round-trip.
++                    const u32 action=*(u32*)(status+0x34);
++                    if(action!=69 && action!=73 &&
++                       x>=-96.f && x<=96.f && y>=-16.f && y<=96.f)
 +                        wii::observeStocks(p,*stocks);
 +                }
 +#endif
@@ -2452,7 +2497,7 @@ index acf4774..0cc56c6 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1127,6 +1215,41 @@ namespace OnlineMatch {
+@@ -1127,6 +1220,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2494,7 +2539,7 @@ index acf4774..0cc56c6 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1862,8 +1985,38 @@ namespace OnlineMatch {
+@@ -1862,8 +1990,38 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -2534,7 +2579,7 @@ index acf4774..0cc56c6 100644
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
-index 14bfe0f..3b21408 100644
+index 14bfe0f..d1a3ea0 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
 @@ -19,6 +19,9 @@
@@ -2547,7 +2592,28 @@ index 14bfe0f..3b21408 100644
  #include "netmenu.h"
  #include "room_play.h"
  #include "special_box.h"
-@@ -5304,6 +5307,15 @@ namespace OnlineMenu {
+@@ -67,6 +70,9 @@ extern "C" {
+     extern u8 g_onlinePickStage;
+ }
+
++#ifdef WII_NATIVE
++namespace RoomCss { void prepareSingles(); void singlesPeer(const PanelView&); }
++#endif
+ namespace OnlineMenu {
+
+     enum Phase { PH_IDLE = 0, PH_SEARCHING = 1, PH_CONNECTING = 2, PH_CONNECTED = 3, PH_ERROR = 4 };
+@@ -946,6 +952,10 @@ namespace OnlineMenu {
+         // 2v2: the party's CSS between searches, the plain one while its four play (a session).
+         if (s.mode == PPOM::MODE_TWOS)
+             s.roomEntry = PPOM::g_block.local.state >= PPOM::LS_CONNECTING ? ROOM_ENTRY_NONE : ROOM_ENTRY_TWOS;
++#ifdef WII_NATIVE
++        if (s.mode==PPOM::MODE_DIRECT || s.mode==PPOM::MODE_UNRANKED) RoomCss::prepareSingles();
++        else
++#endif
+         if (roomCss() || s.mode == PPOM::MODE_TWOS) RoomCss::prepareRecords();   // (2v2: its four)
+         if (s.mode >= 0) restoreTag();
+     }
+@@ -5304,6 +5314,15 @@ namespace OnlineMenu {
          // In a match: nothing that differs between the machines may change the game while the
          // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
          // a disconnect, which Dolphin reports after the rollback session has ended).
@@ -2563,7 +2629,7 @@ index 14bfe0f..3b21408 100644
          if (strcmp(scene, "scMelee") == 0) {
              s.stepFloor = s.stepSeq;
              // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
-@@ -5359,6 +5371,17 @@ namespace OnlineMenu {
+@@ -5359,6 +5378,49 @@ namespace OnlineMenu {
          const bool characterSelect = strcmp(scene, "scSelctCharacter") == 0;
          if (characterSelect) rememberPanels(cssTask());
          bool onCss = g_onlineCss && s.mode >= 0 && characterSelect;
@@ -2577,11 +2643,43 @@ index 14bfe0f..3b21408 100644
 +            if (isPtr((u32)hand))
 +                wii::room.moveHand(true,*(float*)(hand + 0x90),*(float*)(hand + 0x94));
 +        }
++        // Use the existing room panel renderer. Keep the local player in
++        // area zero and never write the remote pick to the local lock.
++        static bool showedPeer;
++        const auto& lobby=wii::room;
++        const bool connected=onCss && wii::menu.inRoom && !wii::menu.needsClose &&
++            !lobby.inputsActive && (lobby.state==wii::Present || lobby.state==wii::BothLocked);
++        if(onCss && s.cssMsg && (connected || showedPeer)) {
++            RoomCss::PanelView views[3]={};
++            for(auto& v:views) {
++                v.kind=RoomCss::PV_CLOSED;
++                v.css=Build::CSS_NONE;
++                v.team=PPOM::TEAM_NONE;
++            }
++            if(connected) {
++                auto& v=views[0];
++                u16Name(v.name,lobby.match.peerName);
++                const auto& pick=lobby.remote;
++                const bool current=pick.game==lobby.index+1 && wii::menu.now-lobby.stateAt<1000;
++                v.kind=current && pick.ready ? RoomCss::PV_READY : RoomCss::PV_CHOOSING;
++                if(current && pick.kind!=255) {
++                    // Derive the portrait from the local roster. A random
++                    // pick stays random even when the match resolved it.
++                    int css=pick.css==Build::CSS_RANDOM ? Build::CSS_RANDOM : cssOfKind(pick.kind);
++                    if(css>=0 && css<Build::CSS_IDS && css!=Build::CSS_NONE) {
++                        v.css=(u8)css;
++                        v.costume=css==Build::CSS_RANDOM ? 0 : pick.costume & PPOM::COSTUME_COLOUR;
++                    }
++                }
++            }
++            RoomCss::singlesPeer(views[0]);
++        }
++        showedPeer=connected;
 +#endif
          if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
          g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
          if (g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0) {
-@@ -5464,6 +5487,9 @@ namespace OnlineMenu {
+@@ -5464,6 +5526,9 @@ namespace OnlineMenu {
              // Z would leave). Its match starts once SESSION has it, as a connected game's does.
              maskButtons(BTN_START | BTN_B | BTN_Z);
              const PPOM::Session& se = PPOM::g_block.session;
@@ -2591,6 +2689,68 @@ index 14bfe0f..3b21408 100644
              if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                  s.playbackPending = false;
                  g_onlineMatchGame = se.game;
+diff --git a/game-code/PPOnline/source/room_css.cpp b/game-code/PPOnline/source/room_css.cpp
+index 05c00bd..d0bd0b4 100644
+--- a/game-code/PPOnline/source/room_css.cpp
++++ b/game-code/PPOnline/source/room_css.cpp
+@@ -271,7 +271,7 @@ namespace RoomCss {
+         return isPtr(sel) ? (u8*)sel : NULL;
+     }
+
+-    void prepareRecords()
++    static void buildRecords(int end)
+     {
+         u8* sel = selCharData();
+         if (!sel) return;
+@@ -281,12 +281,18 @@ namespace RoomCss {
+                 s_savedState[i] = rec[0x01];
+                 s_savedCss[i] = sel[0x0A + 4 * i];
+             }
++            if(i>=end) continue;
+             rec[0x01] = 0;                     // human: the CSS builds a full panel
+             sel[0x0A + 4 * i] = CSS_NONE;
+         }
+         s_recordsSaved = true;
+     }
+
++    void prepareRecords() { buildRecords(4); }
++#ifdef WII_NATIVE
++    void prepareSingles() { buildRecords(2); }
++#endif
++
+     // A room's CSS about to be built again as another online CSS (the launcher's Direct invite on
+     // a room's CSS): records 1-3 back to what the Wi-Fi CSS had, so it builds its own panels.
+     void releaseRecords()
+@@ -760,6 +766,29 @@ namespace RoomCss {
+         }
+     }
+
++#ifdef WII_NATIVE
++    // Singles uses a Versus panel without the Wi-Fi state model. Do not
++    // call STATE_SET or change the CSS's player count, teams or slot order.
++    void singlesPeer(const PanelView& v)
++    {
++        u8* t=cssTask();
++        u8* a=t ? area(t,1) : NULL;
++        if(!a) return;
++        Shown& sh=s_shown[1];
++        if(sh.kind==v.kind && sh.css==v.css && sh.costume==v.costume &&
++           !strcmp(sh.name,v.name)) return;
++        if(sh.kind==0xFF) *(u32*)a=2;
++        if(v.css!=CSS_NONE) {
++            setChar(a,v.css);
++            *(u32*)(a+0x1BC)=v.costume;
++            SET_CHAR_PIC(a,v.css,1,v.costume,0,*(u32*)(a+0x1C0),0);
++            if(sh.kind==0xFF || sh.css!=v.css) DECIDE(a);
++        } else if(*(u32*)(a+0x1B8)!=CSS_NONE) setChar(a,CSS_NONE);
++        plate(a,v.name);
++        sh.kind=v.kind; sh.css=v.css; sh.costume=v.costume;
++        memcpy(sh.name,v.name,sizeof(sh.name));
++    }
++#endif
+     static void apply(u8* task, int i, const PanelView& v, bool teams)
+     {
+         u8* a = area(task, i);
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
 index 0000000..340c4ad
@@ -2904,10 +3064,10 @@ index 0000000..456e62f
 +}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..4a212e0
+index 0000000..f45d12e
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,420 @@
+@@ -0,0 +1,425 @@
 +#include "wii/lobby.h"
 +#include "wii/link.h"
 +namespace wii {
@@ -3028,10 +3188,11 @@ index 0000000..4a212e0
 +        o.put(','); o.coord(cursor.x); o.put(','); o.coord(cursor.y);
 +        o.put(','); o.num(cursor.turns); o.put(']');
 +    }
-+    // Optional Wii extension. Never repurpose a stage cursor or a locked pick.
++    // The shipped desktop bridge transports pages 0..7. Project+ stage
++    // tables use 0..4. Reserve (7,0) for a hand, outside the stage pages.
 +    const Pointer& hand=l.local.hand;
 +    if(hand.on && !cursor.on && !l.inputsActive) {
-+        o.str(R"(,"wii_css":[1,)"); o.coord(hand.x);
++        o.str(R"(,"sc":[7,)"); o.coord(hand.x);
 +        o.put(','); o.coord(hand.y); o.str(",0]");
 +    }
 +    const Signals& sig=l.barrier.local;
@@ -3262,6 +3423,10 @@ index 0000000..4a212e0
 +                Offer incoming={};
 +                Pick candidate={};
 +                Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,candidate,&incoming,index);
++                if(msg==HandMessage && !inputsActive && !agreed.configured) {
++                    remote.hand=candidate.hand;
++                    handAt=now;
++                }
 +                if(msg==StateMessage) {
 +                    Pick previous=remote;
 +                    remote=candidate;
@@ -3290,7 +3455,7 @@ index 0000000..4a212e0
 +                            haveStart=readStart(frag?parts.text:(const char*)b+1,size,startData);
 +                        }
 +#endif
-+                        seen=true; stateAt=heard=now;
++                        seen=true; handAt=stateAt=heard=now;
 +                    }
 +                    else remote=previous;
 +                }
@@ -3330,23 +3495,31 @@ index 0000000..4a212e0
 +}
 diff --git a/game-code/PPOnline/source/wii/menu.cpp b/game-code/PPOnline/source/wii/menu.cpp
 new file mode 100644
-index 0000000..d3b16be
+index 0000000..0b9e829
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/menu.cpp
-@@ -0,0 +1,126 @@
+@@ -0,0 +1,168 @@
 +#include "wii/menu.h"
++#include "wii/stage_session.h"
 +namespace wii {
 +Menu menu;
 +namespace {
 +void text(unsigned short* dst,const char* src,unsigned max) {
-+    unsigned i=0;
-+    for(;src && src[i] && i+1<max;++i) dst[i]=unsigned(src[i])<128?src[i]:'?';
-+    dst[i]=0;
++    unsigned bytes=0;
++    while(src && bytes<max*4 && src[bytes]) ++bytes;
++    displayText(dst,max,src,bytes,false);
++}
++static_assert(sizeof(Match::peerName)==sizeof(PPOM::MatchState::peerName),"name layout");
++static_assert(sizeof(Match::peerCode)==sizeof(PPOM::MatchState::peerCode),"code layout");
++template<unsigned N>
++void copyText(unsigned short (&dst)[N],const unsigned short* src) {
++    for(unsigned i=0;i<N;i++) dst[i]=src?src[i]:0;
 +}
 +}
 +bool Menu::attach(Transport& t,const Identity& id,const char* endpoint) {
 +    if(net || t.state()!=Searching || !id.uid || !*id.uid || !id.playKey || !*id.playKey ||
 +       !id.connectCode || !id.displayName || !endpoint || !*endpoint) return false;
++    lockSeen=0;
 +    net=&t; account=&id; lan=endpoint;
 +    ticket=Off; inRoom=needsClose=false;
 +    return true;
@@ -3378,6 +3551,19 @@ index 0000000..d3b16be
 +       p.on && ms-room.stateAt<1000)
 +        loc.cursors[slot]={PPOM::CURSOR_ON,p.page,p.turns,0,p.x,p.y};
 +}
++// Publish only the bridge-owned fields. Never clear the game's lock,
++// controller settings or tag when the peer disconnects.
++static void publishLocal(PPOM::Local& local,unsigned ms,bool active,bool disconnected) {
++    bool connected=active && (room.state==Present || room.state==BothLocked);
++    local.state=!active?PPOM::LS_NONE:!connected?PPOM::LS_CONNECTING:
++        room.barrier.started && local.screen==PPOM::SCREEN_MATCH?PPOM::LS_IN_MATCH:PPOM::LS_CONNECTED;
++    local.localPort=active?room.match.localPort-1:255;
++    local.remoteReady=connected && room.remote.ready;
++    local.disconnected=disconnected;
++    copyText(local.peerName,active?room.match.peerName:nullptr);
++    pointers(local,ms,active);
++    ++local.seq;
++}
 +void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
 +    now=ms;
 +    if(net && !needsClose && ticket!=Off) {
@@ -3394,12 +3580,21 @@ index 0000000..d3b16be
 +            if(s==Silent || s==Left) needsClose=true;
 +        }
 +    }
-+    if(local) pointers(*local,ms,inRoom && !needsClose);
++    if(local) {
++        if(inRoom && !needsClose && !room.inputsActive && !room.agreed.configured &&
++           (room.state==Present || room.state==BothLocked))
++            selectFromGame(room,*local,lockSeen);
++        publishLocal(*local,ms,inRoom && !needsClose,inRoom && needsClose);
++    }
 +    if(mb.reqRead==mb.reqWrite || mb.respCount!=mb.respSeen) return;
 +    const PPOM::Request& req=mb.req[mb.reqRead%PPOM::REQ_SLOTS];
 +    if(req.seq!=mb.reqRead+1) { mb.reqRead=mb.reqWrite; needsClose=true; return; }
 +    ++mb.reqRead;
 +    if(req.cmd==PPOM::CMD_CLEANUP_CONNECTION) {
++        if(local) {
++            lockSeen=local->lockIn.seq;
++            publishLocal(*local,ms,false,false);
++        }
 +        if(net && ticket!=Off) {
 +            if(inRoom && room.state!=Left && room.state!=Silent) room.leave();
 +            cancelTicket(); needsClose=true; inRoom=false;
@@ -3434,8 +3629,13 @@ index 0000000..d3b16be
 +            else {
 +                if(q.mode==PPOM::MODE_DIRECT) {
 +                    char code[PPOM::CODE_LEN+1]={};
-+                    for(int i=0;i<PPOM::CODE_LEN && q.code[i];++i)
-+                        code[i]=q.code[i]<128?char(q.code[i]):'?';
++                    // As GameBridge::ReadCode: accept the game's full-width keypad.
++                    for(int i=0;i<PPOM::CODE_LEN && q.code[i];++i) {
++                        unsigned ch=q.code[i];
++                        if(ch>=0xff01 && ch<=0xff5e) ch-=0xfee0;
++                        if(ch>='a' && ch<='z') ch-='a'-'A';
++                        code[i]=ch<128?char(ch):'?';
++                    }
 +                    count=lookupBytes(code,encoded,sizeof(encoded));
 +                    if(!count || code[PPOM::CODE_LEN-1]) error="Invalid connect code.";
 +                }
@@ -3447,6 +3647,13 @@ index 0000000..d3b16be
 +            }
 +        }
 +        if(!error && needsClose) error="Connection ended.";
++        if(!error && ticket!=Off) {
++            if(const Match* match=ticketResult()) {
++                copyText(status.peerName,match->peerName);
++                copyText(status.peerCode,match->peerCode);
++                status.role=match->host?1:2;
++            }
++        }
 +        if(error) {
 +            status.mmState=PPOM::MM_ERROR;
 +            text(status.errorText,error,PPOM::ERROR_LEN);
@@ -3683,10 +3890,10 @@ index 0000000..6ce4ec1
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..9c42a16
+index 0000000..d9e4d82
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
-@@ -0,0 +1,529 @@
+@@ -0,0 +1,607 @@
 +#include "wii/ticket.h"
 +
 +namespace wii {
@@ -3819,7 +4026,7 @@ index 0000000..9c42a16
 +    mask|=flag; return true;
 +}
 +struct Player {
-+    Text uid,externalText;
++    Text uid,externalText,name,code;
 +    Endpoint external,lan;
 +    unsigned slot;
 +    bool local,hasLan;
@@ -3844,6 +4051,10 @@ index 0000000..9c42a16
 +                if(!once(mask,16) || !c.string(t)) return false;
 +                hasLan=t.n!=0;
 +                if(hasLan && !address(t,lan)) return false;
++            } else if(key.eq("displayName")) {
++                if(!once(mask,64) || !c.string(name)) return false;
++            } else if(key.eq("connectCode")) {
++                if(!once(mask,128) || !c.string(code)) return false;
 +            } else if(key.eq("isBot")) {
 +                bool bot;
 +                if(!once(mask,32) || !c.boolean(bot) || bot) return false;
@@ -3854,12 +4065,48 @@ index 0000000..9c42a16
 +};
 +}
 +
++// PPOM displays the BMP. A supplementary character occupies one fallback
++// glyph, whether transported as UTF-8 or a JSON surrogate pair.
++void displayText(unsigned short* dst,unsigned units,const char* s,unsigned bytes,bool json) {
++    unsigned out=0;
++    for(unsigned i=0;s && i<bytes && out+1<units;) {
++        unsigned cp=(unsigned char)s[i++];
++        if(json && cp=='\\') {
++            if(i>=bytes) break;
++            cp=(unsigned char)s[i++];
++            if(cp=='u') {
++                if(bytes-i<4) break;
++                cp=0;
++                for(unsigned k=0;k<4;k++) {
++                    // Cursor::string has already validated these digits.
++                    unsigned ch=(unsigned char)s[i++];
++                    cp=cp*16+(ch<='9'?ch-'0':(ch|32)-'a'+10);
++                }
++                if(cp>=0xd800 && cp<=0xdbff && bytes-i>=6 && s[i]=='\\' && s[i+1]=='u' &&
++                   (s[i+2]|32)=='d' && (s[i+3]|32)>='c' && (s[i+3]|32)<='f') i+=6;
++            } else if(cp!='\\' && cp!='"' && cp!='/') cp='?';
++        } else if(cp>=128) {
++            unsigned n=cp>=0xf0?3:cp>=0xe0?2:1;
++            bool ok=cp>=0xc2 && cp<=0xf4;
++            cp&=0x7f>>(n+1);
++            for(unsigned j=0;ok && j<n;++j) {
++                if(i>=bytes || (s[i]&0xc0)!=0x80) { ok=false; break; }
++                cp=(cp<<6)|(s[i++]&63);
++            }
++            if(!ok || n==3 || (n==2 && cp<0x800)) cp='?';
++        }
++        if(cp<32 || (cp>=127 && cp<160) || (cp>=0xd800 && cp<=0xdfff)) cp='?';
++        dst[out++]=(unsigned short)cp;
++    }
++    while(out<units) dst[out++]=0;
++}
++
 +TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char* uid,Match& result) {
 +    if(!bytes || !uid || !n || n>8192) return InvalidReply;
 +    Cursor c={bytes,bytes+n};
 +    Text type={},id={};
 +    unsigned mask=0;
-+    Player pair[2];
++    Player pair[2]={};
 +    bool host=false;
 +    if(!c.take('{')) return InvalidReply;
 +    do {
@@ -3904,6 +4151,8 @@ index 0000000..9c42a16
 +    result.localToken=token(id,us.externalText,us.slot);
 +    result.remoteToken=token(id,them.externalText,them.slot);
 +    result.host=host;
++    displayText(result.peerName,16,them.name.p,them.name.n,true);
++    displayText(result.peerCode,9,them.code.p,them.code.n,true);
 +    for(unsigned i=0;i<id.n;++i) result.id[i]=id.p[i];
 +    result.id[id.n]=0;
 +    return Matched;
@@ -3940,7 +4189,7 @@ index 0000000..9c42a16
 +    out.page=page; out.turns=turns; out.on=true;
 +    return true;
 +}
-+bool readPick(Cursor& c,Pick& out,unsigned number) {
++bool readPick(Cursor& c,Pick& out,unsigned number,bool& pastLock) {
 +    if(!c.take('{')) return false;
 +    unsigned flags=0,high=0,team=255;
 +    do {
@@ -3981,7 +4230,17 @@ index 0000000..9c42a16
 +        } else if(k.eq("px") || !c.skip()) return false;
 +    } while(c.take(','));
 +    if(!(out.asl&128)) out.asl|=high<<8;
-+    return c.take('}') && (flags&127)==127 && out.valid(number);
++    if(!c.take('}') || (flags&127)!=127) return false;
++    // During the rematch grid the desktop can still advertise the previous
++    // lock. Never apply it to this game. Keep only independently fresh CSS
++    // data from a packet whose outer match index was already validated.
++    if(out.ready && number>1 && out.game==number-1 && out.valid(number-1)) {
++        pastLock=true; out.ready=false;
++        out.kind=out.css=255;
++        out.costume=0; out.stage=65535; out.asl=0;
++        for(auto& value:out.controls) value=0;
++    }
++    return out.valid(number);
 +}
 +}
 +
@@ -4124,6 +4383,7 @@ index 0000000..9c42a16
 +    if(!data || !size || size>16384) return Ignore;
 +    Cursor c={data,data+size};
 +    Text type={},game={};
++    bool pastLock=false,pastSetup=false,pastInit=false;
 +    unsigned flags=0,slot=0,v=0,index=0;
 +    bool host=false;
 +    Pick pick={};
@@ -4150,7 +4410,11 @@ index 0000000..9c42a16
 +            extra.smallPieces=version>=1;
 +        } else if(k.eq("init_match")) {
 +            unsigned number;
-+            if(m.host || !once(flags,65536) || !c.number(number,expected) || number!=expected) return Ignore;
++            if(m.host || !once(flags,65536) || !c.number(number,expected)) return Ignore;
++            if(number!=expected) {
++                if(!expected || number+1!=expected) return Ignore;
++                pastInit=true;
++            }
 +        } else if(k.eq("init")) {
 +            Text init;
 +            if(m.host || !once(flags,131072) || !c.string(init) || init.n!=64) return Ignore;
@@ -4182,7 +4446,14 @@ index 0000000..9c42a16
 +            if(m.host || !once(flags,128) || !c.number(extra.seed,0xffffffffu)) return Ignore;
 +            extra.seeded=true;
 +        } else if(k.eq("match_setup")) {
-+            if(m.host || !once(flags,256) || !readSetup(c,extra.setup,expected+1)) return Ignore;
++            if(m.host || !once(flags,256)) return Ignore;
++            Cursor trial=c;
++            if(readSetup(trial,extra.setup,expected+1)) c=trial;
++            else {
++                extra.setup={};
++                if(!expected || !readSetup(c,extra.setup,expected)) return Ignore;
++                pastSetup=true;
++            }
 +            extra.configured=true;
 +        } else if(k.eq("at_s")) {
 +            if(!once(flags,512) || !c.boolean(extra.status.atS)) return Ignore;
@@ -4202,7 +4473,7 @@ index 0000000..9c42a16
 +                word=word*16+v;
 +            }
 +        } else if(k.eq("lock")) {
-+            if(!once(flags,64) || !readPick(c,pick,expected+1)) return Ignore;
++            if(!once(flags,64) || !readPick(c,pick,expected+1,pastLock)) return Ignore;
 +        } else if(!c.skip()) return Ignore;
 +    } while(c.take(','));
 +    if(!c.take('}')) return Ignore;
@@ -4211,6 +4482,20 @@ index 0000000..9c42a16
 +    if(type.eq("leave")) return LeaveMessage;
 +    if(!type.eq("st") || (flags&127)!=127) return Ignore;
 +    if(bool(flags&65536)!=extra.haveInit) return Ignore;
++    // Filter before publishing stage pointers to the game. Older Wii
++    // builds can also send a separate wii_css field.
++    if(pick.stagePointer.on && pick.stagePointer.page==7 && !pick.stagePointer.turns) {
++        pick.hand=pick.stagePointer;
++        pick.stagePointer={};
++    }
++    // A desktop host can still carry last game's init and setup while
++    // moving on the next grid. Only the current envelope's hand is fresh.
++    if(pastLock || pastSetup || pastInit) {
++        if(!pick.hand.on || !expected) return Ignore;
++        result={};
++        result.hand=pick.hand;
++        return HandMessage;
++    }
 +    if(offer) *offer=extra;
 +    result=pick;
 +    return StateMessage;
@@ -4618,10 +4903,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..17f8836
+index 0000000..a47265a
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1363 @@
+@@ -0,0 +1,1430 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
@@ -4655,6 +4940,15 @@ index 0000000..17f8836
 +#include "wii_xxhash.h"
 +
 +
++#ifdef WII_HAND_TEST
++extern "C" void handDrawn(int x,int y) {
++    static int lastX=-1,lastY=-1;
++    if(x!=lastX || y!=lastY) {
++        OSReport("[BO-Wii] CSS hand drawn x=%d y=%d\n",x,y);
++        lastX=x; lastY=y;
++    }
++}
++#endif
 +namespace wii {
 +namespace {
 +// Explicit emulator fixture. Never contacts a public server. No profile
@@ -4715,12 +5009,20 @@ index 0000000..17f8836
 +            shadow.rules.pause=shadow.mode==PPOM::MODE_DIRECT;
 +        }
 +        block.session=shadow;
++#ifdef WII_TRAINING_TEST
++        // Preserve the validated ready session. The game's own training
++        // transition starts it. Do not request a replay or enter CSS again.
++        return;
++#endif
 +        // Let the CSS construct before asking it to leave (the first tick
 +        // has no panel yet on stock Dolphin with the MMU enabled).
 +        block.session.state=PPOM::SS_LOBBY;
 +        block.local.localPort=room.match.localPort-1;
 +        block.local.state=PPOM::LS_CONNECTED;
 +        block.local.directNumber=PPOM::QUEUE_PLAYBACK;
++#ifdef WII_HAND_TEST
++        if(block.local.screen!=PPOM::SCREEN_ONLINE_CSS)
++#endif
 +        ++block.local.directJoin;
 +        ++block.local.seq;
 +}
@@ -4740,6 +5042,9 @@ index 0000000..17f8836
 +        shadow.numPlayers=2; shadow.game=room.index+1;
 +        shadow.players[0].present=shadow.players[1].present=1;
 +        if(!stageSession(room,shadow)) { shadow.seq=0; return; }
++#ifdef WII_TRAINING_TEST
++        OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
++#endif
 +        publish(shadow);
 +        OSReport("[BO-Wii] desktop setup stage=%u small=%u hints=%u\n",shadow.stageKind,room.peerSmallPieces,room.inputs.peerAccepts);
 +    }
@@ -5929,17 +6234,59 @@ index 0000000..17f8836
 +    const unsigned screen=PPOM::g_block.local.screen;
 +    const bool menuReady=screen==PPOM::SCREEN_MENUS || screen==PPOM::SCREEN_ONLINE_CSS;
 +    if(!requested && ms-startTime>8000 && menu.ticket==Off && (!bridgeIp || menuReady)) {
++#ifdef WII_TRAINING_TEST
++        if(cfg.version<19 || (cfg.version&1)) return;
++        auto& seat=PPOM::g_block.local;
++        seat.directNumber=PPOM::QUEUE_UNRANKED;
++        ++seat.directJoin;
++        ++seat.seq;
++        OSReport("[BO-Wii] launcher Unranked requested\n");
++#else
 +        PPOM::FindOpponent q={};
 +        q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
 +        const char* code=cfg.peerCode;
 +        for(int i=0;q.mode==PPOM::MODE_DIRECT && code[i];++i) q.code[i]=code[i];
 +        PPOM::post(PPOM::CMD_FIND_OPPONENT,&q,sizeof(q));
++#endif
 +        requested=true;
 +    }
 +#ifndef WII_SPARSE_AUDIT
 +    if(menu.inRoom && cfg.version<19) exercise(ms);
 +#endif
 +
++#ifdef WII_TRAINING_TEST
++    static unsigned trainingState;
++    const unsigned status=PPOM::g_block.debug.scratch[5]&0xffffff;
++    if(status!=trainingState) {
++        trainingState=status;
++        OSReport("[BO-Wii] training state=%x screen=%u\n",status,unsigned(screen));
++    }
++#else
++#ifdef WII_HAND_TEST
++    // Give the controlled PC opponent a chance to move before auto-lock.
++    // No simulated positions. Record only changes decoded from peer state.
++    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
++        static unsigned connectedAt,changes,round=~0u;
++        static Pointer previous;
++        if(round!=room.index) {
++            connectedAt=ms; round=room.index; changes=0; previous={};
++            // Join the actual grid before controller input arrives. The
++            // regular playback harness waits until both players lock.
++            if(!room.index) {
++                auto& seat=PPOM::g_block.session;
++                seat.mode=(cfg.version&1)?PPOM::MODE_DIRECT:PPOM::MODE_UNRANKED;
++                seat.numPlayers=2; seat.game=1; ++seat.seq;
++                publish(seat);
++            }
++        }
++        const auto& p=room.remote.hand;
++        if(room.visibleHand(ms) && (!previous.on || previous.x!=p.x || previous.y!=p.y)) {
++            previous=p;
++            OSReport("[BO-Wii] CSS hand sample=%u x=%d y=%d\n",++changes,int(p.x),int(p.y));
++        }
++        if(ms-connectedAt<(room.index?2300u:4400u)) return;
++    }
++#endif
 +    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
 +        room.inputs.hint=hint;
 +        Pick p={};
@@ -5948,6 +6295,7 @@ index 0000000..17f8836
 +        room.select(p);
 +        OSReport("[BO-Wii] desktop lobby host=%d port=%u\n",room.match.host,room.match.localPort);
 +    }
++#endif
 +    if(menu.inRoom && cfg.version>=19) desktopSetup();
 +    static unsigned lastScreen=~0u;
 +    auto& block=PPOM::g_block;
@@ -5966,7 +6314,11 @@ index 0000000..17f8836
 +    }
 +    if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
 +       block.local.screen==PPOM::SCREEN_ONLINE_CSS &&
++#ifdef WII_HAND_TEST
++       room.agreed.configured &&
++#else
 +       (!room.index || room.agreed.configured) &&
++#endif
 +       (cfg.version<19 || room.match.host || room.agreed.haveInit) && ++cssFrames==45) {
 +        block.session.state=PPOM::SS_MATCH_READY;
 +        ++block.session.seq;
@@ -6448,10 +6800,10 @@ index 0000000..a3c9c5e
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..ada36b6
+index 0000000..71d0797
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,356 @@
+@@ -0,0 +1,390 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -6583,6 +6935,14 @@ index 0000000..ada36b6
 +            B.write_rules(c, stocks=4, minutes=1, items_off=True)
 +            ppom.allow_test_rules(c)
 +            if unranked:
++                if os.environ.get("BO_TRAINING_TEST")=="1":
++                    until=time.monotonic()+110
++                    while not (evidence/"0/training-banner").exists():
++                        if time.monotonic()>until or (evidence/"0/network.log").exists():
++                            raise TimeoutError("Wii training banner absent")
++                        time.sleep(.25)
++                    print("Wii waiting room banner observed before desktop search",flush=True)
++                    time.sleep(6)
 +                n=g.finds()
 +                g.press_until("START",lambda:g.finds()>n,"find opponent")
 +            else:
@@ -6594,9 +6954,25 @@ index 0000000..ada36b6
 +        round_dir=evidence/"game1" if retry else evidence
 +        round_dir.mkdir(exist_ok=True)
 +        locked=False
++        was_connected=False
++        move_test=menu and "--desktop-test-rel" in sys.argv and os.environ.get("BO_HAND_TEST")=="1"
++        move_hand=move_test
++        def exercise_hand():
++            try:
++                for v in [(200,128),(60,128),(128,200),(128,60)]:
++                    c.pad_set(0,main=v)
++                    time.sleep(.22)
++            finally:
++                c.pad_set(0)
 +        previous=None
 +        until=time.monotonic()+_RUN_SCALE*(100 if "--wii-disc" in sys.argv else 50)
 +        while time.monotonic()<until:
++            if (evidence/"0/network.log").is_file():
++                print("Wii trial exited before the match started",flush=True)
++                return False
++            if (evidence/"0/guest-fault.json").is_file():
++                print("Wii guest fault before start",flush=True)
++                return False
 +            mm=c.call("mm_status")
 +            gp=c.call("gprb_status")
 +            state=(mm["state"],gp.get("phase"),mm.get("match",{}).get("is_host") if mm.get("match") else None)
@@ -6605,10 +6981,18 @@ index 0000000..ada36b6
 +            if state!=previous:
 +                print("Desktop",state,flush=True)
 +                previous=state
++            if move_hand and state[1]=="connected" and not locked:
++                move_hand=False
++                time.sleep(1.6)
++                exercise_hand()
 +            if menu and ready and state[1]=="connected" and not locked:
 +                locked=True
 +                print("Desktop locked",flush=True)
-+            if locked and state[1]=="idle": return False
++            if state[1]=="connected":
++                was_connected=True
++            elif was_connected and state[1] in ("idle","ended"):
++                print("Opponent left before the match started",flush=True)
++                return False
 +            if menu and locked and state[1] in ("barrier","running","playing"):
 +                full="--full-set" in sys.argv
 +                deadline=time.monotonic()+_RUN_SCALE*(105 if full else 45 if "--stream" in sys.argv else 9)
@@ -6672,13 +7056,15 @@ index 0000000..ada36b6
 +                        if trace: (round_dir/"frames.json").write_text(json.dumps(trace))
 +                        (round_dir/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
 +                        print("Desktop end",phase,last_game,status.get("end_reason"),status.get("game_set_frame"),status.get("end_game_frame"),flush=True)
-+                        time.sleep(3)
++                        if not (move_test and retry): time.sleep(3)
 +                        completed=(phase in ("ended","connected") and last_game>=360 and
 +                                status.get("end_reason")=="game set" and status.get("game_set_frame",-1)>=0)
 +                        if not completed or not retry:
 +                            return completed
 +                        import online_set
 +                        online_set.back_on_css([g],1)
++                        if move_test:
++                            exercise_hand()
 +                        if unranked:
 +                            online_set.lock_in_next([g],2,"unranked")
 +                        else:
@@ -6810,10 +7196,10 @@ index 0000000..ada36b6
 +    return len(peer)
 diff --git a/game-code/PPOnline/tests/disc_evidence.py b/game-code/PPOnline/tests/disc_evidence.py
 new file mode 100644
-index 0000000..691301c
+index 0000000..e9eb9d2
 --- /dev/null
 +++ b/game-code/PPOnline/tests/disc_evidence.py
-@@ -0,0 +1,87 @@
+@@ -0,0 +1,109 @@
 +"""Evaluate a controlled disc run separately from the strict release gate."""
 +from collections import Counter
 +from pathlib import Path
@@ -6863,6 +7249,21 @@ index 0000000..691301c
 +    return (0 < stats.get("replayed",0) <= stats.get("predicted",0)
 +            and stats.get("peakTicks",0)>0 and stats.get("port") in (0,1))
 +
++def hand_motion(log):
++    """Separate network changes from HUD draws, including a fresh rematch."""
++    samples=[]
++    for part in log.split("[BO-Wii] rematch game=2"):
++        def positions(pattern):
++            return set((int(x),int(y)) for x,y in re.findall(
++                r"\[BO-Wii\] CSS hand "+pattern+r" x=(-?\d+) y=(-?\d+)",part))
++        received=positions(r"sample=\d+")
++        drawn=positions("drawn")
++        def moving(points):
++            return len(points)>=4 and all(len(set(axis))>=2 for axis in zip(*points))
++        samples.append(dict(received=len(received),drawn=len(drawn),
++                            moved=moving(received) and moving(drawn)))
++    return samples
++
 +def check(path,baseline):
 +    stock=baseline.read_text(errors="replace")
 +    matrix=json.loads((path/"matrix.json").read_text())
@@ -6893,12 +7294,19 @@ index 0000000..691301c
 +                           stockBootWarningsOnly=ready,matched=complete,
 +                           accountThroughResults=login and ready and complete,
 +                           strictMatrixPassed=r["passed"]))
++        if "[BO-Wii] CSS hand " in game:
++            checks[-1]["handMotion"]=hand_motion(game)
 +    return checks
 +
 +if __name__=="__main__":
 +    import sys
 +    results=check(Path(sys.argv[1]),Path(sys.argv[2]))
 +    print(json.dumps(results,indent=2))
++    if "--require-hand" in sys.argv[3:]:
++        for row in results:
++            hands=row.get("handMotion",[])
++            if len(hands)!=row["rounds"] or not all(h["moved"] for h in hands):
++                raise SystemExit("Missing two-axis network or HUD motion on character select")
 +    if not results or not all(r["accountThroughResults"] for r in results):
 +        raise SystemExit(1)
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
@@ -9117,10 +9525,10 @@ index 0000000..eab8850
 +}
 diff --git a/game-code/PPOnline/tests/scene_hidden.ps1 b/game-code/PPOnline/tests/scene_hidden.ps1
 new file mode 100644
-index 0000000..6f7177d
+index 0000000..202840c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/scene_hidden.ps1
-@@ -0,0 +1,82 @@
+@@ -0,0 +1,90 @@
 +# Isolated Windows Dolphin integration test. Only the child started here is stopped.
 +param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "", [switch]$Rematch)
 +$code = @'
@@ -9175,6 +9583,7 @@ index 0000000..6f7177d
 +    if ($Args -notmatch '-u "([^"]+)"') { throw "Missing isolated profile" }
 +    $logFile = Join-Path $Matches[1] 'Logs/dolphin.log'
 +    $clock = [Diagnostics.Stopwatch]::StartNew()
++    if (($env:BO_HAND_TEST -eq '1' -or $env:BO_TRAINING_TEST -eq '1') -and $ShotEvery -gt 0) { $ShotEvery = 1 }
 +    $next = $ShotEvery
 +    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
 +        if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
@@ -9186,6 +9595,13 @@ index 0000000..6f7177d
 +        }
 +        if (Test-Path -LiteralPath $logFile) {
 +            $record = Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue
++            if ($env:BO_TRAINING_TEST -eq '1' -and $ShotDir -and
++                $record -match 'BO-Wii\] training state=[0-9a-f]*[13579bdf][0-9a-f]{4} screen=') {
++                $flag = Join-Path $ShotDir 'training-banner'
++                if (-not (Test-Path -LiteralPath $flag)) {
++                    New-Item -Path $flag -ItemType File | Out-Null
++                }
++            }
 +            $finish = $record
 +            if ($Rematch) {
 +                $finish = $record -replace '(?s)^.*?BO-Wii\] game set frame=', ''
@@ -9793,10 +10209,10 @@ index 0000000..a91bb6f
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..f8694d3
+index 0000000..4ef0232
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,396 @@
+@@ -0,0 +1,403 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -10024,6 +10440,13 @@ index 0000000..f8694d3
 +                (user/"Config/GCPadNew.ini").write_text(
 +                    "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
 +                    f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
++                if desktop and unranked and os.environ.get("BO_TRAINING_TEST")=="1":
++                    if "--new-accounts" not in sys.argv or mixed_classic:
++                        raise ValueError("training trial requires private GC accounts")
++                    (user/"Config/GCPadNew.ini").write_text(
++                        "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
++                        "Buttons/A = (timer(180) < 0.04) & (timer(1.5) > 0.85)\nButtons/Start = (timer(180) > 0.14) & (timer(1.75) > 0.90)\n"
++                        "Main Stick/Up = (timer(180) > 0.1) & (timer(2.5) > 0.90)\n",encoding="utf8")
 +                if mixed_classic or (classic and i):
 +                    (user/"Config/WiimoteNew.ini").write_text(
 +                        "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
@@ -10389,10 +10812,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..c4e6b28
+index 0000000..e89a29c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,182 @@
+@@ -0,0 +1,193 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -10414,6 +10837,17 @@ index 0000000..c4e6b28
 +                seat.mkdir()
 +                (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
 +            compare(Path(temp))
++
++    def test_hand_requires_network_and_draw_motion_each_round(self):
++        from disc_evidence import hand_motion
++        def trace(kind,flat=False):
++            return "".join(f"[BO-Wii] CSS hand {kind} x={i} y={0 if flat else -i}\n"
++                           for i in range(5))
++        rx=trace("sample=1")
++        draw=trace("drawn")
++        for partial in ("",rx,draw,rx+trace("drawn",True),trace("sample=2",True)+draw):
++            checks=hand_motion(rx+draw+"[BO-Wii] rematch game=2\n"+partial)
++            self.assertEqual([r["moved"] for r in checks],[True,False])
 +
 +    def test_heap_windows(self):
 +        row="full heap tick=247 bytes=671744 blocks=57 peakTicks=3881 restores=7\n"
@@ -12322,10 +12756,10 @@ index 0000000..cf2cb03
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..6b41ffb
+index 0000000..84887be
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,626 @@
+@@ -0,0 +1,694 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -12372,6 +12806,15 @@ index 0000000..6b41ffb
 +    if(!p.on) return 0;
 +    return p.x==x && p.y==y?1:-2;
 +}
++API int freshHand(char* buf,unsigned n,unsigned index) {
++    Match m={};
++    m.remotePort=1; m.host=false;
++    Pick parsed={};
++    Offer extra={};
++    return parseRoom(buf,n,m,parsed,&extra,index)==HandMessage &&
++           !parsed.ready && !extra.haveInit && !extra.configured &&
++           parsed.hand.on && parsed.hand.x==101 && parsed.hand.y==100;
++}
 +API int inspectRoom(char* buf,unsigned n,unsigned index) {
 +    Match m={};
 +    m.remotePort=2;
@@ -12379,6 +12822,8 @@ index 0000000..6b41ffb
 +    Pick parsed={};
 +    Offer extra={};
 +    Control status=parseRoom(buf,n,m,parsed,&extra,index);
++    if(status==HandMessage)
++        return parsed.hand.on && !parsed.ready && !extra.configured && !extra.haveInit ? 4 : -1;
 +    return status==StateMessage && extra.smallPieces?3:status;
 +}
 +// Synthetic hook confirmations, never compiled into the REL.
@@ -12466,20 +12911,23 @@ index 0000000..6b41ffb
 +        && test.step(now+7199)==Present && test.step(now+7200)==Silent;
 +}
 +API int room(unsigned now) { return lobby.step(now); }
++static PPOM::Local gameLocal;
 +API int pick(unsigned kind) {
-+    static PPOM::Local local;
-+    static unsigned seen;
++    auto& local=gameLocal;
 +    auto& b=local.lockIn;
 +    ++b.seq;
 +    b.ready=1; b.game=1; b.cssChar=kind; b.charKind=kind; b.costume=2;
 +    b.stagePick=0x41; b.asl=4; local.lockAslHigh=1;
 +    local.lockPad=8;
-+    if(selectFromGame(lobby,local,seen)) return 0;
++    static PPOM::Mailbox idle={};
++    menu.tick(idle,menu.now,&local);
++    if(menu.lockSeen==b.seq) return 0;
 +    local.lockPad=blue?7:3;
-+    return selectFromGame(lobby,local,seen) && !selectFromGame(lobby,local,seen);
++    menu.tick(idle,menu.now,&local);
++    return menu.lockSeen==b.seq && lobby.local.ready && lobby.local.kind==kind;
 +}
 +API int remoteKind() {
-+    return lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&
++    return gameLocal.remoteReady && lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&
 +      lobby.remote.controls[59]==!blue && lobby.remote.costume==2 ? (int)lobby.remote.kind : -1;
 +}
 +API unsigned token() { return ticketResult()->localToken; }
@@ -12500,7 +12948,6 @@ index 0000000..6b41ffb
 +    return beginTicket(net,ms,id,(Request)mode,lan,code,count);
 +}
 +static PPOM::Mailbox mb;
-+static PPOM::Local gameLocal;
 +API void pointerMode(int mode) {
 +    gameLocal.ownCursor={};
 +    if(mode==1) gameLocal.ownCursor={1,7,255,0,-4200,4096};
@@ -12528,7 +12975,11 @@ index 0000000..6b41ffb
 +        auto& q=*(PPOM::FindOpponent*)req.payload;
 +        q.mode=mode;
 +        const char* code=opponent;
-+        for(int i=0;i<PPOM::CODE_LEN;++i) q.code[i]=*code?*code++:0;
++        for(int i=0;i<PPOM::CODE_LEN;++i) {
++            unsigned ch=*code?*code++:0;
++            if(blue && ch>='A' && ch<='Z') ch+='a'-'A';
++            q.code[i]=ch && blue?ch+0xfee0:ch;
++        }
 +    }
 +    menu.tick(mb,ms,&gameLocal);
 +}
@@ -12558,6 +13009,21 @@ index 0000000..6b41ffb
 +    auto wire=wii::roomScratch(16386);
 +    if(!journal || !wire || wii::journalStorage(32768) || wii::roomScratch(32768)) return 0;
 +    return journal+17284<=reinterpret_cast<unsigned char*>(wire);
++}
++API int peerMatches(const char* name,const char* code) {
++    const auto& s=*(const PPOM::MatchState*)mb.resp.payload;
++    if(!gameLocal.seq || gameLocal.state!=PPOM::LS_CONNECTED ||
++       gameLocal.localPort+1!=lobby.match.localPort || gameLocal.disconnected) return 0;
++    if(s.mmState!=PPOM::MM_CONNECTION_SUCCESS || s.role!=(lobby.match.host?1:2)) return 0;
++    for(unsigned i=0;i<PPOM::NAME_LEN;++i) {
++        if(s.peerName[i]!=gameLocal.peerName[i] || s.peerName[i]!=*name) return 0;
++        if(*name) ++name;
++    }
++    for(unsigned i=0;i<PPOM::CODE_LEN;++i) {
++        if(s.peerCode[i]!=*code) return 0;
++        if(*code) ++code;
++    }
++    return 1;
 +}
 +API int menuTick(unsigned now) {
 +    command(now,PPOM::CMD_GET_MATCH_STATE);
@@ -12604,6 +13070,11 @@ index 0000000..6b41ffb
 +    Match match;
 +    return parseReply(buf,n,InQueue,"red",match);
 +}
++API int peerUnit(char* buf,unsigned n,unsigned index) {
++    Match m={};
++    if(parseReply(buf,n,InQueue,"red",m)!=Matched || index>=25) return -1;
++    return index<16?m.peerName[index]:m.peerCode[index-16];
++}
 +""")
 +runtime=p/"memory.c"
 +runtime.write_text("""
@@ -12649,6 +13120,17 @@ index 0000000..6b41ffb
 +    raw=data(obj) if isinstance(obj,dict) else obj
 +    return client.parse(raw,len(raw))
 +assert parse(match)==5
++for ascii_only in (True,False):
++    for name,expected in [("Ren\u00e9\u30a2","Ren\u00e9\u30a2"),("A\U0001f4a5B","A?B"),
++                          ('a"b\\c','a"b\\c'),("A\nB","A?B"),("a"*30,"a"*15),("","")]:
++        for reverse in (False,True):
++            pair=[dict(players[0],displayName=name,connectCode="BLUE#123"),
++                  dict(players[1],displayName="local",connectCode="RED#1")]
++            raw=json.dumps(dict(match,players=pair[::-1] if reverse else pair),
++                           ensure_ascii=ascii_only,separators=(",",":")).encode()
++            got=[client.peerUnit(raw,len(raw),i) for i in range(25)]
++            assert got==list(map(ord,expected.ljust(16,"\0")+"BLUE#123\0")),got
++print("PASS 24 peer labels across seat order, raw UTF-8 and JSON escapes")
 +for bad in [dict(match,players=players[:1]),dict(match,players=players*2),
 +            dict(match,players=[dict(players[0],isLocalPlayer=True),players[1]]),
 +            dict(match,players=[players[0],dict(players[1],uid="alien")]),
@@ -12808,6 +13290,15 @@ index 0000000..6b41ffb
 +        assert not check(current,index-1)
 +        assert not check(dict(current,match=index-1),index)
 +        assert not check(dict(current,lock=dict(pick,game=index)),index)
++        moving=dict(current,lock=dict(pick,game=index),sc=[7,101,100,0])
++        assert check(moving,index)==4
++        prior=dict(moving,host=True,slot=0,init_match=index-1,init="00"*32)
++        raw=data(prior)
++        assert client.freshHand(raw,len(raw),index)==1
++        for bad in (dict(prior,slot=1),dict(prior,match=index-1),dict(prior,sc=[0,101,100,0])):
++            raw=data(bad)
++            assert not client.freshHand(raw,len(raw),index)
++        assert not check(dict(moving,match=index-1),index)
 +        assert not check(dict(current,init_match=index-1),index)
 +    print("PASS rematch indices 1..254 reject stale matches, locks and init blocks")
 +    assert check(dict(message,sp=0))==1
@@ -12875,6 +13366,7 @@ index 0000000..6b41ffb
 +        room=[None,None]
 +        start=time.monotonic()
 +        selected=leaving=False
++        hand_wire=[False,False]
 +        cursor_modes=[1,2,*range(3,23),0]
 +        lost=[False,False]
 +        dropped=[False,False]
@@ -12904,6 +13396,13 @@ index 0000000..6b41ffb
 +                            messages[i]+=1
 +                            assert obj["match"]==0 and obj["v"]==1
 +                            assert len(obj["lock"]["pv"])==120
++                            assert "wii_css" not in obj
++                            if "sc" in obj:
++                                page,x,y,turns=obj["sc"]
++                                assert page==7 and turns in (0,255)
++                                if not turns:
++                                    assert abs(x)<=4096 and abs(y)<=4096
++                                    hand_wire[i]=True
 +                            if not lost[i]:
 +                                lost[i]=True
 +                                continue
@@ -12913,12 +13412,15 @@ index 0000000..6b41ffb
 +                    except BlockingIOError: break
 +                    if src==(loop,dest[i]): assert cl.writeRx(payload,len(payload))
 +            if room==[1,1] and not selected:
++                for cl,peer in zip(clients,(blue,red)):
++                    assert cl.peerMatches(peer["displayName"].encode(),peer["connectCode"].encode())
 +                assert all(cl.separateStorage() for cl in clients)
 +                if cursor_modes:
 +                    mode=cursor_modes[0]
 +                    for cl in clients: cl.pointerMode(mode)
 +                    if all(cl.pointerSeen(now,mode)==1 for cl in clients): cursor_modes.pop(0)
 +                    continue
++                assert all(hand_wire)
 +                assert clients[0].matchId()==clients[1].matchId()
 +                assert not clients[0].pick(0x2c)
 +                assert clients[0].pick(3) and clients[1].pick(7)

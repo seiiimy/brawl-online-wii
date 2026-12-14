@@ -19,7 +19,7 @@ struct Pick {
     bool valid(unsigned gameNumber=1) const;
 };
 enum RoomState { Waiting, Present, BothLocked, Left, Silent };
-enum Control { Ignore, StateMessage, LeaveMessage };
+enum Control { Ignore, StateMessage, LeaveMessage, HandMessage };
 Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr,unsigned index=0);
 struct Lobby {
     Transport* net;
@@ -47,7 +47,7 @@ struct Lobby {
     bool configure(unsigned seed,unsigned stage,unsigned asl);
     bool agrees(const Setup&) const;
     RoomState state;
-    unsigned stateAt,heard,sent,pingAt,rtt,pongs;
+    unsigned handAt,stateAt,heard,sent,pingAt,rtt,pongs;
     InputDelay timing;
     bool seen,inputsActive;
     bool connectInputs(unsigned magic,unsigned now);
@@ -68,7 +68,7 @@ struct Lobby {
     }
     bool visibleHand(unsigned now) const {
         return (state==Present || state==BothLocked) && !inputsActive &&
-               remote.hand.on && now-stateAt<1000 && match.remotePort>=1 &&
+               remote.hand.on && now-handAt<1000 && match.remotePort>=1 &&
                match.remotePort<=2 && match.remotePort!=match.localPort;
     }
     RoomState step(unsigned now);

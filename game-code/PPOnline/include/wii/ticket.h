@@ -11,6 +11,8 @@ struct Match {
     unsigned localToken, remoteToken;
     bool host;
     char id[128];
+    // PPOM units, including the terminator. No borrowed packet pointers.
+    unsigned short peerName[16],peerCode[9];
 };
 // Single owner. Call after the UDP worker has bound its port. Time in monotonic ms.
 // Poll until terminal, then close UDP on failure or keep the same socket on success.
@@ -25,5 +27,6 @@ void cancelTicket();
 char* roomScratch(unsigned bytes);
 #endif
 const Match* ticketResult();
+void displayText(unsigned short* dst,unsigned units,const char* utf8,unsigned bytes,bool json);
 TicketState parseReply(const char* bytes, unsigned n, TicketState stage, const char* uid, Match& result);
 }
