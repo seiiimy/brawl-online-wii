@@ -1,3 +1,12 @@
+# Hero and agent handoff · December 14, 2026
+
+**Verified release at cutoff: [Wii Check 18 / Game 3](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g3-c18).** [Full timeline with original commit titles, test results and hashes](HERO-HANDOFF.md). The earlier Check 16 handoff is preserved below. The original Actions link verifies Check 12.
+
+- [Check 17](https://github.com/seiiimy/brawl-online-wii/actions/runs/49182916955) added the optional Brawl USB Play shortcut, separated disc and USB handling, and updated the standalone Play generator. Compare the shortcut with normal Project+ Play using one complete US USB copy, no disc and a verified loader on a test card. The shortcut skips the launcher menu. It does not enable automatic Play reporting.
+- [Check 18](https://github.com/seiiimy/brawl-online-wii/actions/runs/49194631069) verified the checker and Game 3 bytes. The publisher now supports a separately signed future gameplay module. Keep staging assets out of gameplay/ and preserve Game 3. See [AGENTS.md](AGENTS.md).
+- Local retest on 2007593 passed screen controls, 18 transfer cases, and 28 baseline plus 40 candidate Play runs per menu. The jump is simulated. Physical USB boot and the red border on exit remain open.
+- [PR #6](https://github.com/seiiimy/brawl-online-wii/pull/6) is a conflicting draft at cutoff. Preserve Hero’s USB shortcut and disc handling when reviewing the optional diagnostic flow. Review the receiver and consent separately before deployment.
+
 # Seimy’s handoff for Hero and his agent, December 13, 2026
 
 English translation of [Seimy’s original](HERO-HANDOFF.md). The release information below describes her handoff at Check 16.
