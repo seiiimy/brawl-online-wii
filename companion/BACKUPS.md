@@ -1,3 +1,13 @@
+## Windows guided setup
+
+1. Choose USB or disc, then check the SD drive letter. Use Lite for a new card or match the installed edition for a repair.
+2. **Back up SD to this PC first** starts on for each card. Clear it to skip the PC copy for this installation or repair. The warning defaults to Cancel. Changing cards or refreshing the list turns backup back on.
+3. Select **Install and pair** or **Repair missing files only**. Review the card, edition and backup choice. A failed backup stops the operation. Skipping it leaves volume and file checks in place. Wait for the safe eject message.
+
+**Open backups** opens existing copies. **More options** has separate manual backup controls. Already paired? Open Wii Check directly on the console for updates.
+
+## Historical release notes
+
 **[Preview 11 recovery, direct Wii updates and current handoff](../ASTRA-ADDENDUM.md)** | [Download](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c6)
 
 The current guide supersedes older setup instructions below.
@@ -14,7 +24,7 @@ unfinished. Test with a backed-up card.
 
 - **Already paired** keeps the SD and USB in the Wii. Use the same PC and address.
 - **First setup** selects Brawl is on USB or disc, then the FAT32 SD and
-  **Back up, install and pair**. Wait for safe ejection. New cards get the
+  **Install and pair**. Wait for safe ejection. New cards get the
   official Project+ 3.2.1 Wii Lite download automatically unless Full is chosen.
   Both editions include the same launcher for disc and USB.
 - **On Wii** leave the PC window open on the same network. Open Homebrew

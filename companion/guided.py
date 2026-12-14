@@ -51,11 +51,27 @@ def installed(root):
             raise ValueError(f"Your existing build differs at {name}. Keep it. Custom files were left alone.")
     return complete and (root/"Project+/launcher/config.xml").is_file() and (root/"Project+/pf/plugins").is_dir()
 
-def setup(root,volume,usb,edition,logs,server,ip,progress):
+def start_card(root,volume,usb,progress,backup):
     validate_target(root,volume,usb)
-    progress("Backing up your SD to this PC",0,0)
-    snapshots.protect([(root,volume)],progress)
-    validate_target(root,volume,usb)
+    if backup:
+        progress("Backing up your SD to this PC",0,0)
+        snapshots.protect([(root,volume)],progress)
+        validate_target(root,volume,usb)
+
+def confirm_card(root,edition,repair,backup):
+    action="Repair missing files" if repair else "Install and pair"
+    details=("Add only missing files. A conflict stops repair. Pairing stays unchanged."
+             if repair else "Keep compatible Project+ files and pair Wii Check with this PC. "
+             "Enable signed experimental game updates.")
+    protection=("First, save a private copy of the SD on this PC." if backup else
+                "No backup will be made. You won't have a new recovery copy.")
+    return messagebox.askokcancel(action if backup else action+" without a backup?",
+        f"SD card: {root}   /   Project+ {edition}\n\n{protection}\n\n{details}\n"
+        "Download if needed: up to 1.8 GB.",
+        icon="question" if backup else "warning",default="ok" if backup else "cancel")
+
+def setup(root,volume,usb,edition,logs,server,ip,progress,*,backup=True):
+    start_card(root,volume,usb,progress,backup)
     cache=check.BASE.parent/"downloads"
     progress("Checking your existing Project+ launcher",0,0)
     if not installed(root):
@@ -63,7 +79,7 @@ def setup(root,volume,usb,edition,logs,server,ip,progress):
         archive=download(cache,edition,lambda n,t:progress("Downloading Project+ "+edition,n,t))
         prepare(root,archive,edition,False,True,progress,volume)
         if not installed(root):
-            raise ValueError("Incomplete launcher or plugin directory. No files changed.")
+            raise ValueError("Incomplete installation. Check the SD before trying again.")
     validate_target(root,volume,usb)
     progress("Pairing Wii Check with this PC",0,0)
     folder=check.install(root,volume,ip,server.key,logs)
@@ -77,11 +93,8 @@ def setup(root,volume,usb,edition,logs,server,ip,progress):
         check.atomic(folder/"theme.bin",data)
     verify_volume(root,volume)
 
-def repair_base(root,volume,usb,edition,cache,progress):
-    validate_target(root,volume,usb)
-    progress("Backing up the SD before repair",0,0)
-    snapshots.protect([(root,volume)],progress)
-    validate_target(root,volume,usb)
+def repair_base(root,volume,usb,edition,cache,progress,*,backup=True):
+    start_card(root,volume,usb,progress,backup)
     archive=download(cache,edition,lambda n,t:progress("Downloading Project+ "+edition,n,t))
     validate_target(root,volume,usb)
     # prepare verifies the official archive, preflights all conflicts and
@@ -89,7 +102,7 @@ def repair_base(root,volume,usb,edition,cache,progress):
     count=prepare(root,archive,edition,False,True,progress,volume)
     validate_target(root,volume,usb)
     if prepare(root,archive,edition,False,False,progress,volume):
-        raise ValueError("Some files are still missing. Keep your backup and check the SD.")
+        raise ValueError("Some files are still missing. Check the SD before trying again.")
     return count
 
 def next_step(kind,current,offered):
@@ -124,7 +137,7 @@ class Guide:
         root.iconphoto(True,self.logo)
         tk.Label(side,text="  Brawl Online",image=self.ball,compound="left",anchor="w",
                  font=(self.title_face,-15),bg=self.paper,fg="#e9e9e9").pack(fill="x",padx=12,pady=(24,0))
-        tk.Label(side,text="Wii preview 11",font=("Segoe UI",9),anchor="e",bg=self.paper,
+        tk.Label(side,text="Wii setup",font=("Segoe UI",9),anchor="e",bg=self.paper,
                  fg="#b4b4b4").pack(fill="x",padx=18,pady=(0,22))
         self.nav=[]
         for title,fn in [("Wii setup",self.home),("Prepare Brawl",self.prep_game),("Account",lambda:AccountWindow(root)),("Recover files",self.recovery),("Open backups",self.backups),("More options",self.more)]:
@@ -147,6 +160,7 @@ class Guide:
         self.server=None
         self.busy=False
         self.logs=tk.BooleanVar(value=False)
+        self.backup=tk.BooleanVar(value=True)
         self.edition=tk.StringVar(value="Lite")
         self.home()
         self.root.after(120,self.poll)
@@ -167,11 +181,10 @@ class Guide:
         self.clear()
         self.line("1   /   Where is Brawl?",20)
         self.line("Already set up? Open Brawl Online Wii Check on your Wii. Updates download automatically.",10)
-        self.button("Find my game on SD or USB",self.find_game)
         self.usb_button=self.button("USB drive   /   Set up SD card",lambda:self.select(True),True)
         self.button("Brawl disc   /   Set up SD card",lambda:self.select(False))
-        self.button("Already paired   -   Connect without an SD reader",lambda:self.connect())
-        self.button("Recover files from a PC backup",self.recovery)
+        self.button("Already paired? Connect to Wii",lambda:self.connect())
+        self.button("Find my game on SD or USB",self.find_game)
         self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
 
     def prep_game(self):
@@ -245,18 +258,20 @@ class Guide:
         if snapshots.BASE.is_dir():
             os.startfile(snapshots.BASE)
         else:
-            messagebox.showinfo("Backups","No backup in this Windows profile yet. Setup backs up the SD before installing.")
+            messagebox.showinfo("Backups","No backup in this Windows profile yet. Choose Back up SD during setup to save a copy here.")
     def more(self):
         self.shell.pack_forget()
         self.advanced.pack(fill="both",expand=True,padx=12,pady=12)
     def select(self,usb):
         self.clear()
         self.usb=usb
+        self.backup.set(True)
         self.line("2   /   Choose your SD card",18)
         self.line("Leave Brawl on USB in the Wii. Put only the SD in this PC." if usb else "Leave your disc in the Wii. Put the SD in this PC.")
         self.drives=cards()
         self.choice=ttk.Combobox(self.panel,state="readonly",values=[label for _,label in self.drives])
         self.choice.pack(fill="x",pady=4)
+        self.choice.bind("<<ComboboxSelected>>",lambda event:self.backup.set(True))
         if len(self.drives)==1: self.choice.current(0)
         else: self.choice.set("Choose a card below" if self.drives else "Insert SD, then click Refresh")
         row=ttk.Frame(self.panel)
@@ -265,11 +280,14 @@ class Guide:
         ttk.Button(row,text="Browse...",command=self.browse).pack(side="right",padx=4)
         ttk.Label(row,text="Project+ 3.2.1").pack(side="left")
         ttk.Combobox(row,state="readonly",textvariable=self.edition,values=["Lite","Full"],width=8).pack(side="left",padx=8)
-        self.line("Lite downloads automatically. A compatible Project+ install is kept, including custom files. No website download needed.",10)
-        ttk.Checkbutton(self.panel,text="Send Wii Check timing results to this PC",variable=self.logs).pack(anchor="w",pady=5)
-        self.button("Back up, install and pair",self.begin,True)
-        self.button("Repair missing Project+ files only",lambda:self.begin(True))
-        self.button("Back",self.home)
+        self.line("New card? Choose Lite. For repair, match the installed edition.",10)
+        ttk.Checkbutton(self.panel,text="Back up SD to this PC first (recommended)",variable=self.backup).pack(anchor="w")
+        ttk.Checkbutton(self.panel,text="Send Wii Check timing results to this PC",variable=self.logs).pack(anchor="w")
+        self.button("Install and pair",self.begin,True)
+        actions=ttk.Frame(self.panel)
+        actions.pack(fill="x",pady=4)
+        ttk.Button(actions,text="Back",command=self.home).pack(side="left")
+        ttk.Button(actions,text="Repair missing files only",command=lambda:self.begin(True)).pack(side="right")
     def browse(self):
         folder=filedialog.askdirectory(title="Choose the top of your SD card")
         if not folder: return
@@ -277,6 +295,7 @@ class Guide:
             p=Path(folder).resolve(strict=True)
             v=verify_volume(p)
             validate_target(p,v,self.usb)
+            self.backup.set(True)
             self.drives=[(v,v.label())]
             self.choice.configure(values=[v.label()])
             self.choice.current(0)
@@ -296,14 +315,13 @@ class Guide:
         if not volume and not (check.BASE/"pair.key").is_file():
             messagebox.showinfo("First setup needed","No pairing on this Windows profile. Use the original PC or choose USB or disc for first setup.")
             return
-        question=(f"Back up {volume.root} to this PC, install missing Project+ {self.edition.get()} files and pair this SD?\n\n" if volume else "Leave your SD and USB in the Wii.\n\n")
-        if repair:
-            question=(f"Back up {volume.root} and verify Project+ {self.edition.get()} against the official download (up to 1.8 GB)? "
-                      "Choose the installed edition. Only missing files will be added. A changed file stops repair. Pairing will stay unchanged.")
-            if not messagebox.askokcancel("Repair Project+ from the internet?",question): return
-        elif not messagebox.askokcancel("Enable signed Wii updates?",question+"Enable experimental game updates for compatible Wii cards paired with this PC. Use a backed-up test card."):
-            return
         edition,logs=self.edition.get(),self.logs.get()
+        backup=self.backup.get() if volume else True
+        if volume:
+            if not confirm_card(volume.root,edition,repair,backup): return
+        elif not messagebox.askokcancel("Connect to Wii?",
+                "Leave the SD and USB in your Wii. Enable signed experimental game updates for paired cards?"):
+            return
         for button in self.nav: button.configure(state="disabled" if button["text"]!="Open backups" else "normal")
         self.busy=True
         self.clear()
@@ -321,7 +339,7 @@ class Guide:
         def run():
             try:
                 if repair:
-                    count=repair_base(volume.root,volume,self.usb,edition,check.BASE.parent/"downloads",progress)
+                    count=repair_base(volume.root,volume,self.usb,edition,check.BASE.parent/"downloads",progress,backup=backup)
                     self.events.put(("repaired",count))
                     return
                 ip=check.address()
@@ -329,7 +347,7 @@ class Guide:
                 self.server.activity=lambda *a:self.events.put(("activity",*a))
                 updates.refresh(self.server,True,online=False)
                 if not self.server.game: raise ValueError("Missing signed game package. Download the complete Windows installer.")
-                if volume: setup(volume.root,volume,self.usb,edition,logs,self.server,ip,progress)
+                if volume: setup(volume.root,volume,self.usb,edition,logs,self.server,ip,progress,backup=backup)
                 check.atomic(check.BASE/"enable-game-321",b"321")
                 self.events.put(("ready",bool(volume)))
             except Exception as exc:

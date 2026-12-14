@@ -29,6 +29,18 @@ class Repair(unittest.TestCase):
     def repair(self):
         return guided.repair_base(self.root,None,True,"Lite",self.zip.parent,lambda *a: None)
 
+    def test_repair_without_backup(self):
+        def run():
+            return guided.repair_base(self.root,None,True,"Lite",self.zip.parent,lambda *a:None,backup=False)
+        self.assertEqual(run(),2)
+        self.assertEqual(run(),0)
+        boot=self.root/"apps/project+/boot.dol"
+        boot.write_bytes(b"custom")
+        with self.assertRaises(ValueError):
+            run()
+        self.assertEqual(boot.read_bytes(),b"custom")
+        self.backup.assert_not_called()
+
     def test_missing_and_retry(self):
         custom = self.root / "custom"
         custom.write_bytes(b"mine")

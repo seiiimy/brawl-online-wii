@@ -29,6 +29,63 @@ class Guided(unittest.TestCase):
                 g.setup(None,None,True,"Lite",False,None,None,lambda *a:None)
             for call in (install,pair,download): call.assert_not_called()
 
+    def test_skip_backup_on_existing_card(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g,"validate_target") as validate, \
+             patch.object(g.snapshots,"protect") as protect,patch.object(g,"installed",return_value=True), \
+             patch.object(g,"download") as download,patch.object(g,"verify_volume") as verify, \
+             patch.object(g.check,"install",return_value=Path(tmp)) as pair:
+            root=Path(tmp)
+            (root/"theme.bin").touch()
+            g.setup(root,None,True,"Lite",False,SimpleNamespace(key=b"k"),"ip",lambda *a:None,backup=False)
+            protect.assert_not_called()
+            download.assert_not_called()
+            self.assertEqual(validate.call_count,2)
+            pair.assert_called_once_with(root,None,"ip",b"k",False)
+            verify.assert_called_once_with(root,None)
+
+    def test_skip_still_rejects_wrong_card(self):
+        with patch.object(g,"validate_target",side_effect=ValueError), \
+             patch.object(g.check,"install") as pair,patch.object(g,"download") as download:
+            with self.assertRaises(ValueError):
+                g.setup(None,None,True,"Lite",False,None,None,lambda *a:None,backup=False)
+            pair.assert_not_called()
+            download.assert_not_called()
+
+    def test_cancel_without_backup(self):
+        guide=g.Guide.__new__(g.Guide)
+        guide.busy=False
+        guide.server=None
+        guide.backup=guide.logs=SimpleNamespace(get=lambda:False)
+        guide.edition=SimpleNamespace(get=lambda:"Full")
+        with patch.object(g.messagebox,"askokcancel",return_value=False) as ask, \
+             patch.object(g.threading,"Thread") as thread:
+            for repair in (False,True):
+                guide.connect(SimpleNamespace(root="E:/"),repair)
+                self.assertIn("E:/",ask.call_args.args[1])
+                self.assertIn("No backup",ask.call_args.args[1])
+                self.assertEqual(ask.call_args.kwargs["default"],"cancel")
+            thread.assert_not_called()
+
+    def test_new_card_without_backup(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(g,"validate_target"), \
+             patch.object(g.snapshots,"protect") as protect,patch.object(g,"installed",side_effect=[False,True]), \
+             patch.object(g,"download",return_value="archive"),patch.object(g,"prepare") as prepare, \
+             patch.object(g,"verify_volume"),patch.object(g.check,"install",return_value=Path(tmp)) as pair:
+            root=Path(tmp)
+            (root/"theme.bin").touch()
+            progress=lambda *args:None
+            g.setup(root,"volume",False,"Full",False,SimpleNamespace(key=b"k"),"ip",progress,backup=False)
+            protect.assert_not_called()
+            prepare.assert_called_once_with(root,"archive","Full",False,True,progress,"volume")
+            pair.assert_called_once()
+
+    def test_repair_backup_failure_stops_download(self):
+        with patch.object(g,"validate_target"),patch.object(g.snapshots,"protect",side_effect=OSError), \
+             patch.object(g,"download") as download:
+            with self.assertRaises(OSError):
+                g.repair_base(None,None,True,"Lite",None,lambda *a:None)
+            download.assert_not_called()
+
     def test_custom_card(self):
         import hashlib
         with tempfile.TemporaryDirectory() as tmp, patch.object(g,"CORE",{"a":hashlib.sha256(b"ok").hexdigest()}):

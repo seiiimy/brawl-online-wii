@@ -1,3 +1,13 @@
+## Windows guided setup
+
+1. Choose USB or disc, then check the SD drive letter. Use Lite for a new card or match the installed edition for a repair.
+2. **Back up SD to this PC first** starts on for each card. Clear it to skip the PC copy for this installation or repair. The warning defaults to Cancel. Changing cards or refreshing the list turns backup back on.
+3. Select **Install and pair** or **Repair missing files only**. Review the card, edition and backup choice. A failed backup stops the operation. Skipping it leaves volume and file checks in place. Wait for the safe eject message.
+
+**Open backups** opens existing copies. **More options** has separate manual backup controls. Already paired? Open Wii Check directly on the console for updates.
+
+## Historical release notes
+
 **[Preview 11 recovery, direct Wii updates and current handoff](../ASTRA-ADDENDUM.md)** | [Download](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g2-c6)
 
 The current guide supersedes older setup instructions below.
