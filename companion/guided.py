@@ -1,5 +1,7 @@
 """One-window Wii installation and subsequent paired launches."""
 import os, queue, threading
+from datetime import datetime
+import traceback
 from account_window import AccountWindow
 from pathlib import Path
 import tkinter as tk
@@ -9,6 +11,34 @@ import snapshots, console_check as check, updates
 from brawl_source import check_sd, describe, scan
 from card import prepare, download
 from volumes import cards, verify_volume
+
+def record_failure(stage,exc):
+    # Never persist arbitrary exception messages, filenames or pairing data.
+    path=check.BASE.parent/"setup.log"
+    details=[]
+    for error in (exc,exc.__cause__ or exc.__context__):
+        if error is None: continue
+        frames=traceback.extract_tb(error.__traceback__)
+        where=" > ".join(f"{f.name}:{f.lineno}" for f in frames[-5:])
+        details.append(f"{type(error).__name__} errno={getattr(error,'errno',None)} "
+                       f"winerror={getattr(error,'winerror',None)} {where}")
+    try:
+        path.parent.mkdir(parents=True,exist_ok=True)
+        with path.open("a",encoding="utf8") as out:
+            out.write(f"{datetime.now().astimezone().isoformat(timespec='seconds')} | "
+                      f"{stage} | {' | '.join(details)}\n")
+        return path
+    except OSError:
+        return None
+
+def failure_hint(exc):
+    code=getattr(exc,"winerror",None)
+    if code in (32,33): return "Close any app using the file, then retry."
+    if code in (5,19): return "Check write permissions and the SD adapter's LOCK switch."
+    if code in (21,23,1117,1167,1392):
+        return "Stop writing. Check the reader and connection before retrying."
+    if code==112: return "Check free space on the destination drive."
+    return ""
 
 def validate_target(root,expected,usb):
     verify_volume(root,expected)
@@ -304,9 +334,11 @@ class Guide:
         if self.choice.current()<0:
             messagebox.showinfo("Choose your SD","Select the SD drive first. Your USB game drive stays in the Wii.")
             return
-        volume=self.drives[self.choice.current()][0]
+        self.begin_volume(self.drives[self.choice.current()][0],repair)
+    def begin_volume(self,volume,repair):
         try: validate_target(volume.root,volume,self.usb)
         except Exception as exc:
+            record_failure("Validate SD",exc)
             messagebox.showerror("Check your SD",str(exc))
             return
         self.connect(volume,repair)
@@ -334,9 +366,13 @@ class Guide:
         self.footer=self.line("",10,"#a6c9ff")
         self.feed=self.line("",10,"#b4b4b4")
         self.root.protocol("WM_DELETE_WINDOW",self.close)
+        stage="Checking the SD" if repair else "Starting the PC link"
         def progress(text,n,total):
+            nonlocal stage
+            stage=text
             self.events.put(("progress",text,n,total))
         def run():
+            nonlocal stage
             try:
                 if repair:
                     count=repair_base(volume.root,volume,self.usb,edition,check.BASE.parent/"downloads",progress,backup=backup)
@@ -347,15 +383,20 @@ class Guide:
                 self.server.activity=lambda *a:self.events.put(("activity",*a))
                 updates.refresh(self.server,True,online=False)
                 if not self.server.game: raise ValueError("Missing signed game package. Download the complete Windows installer.")
-                if volume: setup(volume.root,volume,self.usb,edition,logs,self.server,ip,progress,backup=backup)
+                if volume:
+                    stage="Checking the SD"
+                    setup(volume.root,volume,self.usb,edition,logs,self.server,ip,progress,backup=backup)
+                stage="Saving PC settings"
                 check.atomic(check.BASE/"enable-game-321",b"321")
                 self.events.put(("ready",bool(volume)))
             except Exception as exc:
+                report=record_failure(stage,exc)
                 if self.server:
                     self.server.shutdown()
                     self.server.server_close()
                     self.server=None
-                self.events.put(("error",str(exc)))
+                self.events.put(("error",str(exc) or type(exc).__name__,stage,
+                                 failure_hint(exc),report,volume,repair))
                 return
             while not self.stop.is_set():
                 try:
@@ -389,11 +430,22 @@ class Guide:
                 self.bar.stop()
                 self.clear()
                 for button in self.nav: button.configure(state="normal")
-                self.line("Setup stopped",18,"#ffd695")
-                self.line(args[0])
-                self.line("If the card is unreadable, stop using it. You can recover a PC backup without the SD.",10)
-                self.button("Recover files",self.recovery)
-                self.button("Back to setup",self.home,True)
+                detail,stage,hint,report,volume,repair=args
+                self.line("Stopped while "+stage.lower(),18,"#ffd695")
+                reason=tk.Text(self.panel,height=4,wrap="word")
+                reason.insert("1.0",detail)
+                reason.configure(state="disabled")
+                reason.pack(fill="x",pady=4)
+                if hint: self.line(hint,10)
+                if volume:
+                    self.line("Verified downloads are reused. Check the SD selection before retrying.",10)
+                    self.button("Retry repair" if repair else "Retry setup",
+                                lambda v=volume,fix=repair:self.begin_volume(v,fix),True)
+                    self.button("Select another card",lambda:self.select(self.usb))
+                else:
+                    self.button("Back to setup",self.home,True)
+                if report:
+                    self.button("Open local error log",lambda path=report:os.startfile(path))
             elif event=="repaired":
                 self.busy=False
                 self.bar.stop()

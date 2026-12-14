@@ -3,6 +3,7 @@ import os
 from pathlib import Path
 import shutil
 import tempfile
+import time
 import zipfile
 from volumes import verify_volume
 from releases import verify, download, PACKS
@@ -56,6 +57,23 @@ def guard_destination(root, path, selected):
         if parent.is_symlink() or parent.is_junction():
             raise ValueError("Linked destination. Stop and check the original SD.")
 
+
+def publish_windows(root,part,path,selected,member):
+    # Only retry temporary sharing/lock violations. Never replace a late file.
+    delays=(0,0.25,0.75,1.5)
+    for delay in delays:
+        if delay:
+            time.sleep(delay)
+            guard_destination(root,part,selected)
+            if not check_file(part,member):
+                raise IOError("Temporary file changed. Recheck the card.")
+            guard_destination(root,path,selected)
+        try:
+            part.rename(path)
+            return
+        except OSError as exc:
+            if getattr(exc,"winerror",None) not in (32,33) or delay==delays[-1]:
+                raise
 
 def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *args: None,expected=None,*,app_only=False):
     root=root.resolve(strict=True)
@@ -117,7 +135,7 @@ def prepare(root,archive,edition,hackless=False,write=False,progress=lambda *arg
                         raise IOError(f"Read-back failed for {path}")
                     guard_destination(root,path,selected)
                     if os.name=="nt":
-                        part.rename(path)  # Windows refuses existing destinations
+                        publish_windows(root,part,path,selected,m)
                         published=True
                     else:
                         os.link(part,path)
