@@ -20,6 +20,7 @@
 namespace wii { void stagingTick(unsigned); }
 #else
 #include "wii/player.h"
+namespace wii { void liveTick(unsigned); }
 #ifdef WII_PLAYER
 namespace wii { void gameTick(unsigned); }
 #endif
@@ -181,6 +182,7 @@ namespace Online {
         wii::playerTick(ms);
         wii::gameTick(ms);
 #endif
+        wii::liveTick(ms);
 #endif
         wii::menu.tick(PPOM::g_block.mailbox,ms,&PPOM::g_block.local);
 #endif

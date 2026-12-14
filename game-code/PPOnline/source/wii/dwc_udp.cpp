@@ -4,6 +4,9 @@
 #include <OS/OSError.h>
 #include <IPC/ipcclt.h>
 namespace wii {
+#ifndef WII_STAGING
+bool takeLive(unsigned&,void*);
+#endif
 namespace {
 // Brawl's DWC wrappers are inactive on the offline P+ boot path. Open
 // the IOS UDP device on our sole network thread. IPC buffers own their
@@ -83,15 +86,43 @@ static bool resolvePlayer(Endpoint& server) {
     return true;
 }
 #endif
-void* worker(void*) {
 #ifndef WII_STAGING
+// Separate ephemeral socket. Never redirect a match packet to the log listener.
+static void pumpLog(IosUdp& out) {
+    unsigned ip;
+    unsigned char packet[64];
+    if(!takeLive(ip,packet)) return;
+    if(out.fd<0 && !out.bindPort(0)) { out.closePort(); return; }
+    out.write({ip,43282},packet,sizeof packet);
+}
+#endif
+void* worker(void* logOnly) {
+#ifndef WII_STAGING
+    IosUdp log={-1,-1};
+    if(logOnly) {
+        while(!__atomic_load_n(&session.stop,__ATOMIC_ACQUIRE)) {
+            pumpLog(log);
+            OSSleepTicks(3037500);
+        }
+        log.closePort();
+        return nullptr;
+    }
     if(localAddress && !resolvePlayer(session.server)) {
         session.set(Failed);
         return nullptr;
     }
 #endif
     IosUdp io = {-1,-1};
-    while (session.step(io)) OSSleepTicks(60750); // ~1 ms on Wii
+    while (session.step(io)) {
+#ifndef WII_STAGING
+        if(!session.tx.front() && !__atomic_load_n(&session.earlyReady,__ATOMIC_ACQUIRE))
+            pumpLog(log);
+#endif
+        OSSleepTicks(60750);
+    }
+#ifndef WII_STAGING
+    log.closePort();
+#endif
     return nullptr;
 }
 }
@@ -121,6 +152,13 @@ Transport* startUdp(Endpoint server, unsigned short port) {
     return startWorker(server,port);
 }
 #ifndef WII_STAGING
+void startOfflineLog() {
+    if(active) return;
+    session.stop=0;
+    if(!OSCreateThread(&thread,worker,&session,stack+sizeof(stack),sizeof(stack),24,0)) return;
+    active=true;
+    OSResumeThread(&thread);
+}
 Transport* startPlayerUdp(char* endpoint) {
     if(active || !endpoint) return nullptr;
     localAddress=endpoint;

@@ -44,6 +44,9 @@ extern "C" void handDrawn(int x,int y) {
 }
 #endif
 namespace wii {
+#ifdef WII_PLAYER
+extern unsigned liveCorrections,liveFailures;
+#endif
 namespace {
 #ifdef WII_PLAYER
 // Production always uses the desktop protocol and the controller that
@@ -1284,6 +1287,9 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             }
             asm volatile("mftb %0":"=r"(end)::"memory");
             dt=end-t;
+#ifdef WII_PLAYER
+            ++liveCorrections;
+#endif
         }
         OSReport("[BO-Wii] resolved tick=%u replay=%u ticks=%u\n",tick,unsigned(replaying),dt);
     }
@@ -1391,6 +1397,8 @@ void gameTick(unsigned ms) {
     auto& block=PPOM::g_block;
     auto& seat=block.session;
     if(menu.needsClose || simulationFailed || !menu.inRoom) {
+        static bool counted;
+        if(simulationFailed && !counted) { ++liveFailures; counted=true; }
         if(simulationFailed) menu.needsClose=true;
         activePads=nullptr;
         __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
@@ -1401,6 +1409,7 @@ void gameTick(unsigned ms) {
         releaseAudit();
         if(!menu.inRoom && block.local.screen!=PPOM::SCREEN_MATCH) {
             simulationFailed=false;
+            counted=false;
             if(seat.state!=PPOM::SS_NONE) {
                 seat.state=PPOM::SS_NONE;
                 seat.game=0;

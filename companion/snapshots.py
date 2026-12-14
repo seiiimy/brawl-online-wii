@@ -33,7 +33,7 @@ def check_card(root):
 def files(root,folder=None):
     for p in (folder or root).iterdir():
         if (p.parent.relative_to(root).as_posix().casefold()=="project+/pf/plugins" and
-                (p.name.casefold()=="bo-player.bin" or p.name.casefold().startswith(".bo-player-")) and p.is_file()):
+                (p.name.casefold() in ("bo-player.bin","bo-live.bin") or p.name.casefold().startswith(".bo-player-")) and p.is_file()):
             # Never copy a personal game login into a reusable backup.
             continue
         if not folder and p.name.casefold() in SYSTEM:

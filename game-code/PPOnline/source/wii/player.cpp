@@ -7,6 +7,7 @@
 #include <gf/gf_memory_pool.h>
 #include <memory.h>
 namespace wii {
+extern unsigned liveAuth;
 namespace {
 PlayerProfile profile;
 Identity player;
@@ -35,6 +36,7 @@ void playerTick(unsigned ms) {
     if(!tried && Online::inScene("muMenuMain")) {
         tried=true;
         if(!readProfile()) {
+            liveAuth=1;
             menu.loginNotice="Companion > Account > Link Wii. Then restart.";
             return;
         }
@@ -77,6 +79,7 @@ void playerTick(unsigned ms) {
         menu.loginNotice="Signing in to Brawl Online...";
         TicketState result=loggingIn ? pollTicket(ms)
             : beginTicket(*socket,ms,player,Hello,lan,nullptr,0);
+        liveAuth=unsigned(result);
         loggingIn=result==Connecting || result==AwaitingLogin;
         if(loggingIn) return;
         verified=result==Authenticated;

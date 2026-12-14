@@ -1,5 +1,19 @@
 # Seimy and Astra | Wii Check 18
 
+## Live gameplay logging update
+
+[Private development files](https://github.com/seiiimy/brawl-online-wii/releases/tag/dev-live-logs-1) include a Windows companion and an unsigned player REL for isolated development. The current signed Game 3 cannot send these reports. Leave your existing Wii installation alone until a compatible signed gameplay release. The earlier ba000ea file below predates live logging.
+
+1. With a compatible game installed, select the Project+ SD card in the Windows companion. Keep backup on.
+2. Choose Wii Check > Enable live logs. Confirm once, then eject safely. Only the logging preference is added under Project+/pf/plugins/bo-live.bin. Existing pairing with another PC is preserved.
+3. Keep the companion's Wii Check window open on the same private network while playing. Open logs shows the folder. If the PC changes LAN address, repeat the pairing step. Choose Disable with the card connected to stop future transmissions. Closing the window stops reception.
+
+Logs are local to the paired PC in %LOCALAPPDATA%\BrawlWii\check\live.jsonl and live-previous.jsonl. Each file rotates at roughly 1 MiB. The stream uses UDP 43282 on the private LAN. It is unencrypted. The pairing marker filters unrelated traffic, and these reports should be treated as diagnostic hints. It never sends chat, names, button presses, passwords, session keys or raw memory. No automatic forwarding to Hero or Walter. Share only the last few events if needed.
+
+The plugin starts checking at the main menu. It records screen, frame count, connection and room states, corrections and simulation failures. During play it sends a sample about every two seconds and on state changes. If it stops, check the last received sample. A freeze, closing the game, and network loss can look the same. There is no crash dump or boot trace before the main menu.
+
+For Astra, follow [the isolated login test](SEIMY-LOCAL-TESTS.md#interactive-player-login). The final test used a disposable account and received 8 reports in stock Dolphin, 7 after connection. Counters advanced and login was accepted. The run logged 120 warnings. A full online battle with live logging and physical hardware remain unverified. The native player build requests 518044 bytes, below the earlier observed 519644-byte failure threshold. Confirm costume loading and match entry before release. Use Test-PlayerLogin.ps1 -Source C:\BrawlLab\native -BuildPlayerOnly for an unsigned native candidate. This switch skips the emulator run. Never publish the loopback test file.
+
 ## On your Wii
 
 1. Leave the SD card and USB connected. Open Homebrew Channel ? Brawl Online Wii Check with internet.

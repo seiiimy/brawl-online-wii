@@ -19,6 +19,9 @@ def prepare(path):
 '''+s[b:]
     assert "mm.brawlonline.net" not in s
     p.write_text(s,newline="\n")
+    p=folder/"live_log.cpp"
+    s=p.read_text().replace("return ip>>24==10 || ip>>20==0xac1 || ip>>16==0xc0a8;", "return ip==0x7f000001;")
+    p.write_text(s,newline="\n")
     p=folder/"player.cpp"
     s=p.read_text().replace('#include "wii/player.h"','#include "wii/player.h"\n#include <OS/OSError.h>')
     s=s.replace('if(!readProfile()) {','if(!readProfile()) { OSReport("[BO-Local] missing profile\\n");')
