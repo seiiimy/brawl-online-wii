@@ -56,20 +56,28 @@ client or test fixture still handles the Direct match.
 
 ## Account preview in this branch
 
-Preview 6 includes the desktop account and Friends screens. The app is a community port of Sarahkittyy's
-Brawl Online, with Wii development by Seimy. The Account window uses
+The companion includes the desktop account and Friends screens. The app is a community port of Sarahkittyy's
+Brawl Online, with the Wii port by Hero88go and Seimy. The Account window uses
 brawlonline.net over HTTPS. Local testing used only the temporary server.
 
 1. Choose Account. Sign in or create an account. New accounts need an
    email link. Follow it and choose Refresh.
 2. If prompted, pick two to four letters for your connect code. The
    service assigns a number. Existing codes stay unchanged.
-3. Recent Direct and Unranked scores load automatically after sign-in.
-   Choose Refresh to check for new results. The Wii badge requires the history patch on the server.
-4. Sign out to end this session. Closing the window tries to sign out.
-   If the server is unavailable, closing locally leaves the server session
-   active until it expires. The companion never writes account data to
-   the card. This preview cannot pair or sign the console into a game.
+3. In the development build, choose Link Wii and select the root of your
+   personal Wii SD card. Keep backup enabled. Eject safely after confirmation.
+   Game 3 cannot use this link. Wait for a signed player build before linking.
+
+The profile in `Project+/pf/plugins/bo-player.bin` contains a reusable
+game key in plain text. Anyone with the card can use that key. Never send
+the profile, a whole card image or the plugins folder to support. Companion
+snapshots exclude the profile. The card does not receive your password or
+desktop session token. Sign out ends the desktop session when the service
+is reachable. Use Unlink Wii to remove the local profile before sharing the
+card. This does not revoke copies.
+
+Recent Direct and Unranked scores load after sign-in. Choose Refresh for
+new results. A Wii badge requires server support.
 
 The account screen does not use an existing launcher session or read a
 user profile from disk. To test the UI against staging, set BO_COMPANION_DIR

@@ -4,7 +4,7 @@
 namespace wii {
 enum TicketState { Off, Connecting, AwaitingAck, InQueue, Draining, Matched,
                    Cancelled, Timeout, Disconnected, Rejected, InvalidReply, NoMemory, IoError,
-                   Punching, Settling, RawReady };
+                   Punching, Settling, RawReady, AwaitingLogin, Authenticated };
 struct Match {
     Endpoint opponent;
     unsigned localPort, remotePort; // controller slots, one-based
@@ -22,7 +22,7 @@ TicketState pollTicket(unsigned now);
 // Start only after Matched. Continue calling pollTicket until RawReady.
 TicketState beginPeer(unsigned now);
 void cancelTicket();
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 // Borrowed by the game thread only between RawReady and cancellation.
 char* roomScratch(unsigned bytes);
 #endif

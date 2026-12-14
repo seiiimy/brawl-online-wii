@@ -211,7 +211,7 @@ TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char
     Text type={},id={};
     unsigned mask=0;
     Player pair[2]={};
-    bool host=false;
+    bool host=false,alive=false;
     if(!c.take('{')) return InvalidReply;
     do {
         Text key;
@@ -221,6 +221,8 @@ TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char
         } else if(key.eq("error")) {
             Text reason;
             if(!once(mask,2) || !c.string(reason) || !reason.n) return InvalidReply;
+        } else if(stage==AwaitingLogin && key.eq("gameAlive")) {
+            if(!once(mask,32) || !c.boolean(alive)) return InvalidReply;
         } else if(key.eq("matchId")) {
             if(!once(mask,4) || !c.string(id) || !id.token() || id.n>=sizeof(result.id)) return InvalidReply;
         } else if(key.eq("isHost")) {
@@ -233,6 +235,11 @@ TicketState parseReply(const char* bytes,unsigned n,TicketState stage,const char
     if(!c.take('}')) return InvalidReply;
     c.ws();
     if(c.p!=c.end) return InvalidReply;
+    if(stage==AwaitingLogin) {
+        if(!type.eq("hello-resp")) return InvalidReply;
+        if(mask&2) return Rejected;
+        return mask==33 && alive ? Authenticated : InvalidReply;
+    }
     if(stage==AwaitingAck && type.eq("create-ticket-resp"))
         return mask&2 ? Rejected : (mask==1 ? InQueue : InvalidReply);
     if(stage!=InQueue || !type.eq("get-ticket-resp")) return InvalidReply;

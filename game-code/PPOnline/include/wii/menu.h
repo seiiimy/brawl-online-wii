@@ -9,11 +9,13 @@ struct Menu {
     // Only expose it to PPOM after the network worker has bound its socket.
     Transport* opening;
     unsigned openedAt;
+    const char* loginNotice;
     bool connect(Transport&,const Identity&,const char*,unsigned ms);
     Transport* net;
     const Identity* account;
     const char* lan;
     TicketState ticket;
+    Request requestedMode;
     bool inRoom,needsClose;
     unsigned now,lockSeen;
     bool attach(Transport&,const Identity&,const char*);

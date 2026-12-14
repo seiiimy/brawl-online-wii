@@ -14,7 +14,7 @@ bool Pick::valid(unsigned number) const {
 }
 namespace {
 struct Out {
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     static constexpr unsigned capacity=16386;
     char* data;
     bool bind() { data=roomScratch(capacity); return data!=nullptr; }
@@ -38,7 +38,7 @@ struct Out {
     void flag(bool b) { str(b?"true":"false"); }
     bool send(Transport& net) { return n<capacity && net.send(data,n); }
 };
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 bool startFields(Out& o,const StartData& s) {
     if(s.flags!=15 || s.used>sizeof s.names) return false;
     o.str(R"(,"ports":3,"sync":{"game_frame":")");
@@ -133,7 +133,7 @@ bool announce(Lobby& l) {
     o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
     if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
     if(l.match.host && l.agreed.configured) {
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
 #endif
         if(l.haveInit) {
@@ -217,7 +217,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     agreed=Offer{};
     haveInit=peerSmallPieces=false;
     barrier=Barrier{};
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     haveStart=false;
     startPackets=0;
 #endif
@@ -251,7 +251,7 @@ bool Lobby::nextGame(unsigned now) {
     agreed.seed=seed;
     barrier=Barrier{};
     peerStatus=Signals{};
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     haveStart=false;
     startPackets=0;
 #endif
@@ -376,7 +376,7 @@ RoomState Lobby::step(unsigned now) {
                         peerSmallPieces=incoming.smallPieces;
                         inputs.peerAccepts=incoming.suggestions;
                         peerStatus=incoming.status;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
                         if(!match.host && incoming.configured && peerStatus.atS &&
                            peerStatus.applied && barrier.local.atS && !haveStart &&
                            peerStatus.hash[0]==barrier.local.hash[0] &&

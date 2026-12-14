@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..7ee6833 100644
+index 3b0d43e..938bf0c 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -37,15 +37,26 @@ index 3b0d43e..7ee6833 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +55,47 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,58 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
 +ifeq ($(WII_NATIVE),1)
 +dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
 +menu.o: CXXFLAGS += -Oz
++ifeq ($(WII_PLAYER),1)
++ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS)),)
++$(error Player gameplay cannot include staging fixtures or scripted controls)
++endif
++CXXFLAGS += -DWII_PLAYER=1
++WII_SPARSE_AUDIT := 1
++WII_CORRECTION_TEST := 1
++WII_PREDICT_TEST := 1
++endif
++ifneq ($(filter 1,$(WII_STAGING) $(WII_PLAYER)),)
 +ifeq ($(WII_STAGING),1)
 +CXXFLAGS += -DWII_STAGING=1
++endif
 +ifeq ($(WII_TRAINING_TEST),1)
 +staging.o online_menu.o: CXXFLAGS += -DWII_TRAINING_TEST=1
 +endif
@@ -85,7 +96,7 @@ index 3b0d43e..7ee6833 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -67,7 +126,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +137,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -94,7 +105,7 @@ index 3b0d43e..7ee6833 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +136,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +147,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -103,13 +114,13 @@ index 3b0d43e..7ee6833 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +193,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +204,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
 +# Switching modes removes objects from the link, which make cannot detect by timestamp.
 +MODE_STAMP := $(DEPSDIR)/wii-mode.stamp
-+MODE_NOW := $(if $(filter 1,$(WII_NATIVE)),native,desktop)
++MODE_NOW := $(if $(filter 1,$(WII_PLAYER)),player,$(if $(filter 1,$(WII_NATIVE)),native,desktop))
 +ifneq ($(strip $(shell cat '$(MODE_STAMP)' 2>/dev/null)),$(MODE_NOW))
 +$(shell printf '%s' '$(MODE_NOW)' > '$(MODE_STAMP)')
 +endif
@@ -534,7 +545,7 @@ index 0000000..05f4dfb
 +}
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..3da9897
+index 0000000..fb3e728
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
 @@ -0,0 +1,79 @@
@@ -574,7 +585,7 @@ index 0000000..3da9897
 +    bool haveInit,peerSmallPieces;
 +    unsigned char init[32];
 +    Signals peerStatus;
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    StartData startData;
 +    bool haveStart;
 +    unsigned startPackets;
@@ -619,10 +630,10 @@ index 0000000..3da9897
 +}
 diff --git a/game-code/PPOnline/include/wii/menu.h b/game-code/PPOnline/include/wii/menu.h
 new file mode 100644
-index 0000000..04b8f60
+index 0000000..0c0564b
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/menu.h
-@@ -0,0 +1,27 @@
+@@ -0,0 +1,29 @@
 +#pragma once
 +#include "wii/lobby.h"
 +#include "ppom.h"
@@ -634,11 +645,13 @@ index 0000000..04b8f60
 +    // Only expose it to PPOM after the network worker has bound its socket.
 +    Transport* opening;
 +    unsigned openedAt;
++    const char* loginNotice;
 +    bool connect(Transport&,const Identity&,const char*,unsigned ms);
 +    Transport* net;
 +    const Identity* account;
 +    const char* lan;
 +    TicketState ticket;
++    Request requestedMode;
 +    bool inRoom,needsClose;
 +    unsigned now,lockSeen;
 +    bool attach(Transport&,const Identity&,const char*);
@@ -744,6 +757,59 @@ index 0000000..40da050
 +    bool reconcile();
 +    bool advance();
 +};
++}
+diff --git a/game-code/PPOnline/include/wii/player.h b/game-code/PPOnline/include/wii/player.h
+new file mode 100644
+index 0000000..7e0bb2f
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/player.h
+@@ -0,0 +1,47 @@
++#pragma once
++#include "wii/mm.h"
++namespace wii {
++struct PlayerProfile {
++    char magic[4],uid[64],key[256],code[9],name[61],game[42];
++    unsigned char checksum[4];
++    void clear() {
++        auto p=(volatile unsigned char*)this;
++        for(unsigned i=0;i<sizeof(*this);++i) p[i]=0;
++    }
++    static bool field(const char* s,unsigned size,bool ascii=true) {
++        if(!*s) return false;
++        unsigned i=0;
++        for(;i<size && s[i];++i) {
++            unsigned char c=s[i];
++            if(c<32 || c==127 || (ascii && c>126)) return false;
++        }
++        if(i==size) return false;
++        for(;i<size;++i) if(s[i]) return false;
++        return true;
++    }
++    bool valid() const {
++        if(magic[0]!='B'||magic[1]!='W'||magic[2]!='A'||magic[3]!='1') return false;
++        const auto* bytes=(const unsigned char*)this;
++        unsigned crc=~0u;
++        for(unsigned i=0;i<sizeof(*this)-4;++i) {
++            crc^=bytes[i];
++            for(unsigned j=0;j<8;++j) crc=(crc>>1)^((crc&1)?0xedb88320u:0);
++        }
++        crc=~crc;
++        for(unsigned i=0;i<4;++i) if(checksum[i]!=((crc>>(24-8*i))&255)) return false;
++        if(!field(uid,sizeof uid)||!field(key,sizeof key)||!field(code,sizeof code)||
++           !field(name,sizeof name,false)||!field(game,sizeof game)) return false;
++        for(unsigned i=0;i<9;++i) if(game[i]!="Project+:"[i]) return false;
++        for(unsigned i=9;i<41;++i)
++            if(!(game[i]>='0' && game[i]<='9') && !(game[i]>='a' && game[i]<='f')) return false;
++        unsigned n=0;
++        while(code[n]>='A' && code[n]<='Z') ++n;
++        if(n<2 || n>4 || code[n++]!='#' || code[n]<'1' || code[n]>'9') return false;
++        unsigned first=n;
++        while(code[n]>='0' && code[n]<='9') ++n;
++        return !code[n] && n-first<=4;
++    }
++};
++static_assert(sizeof(PlayerProfile)==440,"companion profile size");
++void playerTick(unsigned ms);
 +}
 diff --git a/game-code/PPOnline/include/wii/prediction.h b/game-code/PPOnline/include/wii/prediction.h
 new file mode 100644
@@ -1758,7 +1824,7 @@ index 0000000..21cec31
 +}
 diff --git a/game-code/PPOnline/include/wii/ticket.h b/game-code/PPOnline/include/wii/ticket.h
 new file mode 100644
-index 0000000..9f1a714
+index 0000000..7ab406d
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/ticket.h
 @@ -0,0 +1,32 @@
@@ -1768,7 +1834,7 @@ index 0000000..9f1a714
 +namespace wii {
 +enum TicketState { Off, Connecting, AwaitingAck, InQueue, Draining, Matched,
 +                   Cancelled, Timeout, Disconnected, Rejected, InvalidReply, NoMemory, IoError,
-+                   Punching, Settling, RawReady };
++                   Punching, Settling, RawReady, AwaitingLogin, Authenticated };
 +struct Match {
 +    Endpoint opponent;
 +    unsigned localPort, remotePort; // controller slots, one-based
@@ -1786,7 +1852,7 @@ index 0000000..9f1a714
 +// Start only after Matched. Continue calling pollTicket until RawReady.
 +TicketState beginPeer(unsigned now);
 +void cancelTicket();
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +// Borrowed by the game thread only between RawReady and cancellation.
 +char* roomScratch(unsigned bytes);
 +#endif
@@ -1796,7 +1862,7 @@ index 0000000..9f1a714
 +}
 diff --git a/game-code/PPOnline/include/wii/udp.h b/game-code/PPOnline/include/wii/udp.h
 new file mode 100644
-index 0000000..4f01688
+index 0000000..b714717
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/udp.h
 @@ -0,0 +1,122 @@
@@ -1811,7 +1877,7 @@ index 0000000..4f01688
 +    bool same(Endpoint b) const { return ip == b.ip && port == b.port; }
 +};
 +
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +enum { MaxUdp = 1472, Slots = 8 };
 +#else
 +enum { MaxUdp = 1472, Slots = 4 };
@@ -2110,7 +2176,7 @@ index 4e537ec..a97d861 100644
          drawFade();
          LocalAspect::frame();
 diff --git a/game-code/PPOnline/source/netmenu.cpp b/game-code/PPOnline/source/netmenu.cpp
-index 424ee25..2d009bf 100644
+index ce65298..c788573 100644
 --- a/game-code/PPOnline/source/netmenu.cpp
 +++ b/game-code/PPOnline/source/netmenu.cpp
 @@ -32,6 +32,82 @@ extern "C" {
@@ -2196,7 +2262,7 @@ index 424ee25..2d009bf 100644
      // 0x8014B5F8 `li r6,0` before the DWC login call: load "logged in" (3) into r4 ...
      __attribute__((naked)) void setToLoggedIn()
      {
-@@ -870,6 +946,12 @@ namespace NetMenu {
+@@ -903,6 +979,12 @@ namespace NetMenu {
      void install(CoreApi* api)
      {
          api->syReplaceFunc(0x800B2404, reinterpret_cast<void*>(hkMuCreate), (void**)&s_origMuCreate);
@@ -2210,10 +2276,10 @@ index 424ee25..2d009bf 100644
          api->sySimpleHook(0x8014B5FC, reinterpret_cast<void*>(setToLoggedIn2));
          api->sySimpleHook(0x80033b48, reinterpret_cast<void*>(disableMiiRender));
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 132efa7..9832c86 100644
+index 916670c..35e983e 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
-@@ -12,6 +12,14 @@
+@@ -12,6 +12,19 @@
  //                          on the controller they locked in with
  //   ResFont code map lookup 0x8015E410 replace -> a character the font lacks is drawn as a
  //                          fullwidth form or a lookalike it has (Text::fallbackChar)
@@ -2223,14 +2289,19 @@ index 132efa7..9832c86 100644
 +#include <OS/OSError.h>
 +#ifdef WII_STAGING
 +namespace wii { void stagingTick(unsigned); }
++#else
++#include "wii/player.h"
++#ifdef WII_PLAYER
++namespace wii { void gameTick(unsigned); }
++#endif
 +#endif
 +#endif
  #include <gf/gf_scene.h>
  #include <memory.h>
  #include <mu/mu_msg.h>
-@@ -150,6 +158,22 @@ namespace Online {
-         PPOM::g_block.debug.frames++;
+@@ -151,6 +164,27 @@ namespace Online {
          useOwnTracklists();
+         Build::soloPokemonModules();
          Build::publish();
 +#ifdef WII_NATIVE
 +        // The PowerPC time base runs at 60.75 MHz. Accumulate deltas so
@@ -2245,17 +2316,22 @@ index 132efa7..9832c86 100644
 +        if(rest>=60750) { ++ms; rest-=60750; }
 +#ifdef WII_STAGING
 +        wii::stagingTick(ms);
++#else
++#ifdef WII_PLAYER
++        wii::playerTick(ms);
++        wii::gameTick(ms);
++#endif
 +#endif
 +        wii::menu.tick(PPOM::g_block.mailbox,ms,&PPOM::g_block.local);
 +#endif
          OnlineMenu::tick();
          StageLegal::tick();
          SssPortraits::tick();
-@@ -266,8 +290,128 @@ namespace Online {
+@@ -267,8 +301,128 @@ namespace Online {
          return m;
      }
  
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // Match the desktop pacing hooks in HLE_Misc.cpp. Brawl can normally
 +    // run several logic ticks after one controller pass when a VI is late.
 +    extern "C" { unsigned boDriveGame=0; }
@@ -2320,7 +2396,7 @@ index 132efa7..9832c86 100644
 +            "bctr\n\t");
 +    }
 +#endif
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // P+ returns here after updateLow. The preceding call already clobbers
 +    // volatile registers. Restore LR and replay the displaced lbz.
 +    __attribute__((naked)) static void padPassHook() {
@@ -2365,7 +2441,7 @@ index 132efa7..9832c86 100644
 +#ifdef WII_NATIVE
 +        guardSoundScene();
 +#endif
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +        if(*(volatile u32*)0x800171b4==0x3b200001)
 +            api->sySimpleHook(0x800171b4,reinterpret_cast<void*>(loopHook));
 +        else OSReport("[BO-Wii] loop hook mismatch\n");
@@ -2381,31 +2457,34 @@ index 132efa7..9832c86 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index acf4774..eddf065 100644
+index 532bf57..e38095f 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
-@@ -47,6 +47,10 @@ extern "C" {
+@@ -47,6 +47,13 @@ extern "C" {
      u8 g_onlinePickStage = 0;
  }
  
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +#include <OS/OSError.h>
++#ifdef WII_PLAYER
++#define OSReport(...) ((void)0)
++#endif
 +namespace wii { void observeStocks(unsigned,int); bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 +#endif
  namespace OnlineMatch {
  
      static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
-@@ -679,6 +683,9 @@ namespace OnlineMatch {
+@@ -687,6 +694,9 @@ namespace OnlineMatch {
          }
          PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                            ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +        wii::stagingInit(mm+8);
 +#endif
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -779,6 +786,20 @@ namespace OnlineMatch {
+@@ -840,6 +850,20 @@ namespace OnlineMatch {
              s_pickedAsl = picked ? s_sssAsl : 0;
          }
          s_sssAsl = 0;
@@ -2426,7 +2505,7 @@ index acf4774..eddf065 100644
          backToCss(seq);
          return 1;
      }
-@@ -817,6 +838,17 @@ namespace OnlineMatch {
+@@ -878,6 +902,17 @@ namespace OnlineMatch {
          for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
              if ((s_matchQuitPorts >> p) & 1) quitter = p;
          }
@@ -2444,7 +2523,7 @@ index acf4774..eddf065 100644
          if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
          else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
          backToCss(seq);
-@@ -909,6 +941,25 @@ namespace OnlineMatch {
+@@ -970,6 +1005,25 @@ namespace OnlineMatch {
      //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
      // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
      // fighter tables before this one builds its own is never read as "out".
@@ -2470,11 +2549,11 @@ index acf4774..eddf065 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -942,6 +993,73 @@ namespace OnlineMatch {
+@@ -1003,6 +1057,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +#ifdef WII_CORRECTION_TEST
 +            if(wii::trialRunning()) continue;
 +#ifdef WII_PREDICT_TEST
@@ -2544,11 +2623,11 @@ index acf4774..eddf065 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1127,6 +1245,41 @@ namespace OnlineMatch {
+@@ -1188,6 +1309,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +        if(g_onlineCss && g_onlineMatchGame) {
 +            u8* manager=sceneManager();
 +            u32 scene=manager?*(u32*)(manager+4):0;
@@ -2586,11 +2665,11 @@ index acf4774..eddf065 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1862,8 +2015,64 @@ namespace OnlineMatch {
+@@ -1923,8 +2079,64 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // Immediately after the call at 0x80949c18 the volatile registers
 +    // are dead. Replay the displaced load and continue into the original
 +    // P+ branch at 0x80949c20. The caller saves LR in its prologue.
@@ -2643,7 +2722,7 @@ index acf4774..eddf065 100644
 +        api->syReplaceFuncRel(0x3e50, reinterpret_cast<void*>(sceneQuery),
 +                              &boSceneQueryOriginal, 1 /* SORA_SCENE */);
 +#endif
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +        api->sySimpleHookRel(0x0023f208,reinterpret_cast<void*>(stageFileHook),27);
 +        api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
 +                             (void**)&s_stageConstructor,27);
@@ -2652,7 +2731,7 @@ index acf4774..eddf065 100644
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
-index 14bfe0f..efdc875 100644
+index 467904f..b21fa6d 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
 @@ -19,6 +19,9 @@
@@ -2675,7 +2754,7 @@ index 14bfe0f..efdc875 100644
  namespace OnlineMenu {
 
      enum Phase { PH_IDLE = 0, PH_SEARCHING = 1, PH_CONNECTING = 2, PH_CONNECTED = 3, PH_ERROR = 4 };
-@@ -946,6 +952,10 @@ namespace OnlineMenu {
+@@ -959,6 +965,10 @@ namespace OnlineMenu {
          // 2v2: the party's CSS between searches, the plain one while its four play (a session).
          if (s.mode == PPOM::MODE_TWOS)
              s.roomEntry = PPOM::g_block.local.state >= PPOM::LS_CONNECTING ? ROOM_ENTRY_NONE : ROOM_ENTRY_TWOS;
@@ -2686,7 +2765,7 @@ index 14bfe0f..efdc875 100644
          if (roomCss() || s.mode == PPOM::MODE_TWOS) RoomCss::prepareRecords();   // (2v2: its four)
          if (s.mode >= 0) restoreTag();
      }
-@@ -5304,6 +5314,15 @@ namespace OnlineMenu {
+@@ -5353,6 +5363,15 @@ namespace OnlineMenu {
          // In a match: nothing that differs between the machines may change the game while the
          // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
          // a disconnect, which Dolphin reports after the rollback session has ended).
@@ -2702,7 +2781,7 @@ index 14bfe0f..efdc875 100644
          if (strcmp(scene, "scMelee") == 0) {
              s.stepFloor = s.stepSeq;
              // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
-@@ -5359,6 +5378,49 @@ namespace OnlineMenu {
+@@ -5412,6 +5431,49 @@ namespace OnlineMenu {
          const bool characterSelect = strcmp(scene, "scSelctCharacter") == 0;
          if (characterSelect) rememberPanels(cssTask());
          bool onCss = g_onlineCss && s.mode >= 0 && characterSelect;
@@ -2752,7 +2831,7 @@ index 14bfe0f..efdc875 100644
          if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
          g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
          if (g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0) {
-@@ -5464,6 +5526,9 @@ namespace OnlineMenu {
+@@ -5517,6 +5579,9 @@ namespace OnlineMenu {
              // Z would leave). Its match starts once SESSION has it, as a connected game's does.
              maskButtons(BTN_START | BTN_B | BTN_Z);
              const PPOM::Session& se = PPOM::g_block.session;
@@ -2762,7 +2841,7 @@ index 14bfe0f..efdc875 100644
              if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                  s.playbackPending = false;
                  g_onlineMatchGame = se.game;
-@@ -5478,6 +5543,15 @@ namespace OnlineMenu {
+@@ -5531,6 +5596,15 @@ namespace OnlineMenu {
              }
              return;
          }
@@ -2779,7 +2858,7 @@ index 14bfe0f..efdc875 100644
          // After a pair room whose search goes on (searching again): back to the waiting room, as
          // after the search's START.
 diff --git a/game-code/PPOnline/source/room_css.cpp b/game-code/PPOnline/source/room_css.cpp
-index 05c00bd..d0bd0b4 100644
+index a1d7c88..4522599 100644
 --- a/game-code/PPOnline/source/room_css.cpp
 +++ b/game-code/PPOnline/source/room_css.cpp
 @@ -271,7 +271,7 @@ namespace RoomCss {
@@ -2810,7 +2889,7 @@ index 05c00bd..d0bd0b4 100644
      // A room's CSS about to be built again as another online CSS (the launcher's Direct invite on
      // a room's CSS): records 1-3 back to what the Wi-Fi CSS had, so it builds its own panels.
      void releaseRecords()
-@@ -760,6 +766,29 @@ namespace RoomCss {
+@@ -763,6 +769,29 @@ namespace RoomCss {
          }
      }
 
@@ -2842,10 +2921,10 @@ index 05c00bd..d0bd0b4 100644
          u8* a = area(task, i);
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
-index 0000000..340c4ad
+index 0000000..f743a7f
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/dwc_udp.cpp
-@@ -0,0 +1,89 @@
+@@ -0,0 +1,137 @@
 +#include "wii/udp.h"
 +#include <revolution/types.h>
 +#include <OS/OSThread.h>
@@ -2904,17 +2983,51 @@ index 0000000..340c4ad
 +alignas(32) OSThread thread;
 +Transport session;
 +bool active;
++#ifndef WII_STAGING
++// Only the IOS worker resolves the service. No network destination is
++// accepted from a card profile. Publish LAN text before Searching.
++static char* localAddress;
++alignas(32) char officialHost[32]="mm.brawlonline.net";
++alignas(32) unsigned dns[0x460/4];
++static bool resolvePlayer(Endpoint& server) {
++    int device=IOS_Open(path,IPC_OPEN_NONE);
++    if(device<0) return false;
++    int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,sizeof(dns));
++    unsigned local=IOS_Ioctl(device,16,nullptr,0,nullptr,0);
++    IOS_Close(device);
++    if(rc || !local || local>=0xe0000000u || !dns[0x340/4]) return false;
++    server={dns[0x110/4],43113};
++    if(!server.valid() || server.ip>>24==127) return false;
++    char* p=localAddress;
++    for(int shift=24;shift>=0;shift-=8) {
++        unsigned n=(local>>shift)&255;
++        if(n>=100) *p++='0'+n/100;
++        if(n>=10) *p++='0'+n/10%10;
++        *p++='0'+n%10;
++        if(shift) *p++='.';
++    }
++    for(char c:":43323") *p++=c;
++    return true;
++}
++#endif
 +void* worker(void*) {
++#ifndef WII_STAGING
++    if(localAddress && !resolvePlayer(session.server)) {
++        session.set(Failed);
++        return nullptr;
++    }
++#endif
 +    IosUdp io = {-1,-1};
 +    while (session.step(io)) OSSleepTicks(60750); // ~1 ms on Wii
 +    return nullptr;
 +}
 +}
 +
-+Transport* startUdp(Endpoint server, unsigned short port) {
-+    if (active || !server.valid() || !port) return nullptr;
++static Transport* startWorker(Endpoint server, unsigned short port) {
++    if (active || !port) return nullptr;
 +    session.tx.head = session.tx.tail = session.rx.head = session.rx.tail = 0;
 +    session.dropped = session.sendErrors = session.stop = 0;
++    session.earlyReady=session.hintReady=0;
 +    session.port = port;
 +    session.server = server;
 +    session.set(Opening);
@@ -2927,6 +3040,20 @@ index 0000000..340c4ad
 +    return &session;
 +}
 +
++Transport* startUdp(Endpoint server, unsigned short port) {
++    if(active || !server.valid()) return nullptr;
++#ifndef WII_STAGING
++    localAddress=nullptr;
++#endif
++    return startWorker(server,port);
++}
++#ifndef WII_STAGING
++Transport* startPlayerUdp(char* endpoint) {
++    if(active || !endpoint) return nullptr;
++    localAddress=endpoint;
++    return startWorker({},43323);
++}
++#endif
 +bool stopUdp() {
 +    if (!active) return true;
 +    __atomic_store_n(&session.stop, 1u, __ATOMIC_RELEASE);
@@ -3153,7 +3280,7 @@ index 0000000..456e62f
 +}
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..f45d12e
+index 0000000..b1c4cfe
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
 @@ -0,0 +1,425 @@
@@ -3173,7 +3300,7 @@ index 0000000..f45d12e
 +}
 +namespace {
 +struct Out {
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    static constexpr unsigned capacity=16386;
 +    char* data;
 +    bool bind() { data=roomScratch(capacity); return data!=nullptr; }
@@ -3197,7 +3324,7 @@ index 0000000..f45d12e
 +    void flag(bool b) { str(b?"true":"false"); }
 +    bool send(Transport& net) { return n<capacity && net.send(data,n); }
 +};
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +bool startFields(Out& o,const StartData& s) {
 +    if(s.flags!=15 || s.used>sizeof s.names) return false;
 +    o.str(R"(,"ports":3,"sync":{"game_frame":")");
@@ -3292,7 +3419,7 @@ index 0000000..f45d12e
 +    o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
 +    if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
 +    if(l.match.host && l.agreed.configured) {
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +        if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
 +#endif
 +        if(l.haveInit) {
@@ -3376,7 +3503,7 @@ index 0000000..f45d12e
 +    agreed=Offer{};
 +    haveInit=peerSmallPieces=false;
 +    barrier=Barrier{};
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    haveStart=false;
 +    startPackets=0;
 +#endif
@@ -3410,7 +3537,7 @@ index 0000000..f45d12e
 +    agreed.seed=seed;
 +    barrier=Barrier{};
 +    peerStatus=Signals{};
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    haveStart=false;
 +    startPackets=0;
 +#endif
@@ -3535,7 +3662,7 @@ index 0000000..f45d12e
 +                        peerSmallPieces=incoming.smallPieces;
 +                        inputs.peerAccepts=incoming.suggestions;
 +                        peerStatus=incoming.status;
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +                        if(!match.host && incoming.configured && peerStatus.atS &&
 +                           peerStatus.applied && barrier.local.atS && !haveStart &&
 +                           peerStatus.hash[0]==barrier.local.hash[0] &&
@@ -3584,10 +3711,10 @@ index 0000000..f45d12e
 +}
 diff --git a/game-code/PPOnline/source/wii/menu.cpp b/game-code/PPOnline/source/wii/menu.cpp
 new file mode 100644
-index 0000000..c8b65c1
+index 0000000..afee20c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/menu.cpp
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,217 @@
 +#include "wii/menu.h"
 +#include "wii/stage_session.h"
 +namespace wii {
@@ -3761,7 +3888,7 @@ index 0000000..c8b65c1
 +                error="Only Direct and Unranked are supported.";
 +            else if(opening) error="Network starting. Try again.";
 +            else if(!net && needsClose) error="Network unavailable.";
-+            else if(!account || !net) error="Wii sign-in required.";
++            else if(!account || !net) error=loginNotice ? loginNotice : "Wii sign-in required.";
 +            else if(ticket!=Off || needsClose) error="Close the previous session first.";
 +            else {
 +                if(q.mode==PPOM::MODE_DIRECT) {
@@ -3777,7 +3904,8 @@ index 0000000..c8b65c1
 +                    if(!count || code[PPOM::CODE_LEN-1]) error="Invalid connect code.";
 +                }
 +                if(!error) {
-+                    ticket=beginTicket(*net,ms,*account,q.mode==PPOM::MODE_DIRECT?Direct:Unranked,
++                    requestedMode=q.mode==PPOM::MODE_DIRECT?Direct:Unranked;
++                    ticket=beginTicket(*net,ms,*account,requestedMode,
 +                                       lan,encoded,count);
 +                    if(ticket!=Connecting) needsClose=true;
 +                }
@@ -3957,6 +4085,106 @@ index 0000000..34217d2
 +    return sim.advance(link->own[f%Link::Window].pad.data);
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/player.cpp b/game-code/PPOnline/source/wii/player.cpp
+new file mode 100644
+index 0000000..eb82496
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/player.cpp
+@@ -0,0 +1,94 @@
++#ifndef WII_STAGING
++#include "wii/player.h"
++#include "wii/menu.h"
++#include "online.h"
++#include <gf/gf_file_io_handle.h>
++#include <gf/gf_heap_manager.h>
++#include <gf/gf_memory_pool.h>
++#include <memory.h>
++namespace wii {
++namespace {
++PlayerProfile profile;
++Identity player;
++Transport* socket;
++bool tried,verified,loggingIn,denied;
++unsigned retryAt;
++char lan[22];
++bool readProfile() {
++    gfFileIOHandle file;
++    file.read("plugins/bo-player.bin",Heaps::MenuInstance,0);
++    void* p=file.getBuffer();
++    bool ok=p && file.getSize()==sizeof(profile);
++    if(ok) {
++        memcpy(&profile,p,sizeof(profile));
++        ((PlayerProfile*)p)->clear();
++        ok=profile.valid();
++    }
++    if(p) free(p);
++    file.release();
++    if(!ok) profile.clear();
++    return ok;
++}
++}
++Transport* startPlayerUdp(char* endpoint);
++void playerTick(unsigned ms) {
++    if(!tried && Online::inScene("muMenuMain")) {
++        tried=true;
++        if(!readProfile()) {
++            menu.loginNotice="Companion > Account > Link Wii. Then restart.";
++            return;
++        }
++        player={profile.uid,profile.key,profile.code,profile.name,"0.2.48","0.1.0-wii",profile.game};
++    }
++    if(!player.uid || denied) return;
++    if(socket && socket->state()==Failed && !menu.inRoom) {
++        if(loggingIn) cancelTicket();
++        loggingIn=false;
++        menu.detach();
++        if(!stopUdp()) return;
++        socket=nullptr;
++        verified=false;
++        retryAt=ms+30000;
++        menu.loginNotice="Check Wii internet. Retrying in 30 seconds.";
++    }
++    if(!socket) {
++        if(retryAt && int(ms-retryAt)<0) return;
++        menu.loginNotice="Connecting to Brawl Online...";
++        socket=startPlayerUdp(lan);
++        retryAt=socket ? 0 : ms+30000;
++    }
++    // Cleanup is requested by the game when a player backs out. Rebind
++    // only after leaving the battle so its disconnect UI gets the error.
++    if(socket && menu.needsClose && !menu.inRoom &&
++       PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH) {
++        menu.detach();
++        if(!stopUdp()) { menu.needsClose=true; return; }
++        socket=nullptr;
++        verified=false;
++        retryAt=0;
++        return;
++    }
++    if(!socket || socket->state()!=Searching || menu.net || menu.opening || menu.needsClose) return;
++    // Never claim that an SD profile or an open socket is a login.
++    // Authenticate with the same Hello as the desktop before enabling
++    // the game's UI. Each actual ticket is validated again by mm.
++    if(!verified) {
++        if(retryAt && int(ms-retryAt)<0) return;
++        menu.loginNotice="Signing in to Brawl Online...";
++        TicketState result=loggingIn ? pollTicket(ms)
++            : beginTicket(*socket,ms,player,Hello,lan,nullptr,0);
++        loggingIn=result==Connecting || result==AwaitingLogin;
++        if(loggingIn) return;
++        verified=result==Authenticated;
++        if(!verified) {
++            denied=result==Rejected || result==InvalidReply;
++            menu.loginNotice=denied ? "Check updates and your account in Companion."
++                                    : "Connection lost. Retrying in 30 seconds.";
++            retryAt=ms+30000;
++            return;
++        }
++    }
++    if(menu.connect(*socket,player,lan,ms)) menu.loginNotice=nullptr;
++}
++}
++#endif
 diff --git a/game-code/PPOnline/source/wii/prediction.cpp b/game-code/PPOnline/source/wii/prediction.cpp
 new file mode 100644
 index 0000000..6ce4ec1
@@ -4027,10 +4255,10 @@ index 0000000..6ce4ec1
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..d9e4d82
+index 0000000..0b0a209
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
-@@ -0,0 +1,607 @@
+@@ -0,0 +1,614 @@
 +#include "wii/ticket.h"
 +
 +namespace wii {
@@ -4244,7 +4472,7 @@ index 0000000..d9e4d82
 +    Text type={},id={};
 +    unsigned mask=0;
 +    Player pair[2]={};
-+    bool host=false;
++    bool host=false,alive=false;
 +    if(!c.take('{')) return InvalidReply;
 +    do {
 +        Text key;
@@ -4254,6 +4482,8 @@ index 0000000..d9e4d82
 +        } else if(key.eq("error")) {
 +            Text reason;
 +            if(!once(mask,2) || !c.string(reason) || !reason.n) return InvalidReply;
++        } else if(stage==AwaitingLogin && key.eq("gameAlive")) {
++            if(!once(mask,32) || !c.boolean(alive)) return InvalidReply;
 +        } else if(key.eq("matchId")) {
 +            if(!once(mask,4) || !c.string(id) || !id.token() || id.n>=sizeof(result.id)) return InvalidReply;
 +        } else if(key.eq("isHost")) {
@@ -4266,6 +4496,11 @@ index 0000000..d9e4d82
 +    if(!c.take('}')) return InvalidReply;
 +    c.ws();
 +    if(c.p!=c.end) return InvalidReply;
++    if(stage==AwaitingLogin) {
++        if(!type.eq("hello-resp")) return InvalidReply;
++        if(mask&2) return Rejected;
++        return mask==33 && alive ? Authenticated : InvalidReply;
++    }
 +    if(stage==AwaitingAck && type.eq("create-ticket-resp"))
 +        return mask&2 ? Rejected : (mask==1 ? InQueue : InvalidReply);
 +    if(stage!=InQueue || !type.eq("get-ticket-resp")) return InvalidReply;
@@ -5040,22 +5275,22 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..3fcfa19
+index 0000000..cb48e4e
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1493 @@
+@@ -0,0 +1,1636 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
 +#endif
-+#ifdef WII_STAGING
++#if defined(WII_STAGING) || defined(WII_PLAYER)
 +#ifdef WII_SPARSE_AUDIT
 +#include "wii/sparse_undo.h"
 +#include "wii/sparse_layout.h"
 +#include <stl/new>
 +#endif
 +#include "wii/menu.h"
-+#ifdef WII_TRAINING_TEST
++#if defined(WII_TRAINING_TEST) || defined(WII_PLAYER)
 +#include "online.h"
 +#endif
 +#include "wii/journal.h"
@@ -5091,6 +5326,16 @@ index 0000000..3fcfa19
 +#endif
 +namespace wii {
 +namespace {
++#ifdef WII_PLAYER
++// Production always uses the desktop protocol and the controller that
++// locked the character. No test fixture or scripted pad is loaded.
++struct PlayerProtocol { static constexpr unsigned version=19, variant=0; };
++constexpr PlayerProtocol cfg{};
++static unsigned padIndex,playerRound;
++#define OSReport(...) ((void)0)
++int delaySetting=-2;
++Transport* udp;
++#else
 +// Explicit emulator fixture. Never contacts a public server. No profile
 +// files, credentials or server addresses are baked into the build.
 +struct Fixture {
@@ -5109,6 +5354,7 @@ index 0000000..3fcfa19
 +bool initialized,attached,requested;
 +unsigned startTime;
 +Identity id;
++#endif
 +// Exercise real UDP and input correction with an independent test state.
 +// This does not use or modify fighter simulation or Brawl saves.
 +#ifndef WII_SPARSE_AUDIT
@@ -5133,6 +5379,7 @@ index 0000000..3fcfa19
 +       probe.sim.remote.suggest(f,seq,p)) ++hints;
 +#endif
 +}
++#ifndef WII_PLAYER
 +void publish(PPOM::Session& shadow) {
 +        auto& block=PPOM::g_block;
 +        shadow.lastWinner=255;
@@ -5270,7 +5517,9 @@ index 0000000..3fcfa19
 +}
 +#endif
 +
++#endif
 +static bool fullAudit;
++#ifndef WII_PLAYER
 +bool loadFixture() {
 +    gfFileIOHandle h;
 +    h.read("plugins/bo-test.bin",Heaps::MenuInstance,0);
@@ -5315,6 +5564,7 @@ index 0000000..3fcfa19
 +           !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
 +           !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
 +}
++#endif
 +}
 +#ifdef WII_PREDICT_TEST
 +static bool pendingPad,replaying;
@@ -5628,7 +5878,11 @@ index 0000000..3fcfa19
 +}
 +static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
 +static bool usingClassic() {
++#ifdef WII_PLAYER
++    return padIndex>=4;
++#else
 +    return (cfg.version>=25 && cfg.version<=26) || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
++#endif
 +}
 +extern "C" void boRestorePads() {
 +    if(!activePads) return;
@@ -5636,7 +5890,11 @@ index 0000000..3fcfa19
 +        unsigned n=published+1;
 +        Sample& s=samples[n&1];
 +        asm volatile("mftb %0":"=r"(s.at));
++#ifdef WII_PLAYER
++        memcpy(s.pad.data,(void*)(0x805bad00+64*padIndex),64);
++#else
 +        memcpy(s.pad.data,(void*)(usingClassic()?0x805bae00:0x805bad00),64);
++#endif
 +        asm volatile("sync" ::: "memory");
 +        published=n;
 +        unsigned committed;
@@ -5926,6 +6184,9 @@ index 0000000..3fcfa19
 +        room.haveInit=true;
 +    } else {
 +        bool ok=room.agreed.haveInit && mergeVariant(init,room.agreed.init);
++#ifdef WII_PLAYER
++        if(!ok) { simulationFailed=true; menu.needsClose=true; }
++#endif
 +        OSReport("[BO-Wii] variant accepted=%u value=%u\n",ok,init[20]);
 +    }
 +}
@@ -5987,8 +6248,13 @@ index 0000000..3fcfa19
 +    bool& failed=simulationFailed;
 +    static Sample latest;
 +    static unsigned round;
-+    if(round!=room.index) {
-+        round=room.index;
++#ifdef WII_PLAYER
++    const unsigned roundId=playerRound;
++#else
++    const unsigned roundId=room.index;
++#endif
++    if(round!=roundId) {
++        round=roundId;
 +#ifdef WII_PREDICT_TEST
 +        pendingPad=replaying=false;
 +        safePorts=0;
@@ -6000,7 +6266,16 @@ index 0000000..3fcfa19
 +    bool desktop=cfg.version>=19;
 +    if(desktop && mm && room.barrier.countdown) return;
 +    if(desktop && (!room.barrier.countdown || game<120)) {
-+        if(game==1 && last!=1) inspectSetup(mm,rules);
++        if(game==1 && last!=1) {
++            inspectSetup(mm,rules);
++#ifdef WII_PLAYER
++            if(!room.barrier.countdown || room.barrier.mismatch) {
++                failed=true;
++                menu.needsClose=true;
++                return;
++            }
++#endif
++        }
 +        if(room.match.host && !room.haveInit && mm) {
 +            memcpy(room.init,mm+8,sizeof room.init);
 +            room.haveInit=true;
@@ -6159,7 +6434,11 @@ index 0000000..3fcfa19
 +    const bool eligible=desktop && tick>=240 && (tick-240)%300<64;
 +    // A final KO can end the game before the next poll. Confirm all
 +    // last-stock and final-second inputs before allowing that transition.
++#ifdef WII_PLAYER
++    const bool speculate=eligible && safePorts==3 && tick<8*3600-60;
++#else
 +    const bool speculate=eligible && safePorts==3 && tick<3540;
++#endif
 +    if(eligible && !resuming && room.step(clockMs+elapsed)!=BothLocked) {
 +        failed=true;
 +        return;
@@ -6323,6 +6602,9 @@ index 0000000..3fcfa19
 +        OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
 +}
 +extern "C" void boLoopTick() {
++#ifdef WII_PLAYER
++    if(menu.needsClose || simulationFailed) return;
++#endif
 +    if(!traceDesktop() || !room.barrier.countdown || !menu.inRoom ||
 +       PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH || desktopFinished) return;
 +    unsigned game=*(volatile unsigned*)0x901812a4;
@@ -6368,15 +6650,110 @@ index 0000000..3fcfa19
 +        stagingMatch(game+1,nullptr,nullptr);
 +        if(simulationFailed) {
 +            releaseAudit();
++#ifdef WII_PLAYER
++            // Return timing to the engine so the existing disconnect
++            // screen can advance and dismiss the match.
++            menu.needsClose=true;
++            boDriveGame=0;
++#else
 +            // Test runner closes this isolated instance. Never progress
 +            // a local game following a failed network barrier.
 +            boDriveGame=2;
++#endif
 +            activePads=nullptr;
 +            __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
 +            OSReport("[BO-Wii] simulation aborted at frame=%u\n",game);
 +        }
 +    }
 +}
++#ifdef WII_PLAYER
++void gameTick(unsigned ms) {
++    clockMs=ms;
++    auto& block=PPOM::g_block;
++    auto& seat=block.session;
++    if(menu.needsClose || simulationFailed || !menu.inRoom) {
++        if(simulationFailed) menu.needsClose=true;
++        activePads=nullptr;
++        __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
++        boDriveGame=0;
++        pendingEnd=0;
++        desktopFinished=false;
++        pendingPad=replaying=false;
++        releaseAudit();
++        if(!menu.inRoom && block.local.screen!=PPOM::SCREEN_MATCH) {
++            simulationFailed=false;
++            if(seat.state!=PPOM::SS_NONE) {
++                seat.state=PPOM::SS_NONE;
++                seat.game=0;
++                ++seat.seq;
++            }
++        }
++        return;
++    }
++    udp=menu.net;
++    if(!udp) return;
++    if(pendingEnd && room.state==BothLocked && link1v1.ready()) {
++        Link::Pad neutral={};
++        if(link1v1.submit(link1v1.submitted,neutral)) --pendingEnd;
++    }
++    if(desktopFinished) {
++        if(block.local.screen==PPOM::SCREEN_MATCH) return;
++        activePads=nullptr;
++        __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
++        boDriveGame=0;
++        if(!Online::inScene("scSelctCharacter") || !room.nextGame(ms)) return;
++        desktopFinished=false;
++        pendingEnd=0;
++        gameplayHints=changed=misses=passSent=earlyQueued=earlyTaken=0;
++        early=EarlyPass{};
++        passHints=InputLink{};
++    }
++    if(room.state!=Present && room.state!=BothLocked) return;
++    const bool direct=menu.requestedMode==Direct;
++    if(menu.requestedMode!=Unranked && !direct) return;
++    if(seat.game!=room.index+1 || seat.state==PPOM::SS_NONE) {
++        unsigned seq=seat.seq+1;
++        memset(&seat,0,sizeof seat);
++        seat.game=room.index+1;
++        seat.seq=seq;
++        seat.numPlayers=2;
++        seat.mode=direct?PPOM::MODE_DIRECT:PPOM::MODE_UNRANKED;
++        seat.state=PPOM::SS_LOBBY;
++        seat.lastWinner=255;
++        seat.play.anyonePicks=direct;
++        seat.players[0].picksStage=seat.players[1].picksStage=direct;
++    }
++    if(room.state!=BothLocked || seat.state!=PPOM::SS_LOBBY || block.local.lockPad>=8) return;
++    if(room.match.host && !room.agreed.configured) {
++        unsigned random;
++        asm volatile("mftb %0":"=r"(random));
++        const Pick& vote=(room.local.stage<65534 && room.remote.stage<65534)
++            ? ((random&1)?room.local:room.remote)
++            : (room.local.stage<65534?room.local:room.remote);
++        if(direct && room.local.stage==65535 && room.remote.stage==65535) return;
++        static const unsigned char pool[]={1,2,4,5,6,9,12,13,28,31,33,35,45,46};
++        bool pick=direct && vote.stage<65534;
++        unsigned stage=pick?vote.stage:pool[(random>>1)%sizeof(pool)];
++        if(!room.configure(room.index?room.agreed.seed:random,stage,pick?vote.asl:0)) return;
++    }
++    if(!room.agreed.configured || (!room.match.host && !room.agreed.haveInit)) return;
++    seat.players[0].present=seat.players[1].present=1;
++    if(!stageSession(room,seat)) return;
++    ++playerRound;
++    early=EarlyPass{};
++    passHints=InputLink{};
++    published=0;
++    seat.rules.valid=1;
++    seat.rules.style=PPOM::STYLE_STOCK;
++    seat.rules.stocks=4;
++    seat.rules.timeMinutes=8;
++    seat.rules.damageRatio=10;
++    seat.rules.hazardStages[0]=31;
++    seat.rules.teamAttack=1;
++    seat.rules.pause=direct;
++    padIndex=block.local.lockPad;
++}
++#else
 +void stagingTick(unsigned ms) {
 +    clockMs=ms;
 +    if(pendingEnd && menu.inRoom && room.state==BothLocked && link1v1.ready()) {
@@ -6535,14 +6912,15 @@ index 0000000..3fcfa19
 +        OSReport("[BO-Wii] ticket=%u room=%d\n",unsigned(menu.ticket),menu.inRoom?int(room.state):-1);
 +    }
 +}
++#endif
 +}
 +#endif
 diff --git a/game-code/PPOnline/source/wii/ticket.cpp b/game-code/PPOnline/source/wii/ticket.cpp
 new file mode 100644
-index 0000000..de98bb8
+index 0000000..6152af6
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/ticket.cpp
-@@ -0,0 +1,282 @@
+@@ -0,0 +1,284 @@
 +#include "wii/ticket.h"
 +#include <enet/enet.h>
 +#if ENET_VERSION_MAJOR != 1 || ENET_VERSION_MINOR != 3 || ENET_VERSION_PATCH != 18
@@ -6551,7 +6929,7 @@ index 0000000..de98bb8
 +namespace {
 +using namespace wii;
 +struct Block { unsigned size, used; };
-+#if defined(WII_STAGING) || defined(WII_TEST_ARENA)
++#if defined(WII_STAGING) || defined(WII_PLAYER) || defined(WII_TEST_ARENA)
 +// Post-ENet clients run concurrently. Keep the 17,284-byte journal
 +// (also used for task order during setup) disjoint from pending fragments.
 +constexpr unsigned journalLimit=18*1024;
@@ -6565,6 +6943,7 @@ index 0000000..de98bb8
 +ENetPeer* server;
 +unsigned clockMs, since, length;
 +TicketState state;
++bool signingIn;
 +char request[2048], account[128];
 +Match result;
 +#ifdef WII_STAGING
@@ -6669,7 +7048,7 @@ index 0000000..de98bb8
 +}
 +
 +namespace wii {
-+#if defined(WII_STAGING) || defined(WII_TEST_ARENA)
++#if defined(WII_STAGING) || defined(WII_PLAYER) || defined(WII_TEST_ARENA)
 +// finish(RawReady) has destroyed ENet and zeroed the allocator. It stays
 +// idle for the lifetime of the raw peer. Never lend it to an active host.
 +unsigned char* journalStorage(unsigned bytes) {
@@ -6680,7 +7059,8 @@ index 0000000..de98bb8
 +                        const char* lan,const unsigned char* code,unsigned count) {
 +    if(host || state==Draining) return state;
 +    clockMs=since=now;
-+    if(net.state()!=Searching || (mode!=Direct && mode!=Unranked)) return finish(IoError);
++    if(net.state()!=Searching || (mode!=Direct && mode!=Unranked && mode!=Hello)) return finish(IoError);
++    signingIn=mode==Hello;
 +    transport=&net;
 +#ifdef WII_STAGING
 +    {
@@ -6771,7 +7151,7 @@ index 0000000..de98bb8
 +    if(!host) return state;
 +    if(transport->state()!=Searching) return finish(IoError);
 +    if((state==Connecting && now-since>=10000) ||
-+       (state==AwaitingAck && now-since>=5000)) return finish(Timeout);
++       ((state==AwaitingAck || state==AwaitingLogin) && now-since>=5000)) return finish(Timeout);
 +    for(unsigned budget=0;budget<8;++budget) {
 +        ENetEvent ev;
 +        int rc=enet_host_service(host,&ev,0);
@@ -6786,7 +7166,7 @@ index 0000000..de98bb8
 +                return finish(NoMemory);
 +            }
 +            since=now;
-+            state=AwaitingAck;
++            state=signingIn?AwaitingLogin:AwaitingAck;
 +        } else if(ev.type==ENET_EVENT_TYPE_RECEIVE) {
 +            TicketState next=ev.channelID==0 ? parseReply((const char*)ev.packet->data,
 +                (unsigned)ev.packet->dataLength,state,account,result) : InvalidReply;
@@ -6816,7 +7196,7 @@ index 0000000..de98bb8
 +    return state;
 +}
 +void cancelTicket() { finish(Cancelled); }
-+#if defined(WII_STAGING) || defined(WII_TEST_ARENA)
++#if defined(WII_STAGING) || defined(WII_PLAYER) || defined(WII_TEST_ARENA)
 +char* roomScratch(unsigned bytes) {
 +    // finish(RawReady) has destroyed the ENet host and wiped its arena.
 +    if(host || state!=RawReady || bytes>sizeof(pool)-journalLimit) return nullptr;

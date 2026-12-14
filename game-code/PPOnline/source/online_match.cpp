@@ -47,8 +47,11 @@ extern "C" {
     u8 g_onlinePickStage = 0;
 }
 
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 #include <OS/OSError.h>
+#ifdef WII_PLAYER
+#define OSReport(...) ((void)0)
+#endif
 namespace wii { void observeStocks(unsigned,int); bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
@@ -683,7 +686,7 @@ namespace OnlineMatch {
         }
         PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                           ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         wii::stagingInit(mm+8);
 #endif
         stopMenuSong();
@@ -986,7 +989,7 @@ namespace OnlineMatch {
             u32 data = isPtr(owner) ? *(u32*)owner : 0;
             if (p > 3 || !isPtr(data)) continue;
             s32* stocks = (s32*)(data + 0x34);
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 #ifdef WII_CORRECTION_TEST
             if(wii::trialRunning()) continue;
 #ifdef WII_PREDICT_TEST
@@ -1238,7 +1241,7 @@ namespace OnlineMatch {
     {
         PPOM::Debug& dbg = PPOM::g_block.debug;
         s_inMatch = true;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         if(g_onlineCss && g_onlineMatchGame) {
             u8* manager=sceneManager();
             u32 scene=manager?*(u32*)(manager+4):0;
@@ -2008,7 +2011,7 @@ namespace OnlineMatch {
     // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
     PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
 
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     // Immediately after the call at 0x80949c18 the volatile registers
     // are dead. Replay the displaced load and continue into the original
     // P+ branch at 0x80949c20. The caller saves LR in its prologue.
@@ -2061,7 +2064,7 @@ namespace OnlineMatch {
         api->syReplaceFuncRel(0x3e50, reinterpret_cast<void*>(sceneQuery),
                               &boSceneQueryOriginal, 1 /* SORA_SCENE */);
 #endif
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         api->sySimpleHookRel(0x0023f208,reinterpret_cast<void*>(stageFileHook),27);
         api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
                              (void**)&s_stageConstructor,27);

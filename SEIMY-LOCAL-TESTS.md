@@ -13,7 +13,7 @@ Set-Location $lab
 git clone --branch lab/dec13-usb-mode-tests https://github.com/seiiimy/brawl-online-wii.git port
 git clone https://github.com/sarahkittyy/brawlonline.net.git native
 Set-Location native
-git switch --detach 8a80bbbc37117056c940709a917b05b4c3c7bb7d
+git switch --detach 580a5e2494506cda3887b03735cd043a7a032003
 git submodule update --init --recursive game-code/lib/BrawlHeaders dolphin/Externals/enet/enet dolphin/Externals/xxhash/xxHash
 git apply --check ../port/wii-native.patch
 git apply ../port/wii-native.patch
@@ -83,3 +83,25 @@ The runner prints a private prefix under native/run. Read its .log and the corre
 Read DEC13-LOCAL.md and dec13-hand-trials.json for observed failures. Check the first missing scene, then matchmaking role, setup hashes, frame agreement, results and reconnect. The Wii production login attachment is still missing. A successful temporary staging identity does not enable it. Preserve all failing evidence. Do not sign or ship these test builds.
 
 Before editing, fetch both lab/dec13-usb-mode-tests and crossplay/input-session and compare commits. Work on a topic branch. The port stores native sources and the upstream patch. Keep them consistent and verify the patch on a clean checkout. Publish only reviewed release changes through AGENTS.md. A checker push does not update the gameplay module.
+
+
+## Player build checkpoint
+
+The current patch targets upstream client run 190, release 0.2.48, netcode 2.
+Build on the pinned checkout above with WII_NATIVE=1, WII_PLAYER=1 and
+WII_STAGING=0. Keep scripted input switches off. The player build uses the
+real matchmaking endpoint. Never use personal cards or logins for development.
+Use the separate staging build for automated matches. Prior Dolphin match
+results used earlier code and do not validate this release.
+
+For release review, check the upstream client run, its source SHA and the
+release feed against player.cpp. Rebase and build the matching source when
+upstream changes. Never take a version from a profile to override the client
+version. The companion accepts only a signed player plugin matching the Wii
+Check receipt. Game 3 has no player support. Keep it installed until the new
+build has passed controlled account and gameplay checks.
+
+Pending proof includes a linked isolated account accepted by the service,
+a controlled Direct match and an isolated Unranked pairing using real inputs,
+rollback agreement and return to the menu. Never queue into public matches
+for automated QA. Validate the signed update on a copy before rollout.

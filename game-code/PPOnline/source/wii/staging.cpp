@@ -2,14 +2,14 @@
 #ifdef WII_GC_AGE_TEST
 #include "wii/gc_age.h"
 #endif
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 #ifdef WII_SPARSE_AUDIT
 #include "wii/sparse_undo.h"
 #include "wii/sparse_layout.h"
 #include <stl/new>
 #endif
 #include "wii/menu.h"
-#ifdef WII_TRAINING_TEST
+#if defined(WII_TRAINING_TEST) || defined(WII_PLAYER)
 #include "online.h"
 #endif
 #include "wii/journal.h"
@@ -45,6 +45,16 @@ extern "C" void handDrawn(int x,int y) {
 #endif
 namespace wii {
 namespace {
+#ifdef WII_PLAYER
+// Production always uses the desktop protocol and the controller that
+// locked the character. No test fixture or scripted pad is loaded.
+struct PlayerProtocol { static constexpr unsigned version=19, variant=0; };
+constexpr PlayerProtocol cfg{};
+static unsigned padIndex,playerRound;
+#define OSReport(...) ((void)0)
+int delaySetting=-2;
+Transport* udp;
+#else
 // Explicit emulator fixture. Never contacts a public server. No profile
 // files, credentials or server addresses are baked into the build.
 struct Fixture {
@@ -63,6 +73,7 @@ Transport* udp;
 bool initialized,attached,requested;
 unsigned startTime;
 Identity id;
+#endif
 // Exercise real UDP and input correction with an independent test state.
 // This does not use or modify fighter simulation or Brawl saves.
 #ifndef WII_SPARSE_AUDIT
@@ -87,6 +98,7 @@ void hint(int f,unsigned seq,const unsigned char* p) {
        probe.sim.remote.suggest(f,seq,p)) ++hints;
 #endif
 }
+#ifndef WII_PLAYER
 void publish(PPOM::Session& shadow) {
         auto& block=PPOM::g_block;
         shadow.lastWinner=255;
@@ -224,7 +236,9 @@ void exercise(unsigned now) {
 }
 #endif
 
+#endif
 static bool fullAudit;
+#ifndef WII_PLAYER
 bool loadFixture() {
     gfFileIOHandle h;
     h.read("plugins/bo-test.bin",Heaps::MenuInstance,0);
@@ -269,6 +283,7 @@ bool loadFixture() {
            !cfg.uid[63] && !cfg.key[255] && cfg.selfCode[0] && cfg.peerCode[0] &&
            !cfg.selfCode[8] && !cfg.peerCode[8] && cfg.gameKey[0] && !cfg.gameKey[63];
 }
+#endif
 }
 #ifdef WII_PREDICT_TEST
 static bool pendingPad,replaying;
@@ -582,7 +597,11 @@ static void reportInputTotals() {
 }
 static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
 static bool usingClassic() {
+#ifdef WII_PLAYER
+    return padIndex>=4;
+#else
     return (cfg.version>=25 && cfg.version<=26) || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
+#endif
 }
 extern "C" void boRestorePads() {
     if(!activePads) return;
@@ -590,7 +609,11 @@ extern "C" void boRestorePads() {
         unsigned n=published+1;
         Sample& s=samples[n&1];
         asm volatile("mftb %0":"=r"(s.at));
+#ifdef WII_PLAYER
+        memcpy(s.pad.data,(void*)(0x805bad00+64*padIndex),64);
+#else
         memcpy(s.pad.data,(void*)(usingClassic()?0x805bae00:0x805bad00),64);
+#endif
         asm volatile("sync" ::: "memory");
         published=n;
         unsigned committed;
@@ -880,6 +903,9 @@ void stagingInit(unsigned char* init) {
         room.haveInit=true;
     } else {
         bool ok=room.agreed.haveInit && mergeVariant(init,room.agreed.init);
+#ifdef WII_PLAYER
+        if(!ok) { simulationFailed=true; menu.needsClose=true; }
+#endif
         OSReport("[BO-Wii] variant accepted=%u value=%u\n",ok,init[20]);
     }
 }
@@ -941,8 +967,13 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     bool& failed=simulationFailed;
     static Sample latest;
     static unsigned round;
-    if(round!=room.index) {
-        round=room.index;
+#ifdef WII_PLAYER
+    const unsigned roundId=playerRound;
+#else
+    const unsigned roundId=room.index;
+#endif
+    if(round!=roundId) {
+        round=roundId;
 #ifdef WII_PREDICT_TEST
         pendingPad=replaying=false;
         safePorts=0;
@@ -954,7 +985,16 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     bool desktop=cfg.version>=19;
     if(desktop && mm && room.barrier.countdown) return;
     if(desktop && (!room.barrier.countdown || game<120)) {
-        if(game==1 && last!=1) inspectSetup(mm,rules);
+        if(game==1 && last!=1) {
+            inspectSetup(mm,rules);
+#ifdef WII_PLAYER
+            if(!room.barrier.countdown || room.barrier.mismatch) {
+                failed=true;
+                menu.needsClose=true;
+                return;
+            }
+#endif
+        }
         if(room.match.host && !room.haveInit && mm) {
             memcpy(room.init,mm+8,sizeof room.init);
             room.haveInit=true;
@@ -1113,7 +1153,11 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     const bool eligible=desktop && tick>=240 && (tick-240)%300<64;
     // A final KO can end the game before the next poll. Confirm all
     // last-stock and final-second inputs before allowing that transition.
+#ifdef WII_PLAYER
+    const bool speculate=eligible && safePorts==3 && tick<8*3600-60;
+#else
     const bool speculate=eligible && safePorts==3 && tick<3540;
+#endif
     if(eligible && !resuming && room.step(clockMs+elapsed)!=BothLocked) {
         failed=true;
         return;
@@ -1277,6 +1321,9 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
 }
 extern "C" void boLoopTick() {
+#ifdef WII_PLAYER
+    if(menu.needsClose || simulationFailed) return;
+#endif
     if(!traceDesktop() || !room.barrier.countdown || !menu.inRoom ||
        PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH || desktopFinished) return;
     unsigned game=*(volatile unsigned*)0x901812a4;
@@ -1322,15 +1369,110 @@ extern "C" void boLoopTick() {
         stagingMatch(game+1,nullptr,nullptr);
         if(simulationFailed) {
             releaseAudit();
+#ifdef WII_PLAYER
+            // Return timing to the engine so the existing disconnect
+            // screen can advance and dismiss the match.
+            menu.needsClose=true;
+            boDriveGame=0;
+#else
             // Test runner closes this isolated instance. Never progress
             // a local game following a failed network barrier.
             boDriveGame=2;
+#endif
             activePads=nullptr;
             __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
             OSReport("[BO-Wii] simulation aborted at frame=%u\n",game);
         }
     }
 }
+#ifdef WII_PLAYER
+void gameTick(unsigned ms) {
+    clockMs=ms;
+    auto& block=PPOM::g_block;
+    auto& seat=block.session;
+    if(menu.needsClose || simulationFailed || !menu.inRoom) {
+        if(simulationFailed) menu.needsClose=true;
+        activePads=nullptr;
+        __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
+        boDriveGame=0;
+        pendingEnd=0;
+        desktopFinished=false;
+        pendingPad=replaying=false;
+        releaseAudit();
+        if(!menu.inRoom && block.local.screen!=PPOM::SCREEN_MATCH) {
+            simulationFailed=false;
+            if(seat.state!=PPOM::SS_NONE) {
+                seat.state=PPOM::SS_NONE;
+                seat.game=0;
+                ++seat.seq;
+            }
+        }
+        return;
+    }
+    udp=menu.net;
+    if(!udp) return;
+    if(pendingEnd && room.state==BothLocked && link1v1.ready()) {
+        Link::Pad neutral={};
+        if(link1v1.submit(link1v1.submitted,neutral)) --pendingEnd;
+    }
+    if(desktopFinished) {
+        if(block.local.screen==PPOM::SCREEN_MATCH) return;
+        activePads=nullptr;
+        __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
+        boDriveGame=0;
+        if(!Online::inScene("scSelctCharacter") || !room.nextGame(ms)) return;
+        desktopFinished=false;
+        pendingEnd=0;
+        gameplayHints=changed=misses=passSent=earlyQueued=earlyTaken=0;
+        early=EarlyPass{};
+        passHints=InputLink{};
+    }
+    if(room.state!=Present && room.state!=BothLocked) return;
+    const bool direct=menu.requestedMode==Direct;
+    if(menu.requestedMode!=Unranked && !direct) return;
+    if(seat.game!=room.index+1 || seat.state==PPOM::SS_NONE) {
+        unsigned seq=seat.seq+1;
+        memset(&seat,0,sizeof seat);
+        seat.game=room.index+1;
+        seat.seq=seq;
+        seat.numPlayers=2;
+        seat.mode=direct?PPOM::MODE_DIRECT:PPOM::MODE_UNRANKED;
+        seat.state=PPOM::SS_LOBBY;
+        seat.lastWinner=255;
+        seat.play.anyonePicks=direct;
+        seat.players[0].picksStage=seat.players[1].picksStage=direct;
+    }
+    if(room.state!=BothLocked || seat.state!=PPOM::SS_LOBBY || block.local.lockPad>=8) return;
+    if(room.match.host && !room.agreed.configured) {
+        unsigned random;
+        asm volatile("mftb %0":"=r"(random));
+        const Pick& vote=(room.local.stage<65534 && room.remote.stage<65534)
+            ? ((random&1)?room.local:room.remote)
+            : (room.local.stage<65534?room.local:room.remote);
+        if(direct && room.local.stage==65535 && room.remote.stage==65535) return;
+        static const unsigned char pool[]={1,2,4,5,6,9,12,13,28,31,33,35,45,46};
+        bool pick=direct && vote.stage<65534;
+        unsigned stage=pick?vote.stage:pool[(random>>1)%sizeof(pool)];
+        if(!room.configure(room.index?room.agreed.seed:random,stage,pick?vote.asl:0)) return;
+    }
+    if(!room.agreed.configured || (!room.match.host && !room.agreed.haveInit)) return;
+    seat.players[0].present=seat.players[1].present=1;
+    if(!stageSession(room,seat)) return;
+    ++playerRound;
+    early=EarlyPass{};
+    passHints=InputLink{};
+    published=0;
+    seat.rules.valid=1;
+    seat.rules.style=PPOM::STYLE_STOCK;
+    seat.rules.stocks=4;
+    seat.rules.timeMinutes=8;
+    seat.rules.damageRatio=10;
+    seat.rules.hazardStages[0]=31;
+    seat.rules.teamAttack=1;
+    seat.rules.pause=direct;
+    padIndex=block.local.lockPad;
+}
+#else
 void stagingTick(unsigned ms) {
     clockMs=ms;
     if(pendingEnd && menu.inRoom && room.state==BothLocked && link1v1.ready()) {
@@ -1489,5 +1631,6 @@ void stagingTick(unsigned ms) {
         OSReport("[BO-Wii] ticket=%u room=%d\n",unsigned(menu.ticket),menu.inRoom?int(room.state):-1);
     }
 }
+#endif
 }
 #endif

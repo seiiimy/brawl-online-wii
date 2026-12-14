@@ -3,7 +3,10 @@ import queue
 import re
 import threading
 import tkinter as tk
-from tkinter import ttk
+from tkinter import ttk, filedialog, messagebox
+from pathlib import Path
+import wii_account
+from volumes import verify_volume
 
 from accounts import Account, AccountError
 
@@ -65,8 +68,8 @@ class AccountWindow(tk.Toplevel):
             self.rooms_open = False
             title = "Create account" if self.register else "Sign in"
             text(title, 20)
-            text("Use your Brawl Online account. This preview checks your profile here. "
-                 "Your SD card and PC launcher session stay separate.", 10)
+            text("Use your Brawl Online login or create an account. "
+                 "After verification, choose Link Wii to save a game profile.", 10)
             if self.register:
                 field("Display name")
             field("Email")
@@ -74,6 +77,8 @@ class AccountWindow(tk.Toplevel):
             self.status = text(message, 10, "#ffd695")
             action(title, self.submit, True)
             action("Already registered? Sign in" if self.register else "Create an account", self.toggle)
+            if not account._staging:
+                action("Unlink Wii",lambda:self.card_link(True))
             self.bind("<Return>", lambda event: self.submit())
             next(iter(self.fields.values())).focus_set()
             return
@@ -116,6 +121,12 @@ class AccountWindow(tk.Toplevel):
                 account.activate, "", self.fields["Connect code"].get()), True)
         else:
             text(account.code, 16)
+            if not account._staging:
+                row=tk.Frame(self,bg="#1f1f1f")
+                row.pack(fill="x")
+                action("Link Wii",self.card_link,True,row)
+                action("Unlink Wii",lambda:self.card_link(True),False,row)
+                text("Signing out here leaves the Wii linked. Unlink before sharing your card.",10)
             action("Players online and rooms", self.show_rooms)
             action("Friends", self.show_friends)
             text("Recent Direct and Unranked matches", 11)
@@ -131,6 +142,33 @@ class AccountWindow(tk.Toplevel):
         action("Sign out", lambda: self.start(account.logout, closing=False))
         if self.logout_failed:
             action("Close locally only", self.destroy)
+
+    def card_link(self,remove=False):
+        if self.busy or self.session._staging:
+            return
+        selected=filedialog.askdirectory(parent=self,title="Select the Wii SD card root",mustexist=True)
+        if not selected:
+            return
+        root=Path(selected)
+        try:
+            volume=verify_volume(root)
+            if volume and root.resolve()!=volume.root:
+                raise ValueError
+        except (OSError,ValueError):
+            self.render("Select the SD card itself, outside the apps folder.")
+            return
+        if remove:
+            if messagebox.askyesno("Unlink Wii",f"Remove the Wii game login from {root}? Your PC account stays signed in.",parent=self,default="no"):
+                self.start(wii_account.unlink,"Wii link removed. Restart the game.",root,volume)
+            return
+        if not messagebox.askyesno("Link Wii",
+                f"Save {self.session.code} to {root}? Anyone with this card can use its game key. "
+                "Only link a private card. The current menu preview cannot play online.",parent=self,default="no"):
+            return
+        backup=messagebox.askyesnocancel("Back up first?", "Save a backup of this card on the computer before linking? The game key is excluded.",parent=self,default="yes")
+        if backup is not None:
+            self.start(wii_account.link,"Wii profile saved. Safely eject your card.",self.session,root,volume,backup)
+            self.status.configure(text="Backing up and linking your Wii..." if backup else "Linking your Wii...")
 
     def show_rooms(self):
         if not self.busy:

@@ -56,17 +56,51 @@ alignas(32) unsigned char stack[8192];
 alignas(32) OSThread thread;
 Transport session;
 bool active;
+#ifndef WII_STAGING
+// Only the IOS worker resolves the service. No network destination is
+// accepted from a card profile. Publish LAN text before Searching.
+static char* localAddress;
+alignas(32) char officialHost[32]="mm.brawlonline.net";
+alignas(32) unsigned dns[0x460/4];
+static bool resolvePlayer(Endpoint& server) {
+    int device=IOS_Open(path,IPC_OPEN_NONE);
+    if(device<0) return false;
+    int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,sizeof(dns));
+    unsigned local=IOS_Ioctl(device,16,nullptr,0,nullptr,0);
+    IOS_Close(device);
+    if(rc || !local || local>=0xe0000000u || !dns[0x340/4]) return false;
+    server={dns[0x110/4],43113};
+    if(!server.valid() || server.ip>>24==127) return false;
+    char* p=localAddress;
+    for(int shift=24;shift>=0;shift-=8) {
+        unsigned n=(local>>shift)&255;
+        if(n>=100) *p++='0'+n/100;
+        if(n>=10) *p++='0'+n/10%10;
+        *p++='0'+n%10;
+        if(shift) *p++='.';
+    }
+    for(char c:":43323") *p++=c;
+    return true;
+}
+#endif
 void* worker(void*) {
+#ifndef WII_STAGING
+    if(localAddress && !resolvePlayer(session.server)) {
+        session.set(Failed);
+        return nullptr;
+    }
+#endif
     IosUdp io = {-1,-1};
     while (session.step(io)) OSSleepTicks(60750); // ~1 ms on Wii
     return nullptr;
 }
 }
 
-Transport* startUdp(Endpoint server, unsigned short port) {
-    if (active || !server.valid() || !port) return nullptr;
+static Transport* startWorker(Endpoint server, unsigned short port) {
+    if (active || !port) return nullptr;
     session.tx.head = session.tx.tail = session.rx.head = session.rx.tail = 0;
     session.dropped = session.sendErrors = session.stop = 0;
+    session.earlyReady=session.hintReady=0;
     session.port = port;
     session.server = server;
     session.set(Opening);
@@ -79,6 +113,20 @@ Transport* startUdp(Endpoint server, unsigned short port) {
     return &session;
 }
 
+Transport* startUdp(Endpoint server, unsigned short port) {
+    if(active || !server.valid()) return nullptr;
+#ifndef WII_STAGING
+    localAddress=nullptr;
+#endif
+    return startWorker(server,port);
+}
+#ifndef WII_STAGING
+Transport* startPlayerUdp(char* endpoint) {
+    if(active || !endpoint) return nullptr;
+    localAddress=endpoint;
+    return startWorker({},43323);
+}
+#endif
 bool stopUdp() {
     if (!active) return true;
     __atomic_store_n(&session.stop, 1u, __ATOMIC_RELEASE);

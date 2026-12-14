@@ -34,7 +34,7 @@ struct Lobby {
     bool haveInit,peerSmallPieces;
     unsigned char init[32];
     Signals peerStatus;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     StartData startData;
     bool haveStart;
     unsigned startPackets;

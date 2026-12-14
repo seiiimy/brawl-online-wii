@@ -171,7 +171,7 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
                 error="Only Direct and Unranked are supported.";
             else if(opening) error="Network starting. Try again.";
             else if(!net && needsClose) error="Network unavailable.";
-            else if(!account || !net) error="Wii sign-in required.";
+            else if(!account || !net) error=loginNotice ? loginNotice : "Wii sign-in required.";
             else if(ticket!=Off || needsClose) error="Close the previous session first.";
             else {
                 if(q.mode==PPOM::MODE_DIRECT) {
@@ -187,7 +187,8 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
                     if(!count || code[PPOM::CODE_LEN-1]) error="Invalid connect code.";
                 }
                 if(!error) {
-                    ticket=beginTicket(*net,ms,*account,q.mode==PPOM::MODE_DIRECT?Direct:Unranked,
+                    requestedMode=q.mode==PPOM::MODE_DIRECT?Direct:Unranked;
+                    ticket=beginTicket(*net,ms,*account,requestedMode,
                                        lan,encoded,count);
                     if(ticket!=Connecting) needsClose=true;
                 }
