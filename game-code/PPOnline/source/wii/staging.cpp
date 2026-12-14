@@ -9,6 +9,9 @@
 #include <stl/new>
 #endif
 #include "wii/menu.h"
+#ifdef WII_TRAINING_TEST
+#include "online.h"
+#endif
 #include "wii/journal.h"
 #include "wii/static_regions.h"
 #include "wii/word_undo.h"
@@ -124,6 +127,11 @@ void desktopSetup() {
         if(room.match.host) room.configure(0xfedcba98u,cfg.stage,0);
         return;
     }
+#ifdef WII_TRAINING_TEST
+    // The interactive grid acts on MATCH_READY immediately. A joiner
+    // must see the host's init block before the grid leaves for battle.
+    if(!room.match.host && !room.agreed.haveInit) return;
+#endif
     static PPOM::Session shadow;
     if(!shadow.seq || shadow.game!=room.index+1) {
         memset(&shadow,0,sizeof(shadow));
@@ -1449,7 +1457,16 @@ void stagingTick(unsigned ms) {
         ++block.session.seq;
         OSReport("[BO-Wii] rematch game=2\n");
     }
-    if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
+#ifdef WII_TRAINING_TEST
+    // A connected grid is BUSY even when the previous round has ended.
+    // Require a full second on the real CSS with no armed match.
+    static unsigned returned;
+    if(desktopFinished && block.session.state==PPOM::SS_LOBBY &&
+       !block.session.game && Online::inScene("scSelctCharacter")) {
+        if(++returned==60) OSReport("[BO-Wii] postgame grid stable\n");
+    } else returned=0;
+#endif
+    if(cfg.version>=5 && block.session.game && block.session.state==PPOM::SS_LOBBY &&
        block.local.screen==PPOM::SCREEN_ONLINE_CSS &&
 #ifdef WII_HAND_TEST
        room.agreed.configured &&

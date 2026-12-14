@@ -82,7 +82,13 @@ try {
             if ($Rematch) {
                 $finish = $record -replace '(?s)^.*?BO-Wii\] game set frame=', ''
             }
-            if ($finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 ' -or
+            $nativeGrid = $env:BO_TRAINING_TEST -eq '1' -or $env:BO_INVITE_TEST -eq '1'
+            $returned = if ($nativeGrid) {
+                $finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] postgame grid stable'
+            } else {
+                $finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 '
+            }
+            if ($returned -or
                 $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost|simulation aborted|desktop start failed|profile or socket unavailable|missing loopback fixture|bind failed|startup seat=\d+ udp=0)') { break }
         }
     }

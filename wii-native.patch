@@ -2381,7 +2381,7 @@ index 132efa7..9832c86 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index acf4774..539ebac 100644
+index acf4774..eddf065 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -47,6 +47,10 @@ extern "C" {
@@ -2426,7 +2426,25 @@ index acf4774..539ebac 100644
          backToCss(seq);
          return 1;
      }
-@@ -909,6 +930,25 @@ namespace OnlineMatch {
+@@ -817,6 +838,17 @@ namespace OnlineMatch {
+         for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
+             if ((s_matchQuitPorts >> p) & 1) quitter = p;
+         }
++#ifdef WII_NATIVE
++        // Never let the returning grid consume the same MATCH_READY twice.
++        // A negotiated next game (including runback) belongs to the peer.
++        auto& current = PPOM::g_block.session;
++        if (current.state == PPOM::SS_MATCH_READY && current.game == played &&
++            (current.mode == PPOM::MODE_DIRECT || current.mode == PPOM::MODE_UNRANKED)) {
++            current.state = PPOM::SS_LOBBY;
++            current.game = 0;
++            ++current.seq;
++        }
++#endif
+         if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
+         else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
+         backToCss(seq);
+@@ -909,6 +941,25 @@ namespace OnlineMatch {
      //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
      // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
      // fighter tables before this one builds its own is never read as "out".
@@ -2452,7 +2470,7 @@ index acf4774..539ebac 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -942,6 +982,73 @@ namespace OnlineMatch {
+@@ -942,6 +993,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -2526,7 +2544,7 @@ index acf4774..539ebac 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1127,6 +1234,41 @@ namespace OnlineMatch {
+@@ -1127,6 +1245,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2568,7 +2586,7 @@ index acf4774..539ebac 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1862,8 +2004,38 @@ namespace OnlineMatch {
+@@ -1862,8 +2015,64 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -2597,8 +2615,34 @@ index acf4774..539ebac 100644
 +        return s_stageConstructor(self,name,kind);
 +    }
 +#endif
++#ifdef WII_NATIVE
++    // P+ 3.2.1. Returning from stage select or Game Set can ask the
++    // sora_scene query about an absent object. It reads self+0x1c.
++    // The caller tests the result against zero. Limit the empty result
++    // to this online path and preserve all arguments on ordinary calls.
++    extern "C" { void* boSceneQueryOriginal = nullptr; }
++    __attribute__((naked)) static void sceneQuery()
++    {
++        asm volatile(
++            "cmpwi 3,0\n\t"
++            "bne 1f\n\t"
++            "lis 12,g_onlineCss@ha\n\t"
++            "lbz 12,g_onlineCss@l(12)\n\t"
++            "cmpwi 12,0\n\t"
++            "bne 2f\n\t"
++            "1: lis 12,boSceneQueryOriginal@ha\n\t"
++            "lwz 12,boSceneQueryOriginal@l(12)\n\t"
++            "mtctr 12\n\t"
++            "bctr\n\t"
++            "2: blr\n\t");
++    }
++#endif
      void install(CoreApi* api)
      {
++#ifdef WII_NATIVE
++        api->syReplaceFuncRel(0x3e50, reinterpret_cast<void*>(sceneQuery),
++                              &boSceneQueryOriginal, 1 /* SORA_SCENE */);
++#endif
 +#ifdef WII_STAGING
 +        api->sySimpleHookRel(0x0023f208,reinterpret_cast<void*>(stageFileHook),27);
 +        api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
@@ -4996,10 +5040,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..7b12921
+index 0000000..3fcfa19
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1476 @@
+@@ -0,0 +1,1493 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
@@ -5011,6 +5055,9 @@ index 0000000..7b12921
 +#include <stl/new>
 +#endif
 +#include "wii/menu.h"
++#ifdef WII_TRAINING_TEST
++#include "online.h"
++#endif
 +#include "wii/journal.h"
 +#include "wii/static_regions.h"
 +#include "wii/word_undo.h"
@@ -5126,6 +5173,11 @@ index 0000000..7b12921
 +        if(room.match.host) room.configure(0xfedcba98u,cfg.stage,0);
 +        return;
 +    }
++#ifdef WII_TRAINING_TEST
++    // The interactive grid acts on MATCH_READY immediately. A joiner
++    // must see the host's init block before the grid leaves for battle.
++    if(!room.match.host && !room.agreed.haveInit) return;
++#endif
 +    static PPOM::Session shadow;
 +    if(!shadow.seq || shadow.game!=room.index+1) {
 +        memset(&shadow,0,sizeof(shadow));
@@ -6451,7 +6503,16 @@ index 0000000..7b12921
 +        ++block.session.seq;
 +        OSReport("[BO-Wii] rematch game=2\n");
 +    }
-+    if(cfg.version>=5 && block.session.state==PPOM::SS_LOBBY &&
++#ifdef WII_TRAINING_TEST
++    // A connected grid is BUSY even when the previous round has ended.
++    // Require a full second on the real CSS with no armed match.
++    static unsigned returned;
++    if(desktopFinished && block.session.state==PPOM::SS_LOBBY &&
++       !block.session.game && Online::inScene("scSelctCharacter")) {
++        if(++returned==60) OSReport("[BO-Wii] postgame grid stable\n");
++    } else returned=0;
++#endif
++    if(cfg.version>=5 && block.session.game && block.session.state==PPOM::SS_LOBBY &&
 +       block.local.screen==PPOM::SCREEN_ONLINE_CSS &&
 +#ifdef WII_HAND_TEST
 +       room.agreed.configured &&
@@ -7379,10 +7440,10 @@ index 0000000..12547e1
 +    return len(peer)
 diff --git a/game-code/PPOnline/tests/disc_evidence.py b/game-code/PPOnline/tests/disc_evidence.py
 new file mode 100644
-index 0000000..e9eb9d2
+index 0000000..fdd0b07
 --- /dev/null
 +++ b/game-code/PPOnline/tests/disc_evidence.py
-@@ -0,0 +1,109 @@
+@@ -0,0 +1,135 @@
 +"""Evaluate a controlled disc run separately from the strict release gate."""
 +from collections import Counter
 +from pathlib import Path
@@ -7447,6 +7508,28 @@ index 0000000..e9eb9d2
 +                            moved=moving(received) and moving(drawn)))
 +    return samples
 +
++def native_return(log,mode):
++    """Require menu, mode-specific setup, a single battle and a stable grid in order."""
++    events = ["launcher "+mode.capitalize()+" requested", "screen=2 "]
++    if mode=="direct":
++        events.append("Direct lobby entered")
++    elif mode=="unranked":
++        if not re.search(r"\[BO-Wii\] training state=[0-9a-f]*[13579bdf][0-9a-f]{4} screen=",log):
++            return False
++        events.append("training state=")
++    else:
++        return False
++    events += ["screen=5 ", "game set frame=", "postgame grid stable"]
++    if log.count("[BO-Wii] screen=5 ")!=1 or "variant accepted=0" in log:
++        return False
++    pos=0
++    for event in events:
++        pos=log.find("[BO-Wii] "+event,pos)
++        if pos<0:
++            return False
++        pos+=len(event)
++    return True
++
 +def check(path,baseline):
 +    stock=baseline.read_text(errors="replace")
 +    matrix=json.loads((path/"matrix.json").read_text())
@@ -7477,6 +7560,8 @@ index 0000000..e9eb9d2
 +                           stockBootWarningsOnly=ready,matched=complete,
 +                           accountThroughResults=login and ready and complete,
 +                           strictMatrixPassed=r["passed"]))
++        if "[BO-Wii] launcher " in game:
++            checks[-1]["nativeReturn"]=native_return(game,expected)
 +        if "[BO-Wii] CSS hand " in game:
 +            checks[-1]["handMotion"]=hand_motion(game)
 +    return checks
@@ -7485,6 +7570,8 @@ index 0000000..e9eb9d2
 +    import sys
 +    results=check(Path(sys.argv[1]),Path(sys.argv[2]))
 +    print(json.dumps(results,indent=2))
++    if "--require-native" in sys.argv[3:] and not all(r.get("nativeReturn") for r in results):
++        raise SystemExit("Missing native menu, battle or stable character select return")
 +    if "--require-hand" in sys.argv[3:]:
 +        for row in results:
 +            hands=row.get("handMotion",[])
@@ -9718,10 +9805,10 @@ index 0000000..eab8850
 +}
 diff --git a/game-code/PPOnline/tests/scene_hidden.ps1 b/game-code/PPOnline/tests/scene_hidden.ps1
 new file mode 100644
-index 0000000..96afc6d
+index 0000000..c1957d9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/scene_hidden.ps1
-@@ -0,0 +1,97 @@
+@@ -0,0 +1,103 @@
 +# Isolated Windows Dolphin integration test. Only the child started here is stopped.
 +param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "", [switch]$Rematch)
 +$code = @'
@@ -9806,7 +9893,13 @@ index 0000000..96afc6d
 +            if ($Rematch) {
 +                $finish = $record -replace '(?s)^.*?BO-Wii\] game set frame=', ''
 +            }
-+            if ($finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 ' -or
++            $nativeGrid = $env:BO_TRAINING_TEST -eq '1' -or $env:BO_INVITE_TEST -eq '1'
++            $returned = if ($nativeGrid) {
++                $finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] postgame grid stable'
++            } else {
++                $finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 '
++            }
++            if ($returned -or
 +                $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost|simulation aborted|desktop start failed|profile or socket unavailable|missing loopback fixture|bind failed|startup seat=\d+ udp=0)') { break }
 +        }
 +    }
@@ -10409,10 +10502,10 @@ index 0000000..a91bb6f
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..53759b3
+index 0000000..2deea42
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,404 @@
+@@ -0,0 +1,409 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -10725,6 +10818,11 @@ index 0000000..53759b3
 +                    raise ValueError("matchmaker assigned unexpected role")
 +                if "--stream" in sys.argv and ("play=240 " not in log or "desktop started " not in log):
 +                    raise ValueError("native input stream missing")
++                if ("--full-set" in sys.argv and
++                    (os.environ.get("BO_TRAINING_TEST")=="1" or os.environ.get("BO_INVITE_TEST")=="1")):
++                    after=log.rpartition("[BO-Wii] game set frame=")
++                    if not after[1] or "[BO-Wii] postgame grid stable" not in after[2] or "[BO-Wii] screen=5 " in after[2]:
++                        raise ValueError("native character grid did not recover after Game Set")
 +                if "variant accepted=0" in log:
 +                    raise ValueError("host initialization mismatch")
 +                return any("[BO-Wii] desktop lobby " in l for l in relevant)
@@ -11014,10 +11112,10 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..e89a29c
+index 0000000..a573da0
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
-@@ -0,0 +1,193 @@
+@@ -0,0 +1,207 @@
 +"""Replay the sanitized stock pair traces stored in the Wii repository."""
 +import contextlib
 +import io
@@ -11039,6 +11137,20 @@ index 0000000..e89a29c
 +                seat.mkdir()
 +                (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
 +            compare(Path(temp))
++
++    def test_native_return(self):
++        from disc_evidence import native_return
++        for mode,step in (("Direct","Direct lobby entered"),("Unranked","training state=90003 screen=4")):
++            events=["launcher "+mode+" requested","screen=2 ",step,"screen=5 ",
++                    "game set frame=40","postgame grid stable"]
++            def accepted(items):
++                return native_return("".join("[BO-Wii] "+item+"\n" for item in items),mode.lower())
++            self.assertTrue(accepted(events))
++            for i in range(len(events)):
++                self.assertFalse(accepted(events[:i]+events[i+1:]))
++            self.assertFalse(accepted(events+["screen=5 "]))
++            self.assertFalse(accepted(events+["variant accepted=0"]))
++            self.assertFalse(accepted(events[:-2]+events[-2:][::-1]))
 +
 +    def test_hand_requires_network_and_draw_motion_each_round(self):
 +        from disc_evidence import hand_motion

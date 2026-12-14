@@ -831,6 +831,17 @@ namespace OnlineMatch {
         for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
             if ((s_matchQuitPorts >> p) & 1) quitter = p;
         }
+#ifdef WII_NATIVE
+        // Never let the returning grid consume the same MATCH_READY twice.
+        // A negotiated next game (including runback) belongs to the peer.
+        auto& current = PPOM::g_block.session;
+        if (current.state == PPOM::SS_MATCH_READY && current.game == played &&
+            (current.mode == PPOM::MODE_DIRECT || current.mode == PPOM::MODE_UNRANKED)) {
+            current.state = PPOM::SS_LOBBY;
+            current.game = 0;
+            ++current.seq;
+        }
+#endif
         if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
         else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
         backToCss(seq);
@@ -2022,8 +2033,34 @@ namespace OnlineMatch {
         return s_stageConstructor(self,name,kind);
     }
 #endif
+#ifdef WII_NATIVE
+    // P+ 3.2.1. Returning from stage select or Game Set can ask the
+    // sora_scene query about an absent object. It reads self+0x1c.
+    // The caller tests the result against zero. Limit the empty result
+    // to this online path and preserve all arguments on ordinary calls.
+    extern "C" { void* boSceneQueryOriginal = nullptr; }
+    __attribute__((naked)) static void sceneQuery()
+    {
+        asm volatile(
+            "cmpwi 3,0\n\t"
+            "bne 1f\n\t"
+            "lis 12,g_onlineCss@ha\n\t"
+            "lbz 12,g_onlineCss@l(12)\n\t"
+            "cmpwi 12,0\n\t"
+            "bne 2f\n\t"
+            "1: lis 12,boSceneQueryOriginal@ha\n\t"
+            "lwz 12,boSceneQueryOriginal@l(12)\n\t"
+            "mtctr 12\n\t"
+            "bctr\n\t"
+            "2: blr\n\t");
+    }
+#endif
     void install(CoreApi* api)
     {
+#ifdef WII_NATIVE
+        api->syReplaceFuncRel(0x3e50, reinterpret_cast<void*>(sceneQuery),
+                              &boSceneQueryOriginal, 1 /* SORA_SCENE */);
+#endif
 #ifdef WII_STAGING
         api->sySimpleHookRel(0x0023f208,reinterpret_cast<void*>(stageFileHook),27);
         api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),

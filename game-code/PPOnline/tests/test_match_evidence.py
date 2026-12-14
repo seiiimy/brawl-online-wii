@@ -20,6 +20,20 @@ class Evidence(unittest.TestCase):
                 (seat/"network.log").write_text(chr(10).join(rows),encoding="utf8")
             compare(Path(temp))
 
+    def test_native_return(self):
+        from disc_evidence import native_return
+        for mode,step in (("Direct","Direct lobby entered"),("Unranked","training state=90003 screen=4")):
+            events=["launcher "+mode+" requested","screen=2 ",step,"screen=5 ",
+                    "game set frame=40","postgame grid stable"]
+            def accepted(items):
+                return native_return("".join("[BO-Wii] "+item+"\n" for item in items),mode.lower())
+            self.assertTrue(accepted(events))
+            for i in range(len(events)):
+                self.assertFalse(accepted(events[:i]+events[i+1:]))
+            self.assertFalse(accepted(events+["screen=5 "]))
+            self.assertFalse(accepted(events+["variant accepted=0"]))
+            self.assertFalse(accepted(events[:-2]+events[-2:][::-1]))
+
     def test_hand_requires_network_and_draw_motion_each_round(self):
         from disc_evidence import hand_motion
         def trace(kind,flat=False):

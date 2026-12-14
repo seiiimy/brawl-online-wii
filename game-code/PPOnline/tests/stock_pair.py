@@ -310,6 +310,11 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                     raise ValueError("matchmaker assigned unexpected role")
                 if "--stream" in sys.argv and ("play=240 " not in log or "desktop started " not in log):
                     raise ValueError("native input stream missing")
+                if ("--full-set" in sys.argv and
+                    (os.environ.get("BO_TRAINING_TEST")=="1" or os.environ.get("BO_INVITE_TEST")=="1")):
+                    after=log.rpartition("[BO-Wii] game set frame=")
+                    if not after[1] or "[BO-Wii] postgame grid stable" not in after[2] or "[BO-Wii] screen=5 " in after[2]:
+                        raise ValueError("native character grid did not recover after Game Set")
                 if "variant accepted=0" in log:
                     raise ValueError("host initialization mismatch")
                 return any("[BO-Wii] desktop lobby " in l for l in relevant)

@@ -13,7 +13,7 @@ Set-Location $lab
 git clone --branch lab/dec13-usb-mode-tests https://github.com/seiiimy/brawl-online-wii.git port
 git clone https://github.com/sarahkittyy/brawlonline.net.git native
 Set-Location native
-git switch --detach 4501437379894081f28b732b0f57889fdf3a2919
+git switch --detach 8a80bbbc37117056c940709a917b05b4c3c7bb7d
 git submodule update --init --recursive game-code/lib/BrawlHeaders dolphin/Externals/enet/enet dolphin/Externals/xxhash/xxHash
 git apply --check ../port/wii-native.patch
 git apply ../port/wii-native.patch
@@ -56,18 +56,27 @@ $env:MAKEFLAGS='-j2'
 & C:\msys64\usr\bin\bash.exe game-code/build.sh
 ```
 
-Save game-code/PPOnline/PPOnline.rel as C:\BrawlLab\training.rel. For Direct replace WII_TRAINING_TEST with WII_HAND_TEST and save as hand.rel. For the PC add-on use a separate upstream checkout at the same commit with the same submodules and toolchain. Apply only desktop-css.patch and desktop-wifi.patch there. Build in a clean shell with WII_NATIVE=0, WII_STAGING=0 and no test flags. Save as desktop.rel. Never install a test REL on a player's card.
+Save game-code/PPOnline/PPOnline.rel as C:\BrawlLab\training.rel. Use training.rel for Invite and TrainingGuarded. For scripted Direct playback only, replace WII_TRAINING_TEST with WII_HAND_TEST and save as hand.rel. For the PC add-on use a separate upstream checkout at 4501437379894081f28b732b0f57889fdf3a2919 with the same submodules and toolchain. Apply only desktop-css.patch and desktop-wifi.patch there. Build in a clean shell with WII_NATIVE=0, WII_STAGING=0 and no test flags. Save as desktop.rel. Never install a test REL on a player's card.
 
 ```powershell
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode PC -Plugin C:\BrawlLab\training.rel
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode Training -Plugin C:\BrawlLab\training.rel
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode Invite -Plugin C:\BrawlLab\training.rel -DesktopPlugin C:\BrawlLab\desktop.rel
+powershell.exe -NoProfile -File $runner -Source $PWD -Mode TrainingGuarded -Plugin C:\BrawlLab\training.rel -DesktopPlugin C:\BrawlLab\desktop.rel
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode Direct -Plugin C:\BrawlLab\hand.rel -DesktopPlugin C:\BrawlLab\desktop.rel
 ```
 
 PC runs two installed desktop clients on isolated profiles. Training uses the original desktop plugin and the Wii launcher's Unranked command. Watch character select, training banner, fighter, Sandbag, exit to match, game end and history. For a separate comparison run -Mode TrainingGuarded with the same Wii training plugin and -DesktopPlugin pointing to the optional PC add-on. Keep the installed desktop control result separate. The console test sends scripted START pulses on the idle character grid only. Separately test holding START for 30 frames to cancel and verify a new search. Invite uses the training build to test the actual Direct invite, character lock and stage selection against a disposable friend. The PC test selects Battlefield. Leave out -DesktopPlugin and clear BO_DESKTOP_TEST_REL for an installed desktop control. Direct uses the optional PC game plugin, Friends, Classic input, packet loss, jitter and a rematch. The Wii Direct test currently uses a playback seat. Verify ordinary menu entry separately. Neither path validates public matchmaking.
 
 ## 3. Read results and continue development
+
+For Invite and TrainingGuarded run the command below from game-code/PPOnline. Replace MATRIX_DIRECTORY with the printed directory and STOCK_LOG with the matching clean boot control. Check the strict result separately. A successful private game still requires a single stage construction, correct signed-in histories and the native grid visible for 60 frames after Game Set. A trial that closes the PC at the end cannot establish rematch support.
+
+```powershell
+py -3.12 tests/disc_evidence.py MATRIX_DIRECTORY STOCK_LOG --require-native
+```
+
+The tested Wii build asks for 513,780 bytes and has SHA256 57fac446dac1d78d27b8dfcdb1c91e5e69b208723c46ce4efb32ff951aceeedd. A clean archive rebuild reproduced it. The desktop test plugin has SHA256 bd9dbcc9a99cd70ae93898d65a2501460c6ad1ac9d8c2e79f30dd5cb3c239fb4. Do not use the desktop revision for the Wii build. That variant asks for 520,452 bytes, above the observed 519,644-byte failure threshold.
 
 The runner prints a private prefix under native/run. Read its .log and the corresponding matrix.json and local-0.log. The Evidence line names a private temporary directory with 0/network.log, optional 0/guest-fault.json, desktop and captured frames. Treat all raw logs, images and account files as private. Share only filtered metrics and the first failed check. The runner fails when any strict check fails. See DISC-TESTS.md for a clean stock baseline, then use tests/disc_evidence.py MATRIX_DIRECTORY STOCK_LOG --require-hand from game-code/PPOnline for Direct only. Require real movement on both axes for each round. Never suppress a warning to get a green result.
 
