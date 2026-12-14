@@ -131,6 +131,14 @@ void desktopSetup() {
         shadow.state=PPOM::SS_LOBBY;
         shadow.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
         shadow.numPlayers=2; shadow.game=room.index+1;
+        // The stage picker checks anyonePicks before it reads MATCH_READY.
+        // Preserve the negotiated choice while replacing lobby player data.
+        const auto& lobby=PPOM::g_block.session;
+        if(shadow.mode==PPOM::MODE_DIRECT && lobby.mode==shadow.mode &&
+           lobby.game==shadow.game && lobby.state==PPOM::SS_LOBBY) {
+            shadow.play.anyonePicks=lobby.play.anyonePicks;
+            for(unsigned i=0;i<2;++i) shadow.players[i].picksStage=lobby.players[i].picksStage;
+        }
         shadow.players[0].present=shadow.players[1].present=1;
         if(!stageSession(room,shadow)) { shadow.seq=0; return; }
 #ifdef WII_TRAINING_TEST

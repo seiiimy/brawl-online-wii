@@ -13,6 +13,7 @@ class Records(unittest.TestCase):
             log="Invalid read PC: 00000001\n"
             self.assertEqual(capture(log,folder)["registers"],{"PC":1})
             log+="".join(f"[BO-Wii] confirmed frame={i}\n" for i in range(12))
+            log+="postgame\n"*12000+"[BO-Wii] confirmed frame=1234567890\n"
             log+="Unhandled Exception SRR0=0x80123456 GPR32=deadbeef LR: abcdef01 playKey=private chat=text"
             log+=" "*5000+"DAR=12345678"
             data=capture(log,folder)

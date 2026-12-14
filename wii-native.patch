@@ -4975,10 +4975,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..a93aa7c
+index 0000000..7b12921
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1468 @@
+@@ -0,0 +1,1476 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
@@ -5112,6 +5112,14 @@ index 0000000..a93aa7c
 +        shadow.state=PPOM::SS_LOBBY;
 +        shadow.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
 +        shadow.numPlayers=2; shadow.game=room.index+1;
++        // The stage picker checks anyonePicks before it reads MATCH_READY.
++        // Preserve the negotiated choice while replacing lobby player data.
++        const auto& lobby=PPOM::g_block.session;
++        if(shadow.mode==PPOM::MODE_DIRECT && lobby.mode==shadow.mode &&
++           lobby.game==shadow.game && lobby.state==PPOM::SS_LOBBY) {
++            shadow.play.anyonePicks=lobby.play.anyonePicks;
++            for(unsigned i=0;i<2;++i) shadow.players[i].picksStage=lobby.players[i].picksStage;
++        }
 +        shadow.players[0].present=shadow.players[1].present=1;
 +        if(!stageSession(room,shadow)) { shadow.seq=0; return; }
 +#ifdef WII_TRAINING_TEST
@@ -7720,10 +7728,10 @@ index 0000000..b9ffda9
 +}
 diff --git a/game-code/PPOnline/tests/guest_fault.py b/game-code/PPOnline/tests/guest_fault.py
 new file mode 100644
-index 0000000..a815eed
+index 0000000..dab327c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/guest_fault.py
-@@ -0,0 +1,28 @@
+@@ -0,0 +1,38 @@
 +"""Local Dolphin crash record. Only numeric guest data may cross the log boundary."""
 +import json
 +import re
@@ -7743,8 +7751,18 @@ index 0000000..a815eed
 +        r"\b(SRR0|SRR1|DAR|DSISR|LR|PC|GPR(?:[12]?\d|3[01]))\s*[:=]?\s*(?:0x)?([0-9a-fA-F]{8})\b",
 +        block, re.ASCII):
 +        regs.setdefault(name, int(value, 16))
-+    frames = re.findall(r"\[BO-Wii\] confirmed frame=([0-9]{1,9})\b",
-+                        log[max(0,pos-65536):pos])
++    # Post-game scene logs can exceed 64 KiB after the last confirmed input.
++    # Walk back only as far as necessary and keep numeric fields exclusively.
++    frames = []
++    marker = "[BO-Wii] confirmed frame="
++    end = pos
++    while len(frames)<8:
++        end = log.rfind(marker,0,end)
++        if end<0:
++            break
++        match = re.match(r"([0-9]{1,9})\b",log[end+len(marker):min(pos,end+len(marker)+10)])
++        if match:
++            frames.insert(0,match[1])
 +    report = dict(version=1, kind=2 if block.startswith("Unhandled") else 1,
 +                  registers=regs, confirmed=list(map(int,frames[-8:])))
 +    path = Path(directory)/"guest-fault.json"
@@ -10896,10 +10914,10 @@ index 0000000..e65d606
 +}
 diff --git a/game-code/PPOnline/tests/test_guest_fault.py b/game-code/PPOnline/tests/test_guest_fault.py
 new file mode 100644
-index 0000000..e73600c
+index 0000000..2acd7c5
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_guest_fault.py
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,22 @@
 +import json
 +import tempfile
 +import unittest
@@ -10915,6 +10933,7 @@ index 0000000..e73600c
 +            log="Invalid read PC: 00000001\n"
 +            self.assertEqual(capture(log,folder)["registers"],{"PC":1})
 +            log+="".join(f"[BO-Wii] confirmed frame={i}\n" for i in range(12))
++            log+="postgame\n"*12000+"[BO-Wii] confirmed frame=1234567890\n"
 +            log+="Unhandled Exception SRR0=0x80123456 GPR32=deadbeef LR: abcdef01 playKey=private chat=text"
 +            log+=" "*5000+"DAR=12345678"
 +            data=capture(log,folder)
