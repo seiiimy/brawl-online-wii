@@ -61,7 +61,7 @@ menu.o: CXXFLAGS += -Oz
 ifeq ($(WII_STAGING),1)
 CXXFLAGS += -DWII_STAGING=1
 ifeq ($(WII_TRAINING_TEST),1)
-staging.o: CXXFLAGS += -DWII_TRAINING_TEST=1
+staging.o online_menu.o: CXXFLAGS += -DWII_TRAINING_TEST=1
 endif
 ifeq ($(WII_HAND_TEST),1)
 staging.o match_hud.o: CXXFLAGS += -DWII_HAND_TEST=1
