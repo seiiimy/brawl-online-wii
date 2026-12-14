@@ -221,6 +221,20 @@ static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
     }
     menu.tick(mb,ms,&gameLocal);
 }
+API int inviteRoute(const char* code,int direct) {
+    static PPOM::Local seat;
+    seat.directNumber=99; seat.directJoin=255; seat.seq=10;
+    for(auto& c:seat.directPrefix)c='Z';
+    bool ok=queueInvite(seat,direct?Direct:Unranked,code);
+    if(!ok) return seat.directJoin==255 && seat.seq==10 && seat.directNumber==99 &&
+        seat.directPrefix[0]=='Z' ? 0 : -1;
+    if(seat.directJoin!=0 || seat.seq!=11) return -1;
+    for(unsigned i=0;i<4;i++) {
+        char expected=direct && *code!='#'?*code++:0;
+        if(seat.directPrefix[i]!=expected) return -1;
+    }
+    return seat.directNumber;
+}
 API int startup(unsigned start,int scenario) {
     Identity user={"local","test","RED#1","Red","1","dev","Project+"};
     const char* lan="127.0.0.1:43323";
@@ -361,6 +375,15 @@ dll=p/"test.dll"
 subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib",
                 "/out:"+str(dll),*objs],check=True)
 client=c.CDLL(str(dll))
+assert client.inviteRoute(None,0)==1
+assert client.inviteRoute(b"AB#1",0)==0
+for prefix in ("AB","ABC","ABCD"):
+    for number in (1,9,10,99,100,999,1000,9999):
+        code=f"{prefix}#{number}".encode()
+        assert client.inviteRoute(code,1)==(number if len(code)<=8 else 0)
+for code in (None,b"",b"X#2",b"ABCDE#2",b"AB#",b"AB#0",b"AB#01",b"AB#10000",b"ab#1",b"AB#1!"):
+    assert client.inviteRoute(code,1)==0
+print("PASS 36 Direct invite and Unranked queue cases")
 for start in (0, 1, 0xfffffff0, 0xffffffff):
     for scenario in range(6):
         assert client.startup(start,scenario)==1, (start,scenario)

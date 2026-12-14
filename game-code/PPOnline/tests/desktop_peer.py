@@ -182,6 +182,12 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             if menu and ready and state[1]=="connected" and not locked:
                 locked=True
                 print("Desktop locked",flush=True)
+                if os.environ.get("BO_INVITE_TEST")=="1" and not unranked and "--new-accounts" in sys.argv:
+                    import online_set
+                    online_set.wait(lambda: online_set.scene(c)=="scSelStage",120,"Direct friend stage select")
+                    g.steps("wait 40")
+                    B.sss_pick_stage(c,B.STAGE_KIND["battlefield"],0)
+                    print("Desktop picked Battlefield for Direct invite",flush=True)
             if state[1]=="connected":
                 was_connected=True
             elif was_connected and state[1] in ("idle","ended"):
@@ -271,6 +277,12 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                         import online_set
                         online_set.back_on_css([g],1)
                         if move_test:
+                            # Start only once the Wii is receiving the new round.
+                            until_grid=time.monotonic()+4
+                            while not (evidence/"0/rematch-grid").exists():
+                                if time.monotonic()>=until_grid:
+                                    raise TimeoutError("Wii rematch grid missing")
+                                time.sleep(.05)
                             exercise_hand()
                         if unranked:
                             online_set.lock_in_next([g],2,"unranked")

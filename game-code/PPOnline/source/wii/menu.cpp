@@ -2,6 +2,28 @@
 #include "wii/stage_session.h"
 namespace wii {
 Menu menu;
+bool queueInvite(PPOM::Local& seat,Request mode,const char* code) {
+    char prefix[4]={};
+    unsigned number=PPOM::QUEUE_UNRANKED;
+    if(mode==Direct) {
+        if(!code) return false;
+        unsigned n=0;
+        while(n<4 && code[n]>='A' && code[n]<='Z') {
+            prefix[n]=code[n]; ++n;
+        }
+        if(n<2 || code[n++]!='#' || code[n]<'1' || code[n]>'9') return false;
+        number=0;
+        while(code[n]) {
+            if(n>=8 || code[n]<'0' || code[n]>'9') return false;
+            number=number*10+unsigned(code[n++]-'0');
+            if(number>9999) return false;
+        }
+    } else if(mode!=Unranked || (code && *code)) return false;
+    for(unsigned i=0;i<4;++i) seat.directPrefix[i]=prefix[i];
+    seat.directNumber=number;
+    ++seat.directJoin; ++seat.seq;
+    return true;
+}
 namespace {
 void text(unsigned short* dst,const char* src,unsigned max) {
     unsigned bytes=0;

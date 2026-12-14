@@ -61,10 +61,11 @@ Save game-code/PPOnline/PPOnline.rel as C:\BrawlLab\training.rel. For Direct rep
 ```powershell
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode PC -Plugin C:\BrawlLab\training.rel
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode Training -Plugin C:\BrawlLab\training.rel
+powershell.exe -NoProfile -File $runner -Source $PWD -Mode Invite -Plugin C:\BrawlLab\training.rel -DesktopPlugin C:\BrawlLab\desktop.rel
 powershell.exe -NoProfile -File $runner -Source $PWD -Mode Direct -Plugin C:\BrawlLab\hand.rel -DesktopPlugin C:\BrawlLab\desktop.rel
 ```
 
-PC runs two installed desktop clients on isolated profiles. Training uses the original desktop plugin and the Wii launcher's Unranked command. Watch character select, training banner, fighter, Sandbag, exit to match, game end and history. For a separate comparison run -Mode TrainingGuarded with the same Wii training plugin and -DesktopPlugin pointing to the optional PC add-on. Keep the installed desktop control result separate. The console test sends scripted START pulses on the idle character grid only. Separately test holding START for 30 frames to cancel and verify a new search. Direct uses the optional PC game plugin, Friends, Classic input, packet loss, jitter and a rematch. The Wii Direct test currently uses a playback seat. Verify ordinary menu entry separately. Neither path validates public matchmaking.
+PC runs two installed desktop clients on isolated profiles. Training uses the original desktop plugin and the Wii launcher's Unranked command. Watch character select, training banner, fighter, Sandbag, exit to match, game end and history. For a separate comparison run -Mode TrainingGuarded with the same Wii training plugin and -DesktopPlugin pointing to the optional PC add-on. Keep the installed desktop control result separate. The console test sends scripted START pulses on the idle character grid only. Separately test holding START for 30 frames to cancel and verify a new search. Invite uses the training build to test the actual Direct invite, character lock and stage selection against a disposable friend. The PC test selects Battlefield. Leave out -DesktopPlugin and clear BO_DESKTOP_TEST_REL for an installed desktop control. Direct uses the optional PC game plugin, Friends, Classic input, packet loss, jitter and a rematch. The Wii Direct test currently uses a playback seat. Verify ordinary menu entry separately. Neither path validates public matchmaking.
 
 ## 3. Read results and continue development
 

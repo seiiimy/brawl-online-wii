@@ -901,12 +901,23 @@ static bool cancelPrediction(unsigned game) {
     activePads=nullptr;
     asm volatile("sync" ::: "memory");
     auto probe=(MatchCapture*)heapCopy;
-    if(!probe || !probe->stable(false) || *(volatile unsigned*)0x901812a4!=game) return false;
+    if(!probe || !probe->stable(false) || *(volatile unsigned*)0x901812a4!=game) {
+        OSReport("[BO-Wii] correction snapshot unavailable frame=%u\n",game);
+        return false;
+    }
     probe->layout.transfer(false);
-    if(!probe->undo.cancelEndpoint(probe->layout.pages[0])) return false;
+    if(!probe->undo.cancelEndpoint(probe->layout.pages[0])) {
+#ifdef WII_SPARSE_AUDIT
+        OSReport("[BO-Wii] correction restore failed frame=%u reason=%u pending=%u buckets=%u hot=%u\n",
+                 game,probe->undo.reason,probe->undo.unresolved,probe->undo.active,probe->undo.hot);
+#endif
+        return false;
+    }
     probe->layout.transfer(true);
     *(volatile unsigned*)(probe->app+0x100)=probe->appFrame;
-    return *(volatile unsigned*)0x901812a4==game-1 && probe->stable(false);
+    bool restored=*(volatile unsigned*)0x901812a4==game-1 && probe->stable(false);
+    if(!restored) OSReport("[BO-Wii] correction postcheck failed frame=%u\n",game);
+    return restored;
 }
 #endif
 void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
@@ -1337,12 +1348,14 @@ void stagingTick(unsigned ms) {
     const bool menuReady=screen==PPOM::SCREEN_MENUS || screen==PPOM::SCREEN_ONLINE_CSS;
     if(!requested && ms-startTime>8000 && menu.ticket==Off && (!bridgeIp || menuReady)) {
 #ifdef WII_TRAINING_TEST
-        if(cfg.version<19 || (cfg.version&1)) return;
-        auto& seat=PPOM::g_block.local;
-        seat.directNumber=PPOM::QUEUE_UNRANKED;
-        ++seat.directJoin;
-        ++seat.seq;
-        OSReport("[BO-Wii] launcher Unranked requested\n");
+        if(cfg.version<19) return;
+        const bool direct=cfg.version&1;
+        if(!queueInvite(PPOM::g_block.local,direct?Direct:Unranked,direct?cfg.peerCode:nullptr)) {
+            OSReport("[BO-Wii] invalid launcher request\n");
+            requested=true;
+            return;
+        }
+        OSReport("[BO-Wii] launcher %s requested\n",direct?"Direct":"Unranked");
 #else
         PPOM::FindOpponent q={};
         q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
@@ -1357,6 +1370,20 @@ void stagingTick(unsigned ms) {
 #endif
 
 #ifdef WII_TRAINING_TEST
+    if((cfg.version&1) && menu.inRoom && !menu.needsClose &&
+       (room.state==Present || room.state==BothLocked)) {
+        auto& session=PPOM::g_block.session;
+        if(session.state==PPOM::SS_NONE) {
+            session.mode=PPOM::MODE_DIRECT;
+            session.state=PPOM::SS_LOBBY;
+            session.game=room.index+1;
+            session.numPlayers=2;
+            session.play.anyonePicks=1;
+            session.players[0].picksStage=session.players[1].picksStage=1;
+            ++session.seq;
+            OSReport("[BO-Wii] Direct lobby entered\n");
+        }
+    }
     static unsigned trainingState;
     const unsigned status=PPOM::g_block.debug.scratch[5]&0xffffff;
     if(status!=trainingState) {
@@ -1386,7 +1413,7 @@ void stagingTick(unsigned ms) {
             previous=p;
             OSReport("[BO-Wii] CSS hand sample=%u x=%d y=%d\n",++changes,int(p.x),int(p.y));
         }
-        if(ms-connectedAt<(room.index?2300u:4400u)) return;
+        if(ms-connectedAt<(room.index?3900u:4400u)) return;
     }
 #endif
     if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {

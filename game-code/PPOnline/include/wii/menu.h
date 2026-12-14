@@ -20,5 +20,8 @@ struct Menu {
     void detach();
     void tick(PPOM::Mailbox&,unsigned ms,PPOM::Local* local=nullptr);
 };
+// Request the game's own launcher route. Direct requires a canonical
+// connect code. Unranked clears any previous invite before publishing.
+bool queueInvite(PPOM::Local&,Request,const char* code);
 extern Menu menu;
 }

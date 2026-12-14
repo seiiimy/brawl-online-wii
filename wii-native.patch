@@ -619,10 +619,10 @@ index 0000000..3da9897
 +}
 diff --git a/game-code/PPOnline/include/wii/menu.h b/game-code/PPOnline/include/wii/menu.h
 new file mode 100644
-index 0000000..b15fa1e
+index 0000000..04b8f60
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/menu.h
-@@ -0,0 +1,24 @@
+@@ -0,0 +1,27 @@
 +#pragma once
 +#include "wii/lobby.h"
 +#include "ppom.h"
@@ -645,6 +645,9 @@ index 0000000..b15fa1e
 +    void detach();
 +    void tick(PPOM::Mailbox&,unsigned ms,PPOM::Local* local=nullptr);
 +};
++// Request the game's own launcher route. Direct requires a canonical
++// connect code. Unranked clears any previous invite before publishing.
++bool queueInvite(PPOM::Local&,Request,const char* code);
 +extern Menu menu;
 +}
 diff --git a/game-code/PPOnline/include/wii/menu_key.h b/game-code/PPOnline/include/wii/menu_key.h
@@ -2584,7 +2587,7 @@ index acf4774..4f3956e 100644
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
-index 14bfe0f..a741574 100644
+index 14bfe0f..efdc875 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
 @@ -19,6 +19,9 @@
@@ -2702,7 +2705,7 @@ index 14bfe0f..a741574 100644
 +        // Private controller script. Drive the normal coin and search handlers
 +        // only while waiting on the Unranked grid. Boot time varies by host.
 +        static unsigned gridTicks;
-+        if (s.mode == PPOM::MODE_UNRANKED && s.phase == PH_IDLE &&
++        if (((s.mode == PPOM::MODE_UNRANKED && s.phase == PH_IDLE) || (s.mode == PPOM::MODE_DIRECT && (s.phase == PH_IDLE || (s.phase == PH_CONNECTED && sessionGame() && !lockedIn())))) &&
 +            !CodeEntry::active() && !TrainingRoom::active() && playerArea()) {
 +            if (++gridTicks % 36 == 0) pressed |= BTN_START;
 +        } else gridTicks = 0;
@@ -3516,14 +3519,36 @@ index 0000000..f45d12e
 +}
 diff --git a/game-code/PPOnline/source/wii/menu.cpp b/game-code/PPOnline/source/wii/menu.cpp
 new file mode 100644
-index 0000000..6b01c17
+index 0000000..c8b65c1
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/menu.cpp
-@@ -0,0 +1,194 @@
+@@ -0,0 +1,216 @@
 +#include "wii/menu.h"
 +#include "wii/stage_session.h"
 +namespace wii {
 +Menu menu;
++bool queueInvite(PPOM::Local& seat,Request mode,const char* code) {
++    char prefix[4]={};
++    unsigned number=PPOM::QUEUE_UNRANKED;
++    if(mode==Direct) {
++        if(!code) return false;
++        unsigned n=0;
++        while(n<4 && code[n]>='A' && code[n]<='Z') {
++            prefix[n]=code[n]; ++n;
++        }
++        if(n<2 || code[n++]!='#' || code[n]<'1' || code[n]>'9') return false;
++        number=0;
++        while(code[n]) {
++            if(n>=8 || code[n]<'0' || code[n]>'9') return false;
++            number=number*10+unsigned(code[n++]-'0');
++            if(number>9999) return false;
++        }
++    } else if(mode!=Unranked || (code && *code)) return false;
++    for(unsigned i=0;i<4;++i) seat.directPrefix[i]=prefix[i];
++    seat.directNumber=number;
++    ++seat.directJoin; ++seat.seq;
++    return true;
++}
 +namespace {
 +void text(unsigned short* dst,const char* src,unsigned max) {
 +    unsigned bytes=0;
@@ -4950,10 +4975,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..15429a8
+index 0000000..a93aa7c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1441 @@
+@@ -0,0 +1,1468 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
@@ -5857,12 +5882,23 @@ index 0000000..15429a8
 +    activePads=nullptr;
 +    asm volatile("sync" ::: "memory");
 +    auto probe=(MatchCapture*)heapCopy;
-+    if(!probe || !probe->stable(false) || *(volatile unsigned*)0x901812a4!=game) return false;
++    if(!probe || !probe->stable(false) || *(volatile unsigned*)0x901812a4!=game) {
++        OSReport("[BO-Wii] correction snapshot unavailable frame=%u\n",game);
++        return false;
++    }
 +    probe->layout.transfer(false);
-+    if(!probe->undo.cancelEndpoint(probe->layout.pages[0])) return false;
++    if(!probe->undo.cancelEndpoint(probe->layout.pages[0])) {
++#ifdef WII_SPARSE_AUDIT
++        OSReport("[BO-Wii] correction restore failed frame=%u reason=%u pending=%u buckets=%u hot=%u\n",
++                 game,probe->undo.reason,probe->undo.unresolved,probe->undo.active,probe->undo.hot);
++#endif
++        return false;
++    }
 +    probe->layout.transfer(true);
 +    *(volatile unsigned*)(probe->app+0x100)=probe->appFrame;
-+    return *(volatile unsigned*)0x901812a4==game-1 && probe->stable(false);
++    bool restored=*(volatile unsigned*)0x901812a4==game-1 && probe->stable(false);
++    if(!restored) OSReport("[BO-Wii] correction postcheck failed frame=%u\n",game);
++    return restored;
 +}
 +#endif
 +void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
@@ -6293,12 +6329,14 @@ index 0000000..15429a8
 +    const bool menuReady=screen==PPOM::SCREEN_MENUS || screen==PPOM::SCREEN_ONLINE_CSS;
 +    if(!requested && ms-startTime>8000 && menu.ticket==Off && (!bridgeIp || menuReady)) {
 +#ifdef WII_TRAINING_TEST
-+        if(cfg.version<19 || (cfg.version&1)) return;
-+        auto& seat=PPOM::g_block.local;
-+        seat.directNumber=PPOM::QUEUE_UNRANKED;
-+        ++seat.directJoin;
-+        ++seat.seq;
-+        OSReport("[BO-Wii] launcher Unranked requested\n");
++        if(cfg.version<19) return;
++        const bool direct=cfg.version&1;
++        if(!queueInvite(PPOM::g_block.local,direct?Direct:Unranked,direct?cfg.peerCode:nullptr)) {
++            OSReport("[BO-Wii] invalid launcher request\n");
++            requested=true;
++            return;
++        }
++        OSReport("[BO-Wii] launcher %s requested\n",direct?"Direct":"Unranked");
 +#else
 +        PPOM::FindOpponent q={};
 +        q.mode=!(cfg.version&1)?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT;
@@ -6313,6 +6351,20 @@ index 0000000..15429a8
 +#endif
 +
 +#ifdef WII_TRAINING_TEST
++    if((cfg.version&1) && menu.inRoom && !menu.needsClose &&
++       (room.state==Present || room.state==BothLocked)) {
++        auto& session=PPOM::g_block.session;
++        if(session.state==PPOM::SS_NONE) {
++            session.mode=PPOM::MODE_DIRECT;
++            session.state=PPOM::SS_LOBBY;
++            session.game=room.index+1;
++            session.numPlayers=2;
++            session.play.anyonePicks=1;
++            session.players[0].picksStage=session.players[1].picksStage=1;
++            ++session.seq;
++            OSReport("[BO-Wii] Direct lobby entered\n");
++        }
++    }
 +    static unsigned trainingState;
 +    const unsigned status=PPOM::g_block.debug.scratch[5]&0xffffff;
 +    if(status!=trainingState) {
@@ -6342,7 +6394,7 @@ index 0000000..15429a8
 +            previous=p;
 +            OSReport("[BO-Wii] CSS hand sample=%u x=%d y=%d\n",++changes,int(p.x),int(p.y));
 +        }
-+        if(ms-connectedAt<(room.index?2300u:4400u)) return;
++        if(ms-connectedAt<(room.index?3900u:4400u)) return;
 +    }
 +#endif
 +    if(menu.inRoom && cfg.version>=19 && room.state==Present && !room.local.ready) {
@@ -6858,10 +6910,10 @@ index 0000000..a3c9c5e
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..b626cf0
+index 0000000..d44ca36
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,415 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -7046,6 +7098,12 @@ index 0000000..b626cf0
 +            if menu and ready and state[1]=="connected" and not locked:
 +                locked=True
 +                print("Desktop locked",flush=True)
++                if os.environ.get("BO_INVITE_TEST")=="1" and not unranked and "--new-accounts" in sys.argv:
++                    import online_set
++                    online_set.wait(lambda: online_set.scene(c)=="scSelStage",120,"Direct friend stage select")
++                    g.steps("wait 40")
++                    B.sss_pick_stage(c,B.STAGE_KIND["battlefield"],0)
++                    print("Desktop picked Battlefield for Direct invite",flush=True)
 +            if state[1]=="connected":
 +                was_connected=True
 +            elif was_connected and state[1] in ("idle","ended"):
@@ -7135,6 +7193,12 @@ index 0000000..b626cf0
 +                        import online_set
 +                        online_set.back_on_css([g],1)
 +                        if move_test:
++                            # Start only once the Wii is receiving the new round.
++                            until_grid=time.monotonic()+4
++                            while not (evidence/"0/rematch-grid").exists():
++                                if time.monotonic()>=until_grid:
++                                    raise TimeoutError("Wii rematch grid missing")
++                                time.sleep(.05)
 +                            exercise_hand()
 +                        if unranked:
 +                            online_set.lock_in_next([g],2,"unranked")
@@ -9596,10 +9660,10 @@ index 0000000..eab8850
 +}
 diff --git a/game-code/PPOnline/tests/scene_hidden.ps1 b/game-code/PPOnline/tests/scene_hidden.ps1
 new file mode 100644
-index 0000000..98c9197
+index 0000000..96afc6d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/scene_hidden.ps1
-@@ -0,0 +1,90 @@
+@@ -0,0 +1,97 @@
 +# Isolated Windows Dolphin integration test. Only the child started here is stopped.
 +param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "", [switch]$Rematch)
 +$code = @'
@@ -9654,7 +9718,7 @@ index 0000000..98c9197
 +    if ($Args -notmatch '-u "([^"]+)"') { throw "Missing isolated profile" }
 +    $logFile = Join-Path $Matches[1] 'Logs/dolphin.log'
 +    $clock = [Diagnostics.Stopwatch]::StartNew()
-+    if (($env:BO_HAND_TEST -eq '1' -or $env:BO_TRAINING_TEST -eq '1') -and $ShotEvery -gt 0) { $ShotEvery = 1 }
++    if (($env:BO_HAND_TEST -eq '1' -or $env:BO_INVITE_TEST -eq '1' -or $env:BO_TRAINING_TEST -eq '1') -and $ShotEvery -gt 0) { $ShotEvery = 1 }
 +    $next = $ShotEvery
 +    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
 +        if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
@@ -9669,6 +9733,13 @@ index 0000000..98c9197
 +            if ($env:BO_TRAINING_TEST -eq '1' -and $ShotDir -and
 +                $record -match 'BO-Wii\] training state=[0-9a-f]*[13579bdf][0-9a-f]{4} screen=') {
 +                $flag = Join-Path $ShotDir 'training-banner'
++                if (-not (Test-Path -LiteralPath $flag)) {
++                    New-Item -Path $flag -ItemType File | Out-Null
++                }
++            }
++            if ($Rematch -and $env:BO_HAND_TEST -eq '1' -and $ShotDir -and
++                $record.Contains('[BO-Wii] rematch game=2')) {
++                $flag = Join-Path $ShotDir 'rematch-grid'
 +                if (-not (Test-Path -LiteralPath $flag)) {
 +                    New-Item -Path $flag -ItemType File | Out-Null
 +                }
@@ -10280,10 +10351,10 @@ index 0000000..a91bb6f
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..3ee9e80
+index 0000000..53759b3
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
-@@ -0,0 +1,403 @@
+@@ -0,0 +1,404 @@
 +"""Run two private, disposable emulator profiles. Requires WII_STAGING=1."""
 +import sys
 +import os
@@ -10511,7 +10582,8 @@ index 0000000..3ee9e80
 +                (user/"Config/GCPadNew.ini").write_text(
 +                    "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
 +                    f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
-+                if desktop and unranked and os.environ.get("BO_TRAINING_TEST")=="1":
++                if desktop and ((unranked and os.environ.get("BO_TRAINING_TEST")=="1")
++                                or (not unranked and os.environ.get("BO_INVITE_TEST")=="1")):
 +                    if "--new-accounts" not in sys.argv or mixed_classic:
 +                        raise ValueError("training trial requires private GC accounts")
 +                    (user/"Config/GCPadNew.ini").write_text(
@@ -12827,10 +12899,10 @@ index 0000000..cf2cb03
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..6ec4bd2
+index 0000000..aad1460
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,719 @@
+@@ -0,0 +1,742 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -13054,6 +13126,20 @@ index 0000000..6ec4bd2
 +    }
 +    menu.tick(mb,ms,&gameLocal);
 +}
++API int inviteRoute(const char* code,int direct) {
++    static PPOM::Local seat;
++    seat.directNumber=99; seat.directJoin=255; seat.seq=10;
++    for(auto& c:seat.directPrefix)c='Z';
++    bool ok=queueInvite(seat,direct?Direct:Unranked,code);
++    if(!ok) return seat.directJoin==255 && seat.seq==10 && seat.directNumber==99 &&
++        seat.directPrefix[0]=='Z' ? 0 : -1;
++    if(seat.directJoin!=0 || seat.seq!=11) return -1;
++    for(unsigned i=0;i<4;i++) {
++        char expected=direct && *code!='#'?*code++:0;
++        if(seat.directPrefix[i]!=expected) return -1;
++    }
++    return seat.directNumber;
++}
 +API int startup(unsigned start,int scenario) {
 +    Identity user={"local","test","RED#1","Red","1","dev","Project+"};
 +    const char* lan="127.0.0.1:43323";
@@ -13194,6 +13280,15 @@ index 0000000..6ec4bd2
 +subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib",
 +                "/out:"+str(dll),*objs],check=True)
 +client=c.CDLL(str(dll))
++assert client.inviteRoute(None,0)==1
++assert client.inviteRoute(b"AB#1",0)==0
++for prefix in ("AB","ABC","ABCD"):
++    for number in (1,9,10,99,100,999,1000,9999):
++        code=f"{prefix}#{number}".encode()
++        assert client.inviteRoute(code,1)==(number if len(code)<=8 else 0)
++for code in (None,b"",b"X#2",b"ABCDE#2",b"AB#",b"AB#0",b"AB#01",b"AB#10000",b"ab#1",b"AB#1!"):
++    assert client.inviteRoute(code,1)==0
++print("PASS 36 Direct invite and Unranked queue cases")
 +for start in (0, 1, 0xfffffff0, 0xffffffff):
 +    for scenario in range(6):
 +        assert client.startup(start,scenario)==1, (start,scenario)

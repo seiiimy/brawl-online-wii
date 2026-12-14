@@ -225,7 +225,8 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 (user/"Config/GCPadNew.ini").write_text(
                     "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
                     f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
-                if desktop and unranked and os.environ.get("BO_TRAINING_TEST")=="1":
+                if desktop and ((unranked and os.environ.get("BO_TRAINING_TEST")=="1")
+                                or (not unranked and os.environ.get("BO_INVITE_TEST")=="1")):
                     if "--new-accounts" not in sys.argv or mixed_classic:
                         raise ValueError("training trial requires private GC accounts")
                     (user/"Config/GCPadNew.ini").write_text(
