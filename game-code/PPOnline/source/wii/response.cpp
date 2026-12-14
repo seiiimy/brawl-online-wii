@@ -599,13 +599,20 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
         pick.hand=pick.stagePointer;
         pick.stagePointer={};
     }
-    // A desktop host can still carry last game's init and setup while
-    // moving on the next grid. Only the current envelope's hand is fresh.
+    // A desktop host carries last game's init, setup and lock for a while
+    // after Game Set (stock clients too, which send no Wii hand pointer).
+    // Drop only the stale parts. readPick already cleared a stale lock.
+    // The rest of the envelope (liveness, status, cursors) is current.
     if(pastLock || pastSetup || pastInit) {
-        if(!pick.hand.on || !expected) return Ignore;
-        result={};
-        result.hand=pick.hand;
-        return HandMessage;
+        if(!expected) return Ignore;
+        if(pastInit) {
+            extra.haveInit=false;
+            for(auto& b:extra.init) b=0;
+        }
+        if(pastSetup) {
+            extra.configured=false;
+            extra.setup={};
+        }
     }
     if(offer) *offer=extra;
     result=pick;

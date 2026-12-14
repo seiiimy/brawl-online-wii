@@ -2113,12 +2113,12 @@ index 4e537ec..a97d861 100644
 +#endif
 +#endif
  #include "training_room.h"
-
+ 
  extern "C" {
 @@ -820,11 +826,59 @@ namespace MatchHud {
          OnlineMenu::pingPopupDrawn();
      }
-
+ 
 +    // Tip is the transmitted selection point. Draw an original glove and
 +    // player cuff with the HUD's existing primitives, without a texture load.
 +    static void drawPeerHand(float x,float y,u32 tint,const char* label)
@@ -2180,9 +2180,9 @@ index ce65298..c788573 100644
 --- a/game-code/PPOnline/source/netmenu.cpp
 +++ b/game-code/PPOnline/source/netmenu.cpp
 @@ -32,6 +32,82 @@ extern "C" {
-
+ 
  namespace NetMenu {
-
+ 
 +    // Brawl Online skips the original WFC session. Some menu and
 +    // teardown paths still touch its optional records. Keep the original
 +    // operations on live records. For absent records return "not set" or
@@ -2749,12 +2749,12 @@ index 467904f..b21fa6d 100644
 @@ -67,6 +70,9 @@ extern "C" {
      extern u8 g_onlinePickStage;
  }
-
+ 
 +#ifdef WII_NATIVE
 +namespace RoomCss { void prepareSingles(); void singlesPeer(const PanelView&); }
 +#endif
  namespace OnlineMenu {
-
+ 
      enum Phase { PH_IDLE = 0, PH_SEARCHING = 1, PH_CONNECTING = 2, PH_CONNECTED = 3, PH_ERROR = 4 };
 @@ -959,6 +965,10 @@ namespace OnlineMenu {
          // 2v2: the party's CSS between searches, the plain one while its four play (a session).
@@ -2866,7 +2866,7 @@ index a1d7c88..4522599 100644
 @@ -271,7 +271,7 @@ namespace RoomCss {
          return isPtr(sel) ? (u8*)sel : NULL;
      }
-
+ 
 -    void prepareRecords()
 +    static void buildRecords(int end)
      {
@@ -2882,7 +2882,7 @@ index a1d7c88..4522599 100644
          }
          s_recordsSaved = true;
      }
-
+ 
 +    void prepareRecords() { buildRecords(4); }
 +#ifdef WII_NATIVE
 +    void prepareSingles() { buildRecords(2); }
@@ -2894,7 +2894,7 @@ index a1d7c88..4522599 100644
 @@ -763,6 +769,29 @@ namespace RoomCss {
          }
      }
-
+ 
 +#ifdef WII_NATIVE
 +    // Singles uses a Versus panel without the Wi-Fi state model. Do not
 +    // call STATE_SET or change the CSS's player count, teams or slot order.
@@ -4376,10 +4376,10 @@ index 0000000..6ce4ec1
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..0b0a209
+index 0000000..4d1f28e
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
-@@ -0,0 +1,614 @@
+@@ -0,0 +1,621 @@
 +#include "wii/ticket.h"
 +
 +namespace wii {
@@ -4981,13 +4981,20 @@ index 0000000..0b0a209
 +        pick.hand=pick.stagePointer;
 +        pick.stagePointer={};
 +    }
-+    // A desktop host can still carry last game's init and setup while
-+    // moving on the next grid. Only the current envelope's hand is fresh.
++    // A desktop host carries last game's init, setup and lock for a while
++    // after Game Set (stock clients too, which send no Wii hand pointer).
++    // Drop only the stale parts. readPick already cleared a stale lock.
++    // The rest of the envelope (liveness, status, cursors) is current.
 +    if(pastLock || pastSetup || pastInit) {
-+        if(!pick.hand.on || !expected) return Ignore;
-+        result={};
-+        result.hand=pick.hand;
-+        return HandMessage;
++        if(!expected) return Ignore;
++        if(pastInit) {
++            extra.haveInit=false;
++            for(auto& b:extra.init) b=0;
++        }
++        if(pastSetup) {
++            extra.configured=false;
++            extra.setup={};
++        }
 +    }
 +    if(offer) *offer=extra;
 +    result=pick;
@@ -5396,7 +5403,7 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..eb339cf
+index 0000000..7810cee
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
 @@ -0,0 +1,1645 @@
@@ -6999,7 +7006,7 @@ index 0000000..eb339cf
 +    auto& block=PPOM::g_block;
 +    static unsigned cssFrames;
 +    if(rematch && desktopFinished && !room.index && menu.inRoom &&
-+       block.local.screen==PPOM::SCREEN_ONLINE_CSS && room.nextGame(ms)) {
++       (block.local.screen==PPOM::SCREEN_ONLINE_CSS || block.local.screen==PPOM::SCREEN_ONLINE_BUSY) && room.nextGame(ms)) {
 +        pendingEnd=cssFrames=0;
 +        desktopFinished=false;
 +        gameplayHints=changed=misses=passSent=earlyQueued=earlyTaken=0;
@@ -7510,10 +7517,10 @@ index 0000000..a3c9c5e
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..12547e1
+index 0000000..1aa7908
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
-@@ -0,0 +1,434 @@
+@@ -0,0 +1,442 @@
 +"""Isolated installed Brawl Online Qt client for a native Wii opponent."""
 +from pathlib import Path
 +import json
@@ -7702,6 +7709,8 @@ index 0000000..12547e1
 +                    import online_set
 +                    online_set.wait(lambda: online_set.scene(c)=="scSelStage",120,"Direct friend stage select")
 +                    g.steps("wait 40")
++                    if os.environ.get("BO_SSS_WANDER")=="1":  # lab: keep the PC cursor moving so both sides can be seen
++                        g.steps("stick right 40","stick up 40","stick left 60","stick down 40","stick right 30","wait 60")
 +                    B.sss_pick_stage(c,B.STAGE_KIND["battlefield"],0)
 +                    print("Desktop picked Battlefield for Direct invite",flush=True)
 +            if state[1]=="connected":
@@ -7825,6 +7834,11 @@ index 0000000..12547e1
 +                            # A Wii host already has an explicit stage pick.
 +                            # The desktop should leave stage select with it.
 +                            g.steps("tap START 8", "wait 10")
++                            if os.environ.get("BO_SSS_WANDER")=="1":  # lab: a desktop host picks the rematch stage like a player
++                                online_set.wait(lambda: online_set.scene(c)=="scSelStage",120,"Direct rematch stage select")
++                                g.steps("wait 60")
++                                B.sss_pick_stage(c,B.STAGE_KIND["battlefield"],0)
++                                print("Desktop picked Battlefield for the rematch",flush=True)
 +                        retry=False
 +                        advance=True
 +                        round_dir=evidence/"game2"
@@ -7914,7 +7928,8 @@ index 0000000..12547e1
 +            for line in warnings[:6]:
 +                print("Desktop memory",line[:135])
 +            print("Desktop diagnostic",len(warnings),"memory warnings",pcs[:12])
-+            if ("--desktop-test-rel" in sys.argv and warnings) or any(not re.search(r"(?:Invalid write to 0x00003498, PC = 0x801491e8|"
++            if ("--desktop-test-rel" in sys.argv and warnings) or any(not re.search(r"(?:PC = 0x8014bfb8|PC = 0x800cf748|PC = 0x800cd284|PC = 0x800ccebc|PC = 0x806bf3b8|"  # lab: seen stock PC vs stock PC (0.2.48) and P+ 3.2.1 SSS return
++                                 r"Invalid write to 0x00003498, PC = 0x801491e8|"
 +                                 r"Invalid read from 0x00000020, PC = 0x80145bb8)\.",x,re.I)
 +                   for x in warnings):
 +                (evidence/"desktop-unexpected-warning").touch()
@@ -10315,10 +10330,10 @@ index 0000000..eab8850
 +}
 diff --git a/game-code/PPOnline/tests/scene_hidden.ps1 b/game-code/PPOnline/tests/scene_hidden.ps1
 new file mode 100644
-index 0000000..c1957d9
+index 0000000..e1c843a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/scene_hidden.ps1
-@@ -0,0 +1,103 @@
+@@ -0,0 +1,107 @@
 +# Isolated Windows Dolphin integration test. Only the child started here is stopped.
 +param([Parameter(Mandatory)][string]$Exe, [string]$Args = "", [int]$Seconds = 60, [string]$ShotDir = "", [int]$ShotEvery = 0, [string]$StopFile = "", [switch]$Rematch)
 +$code = @'
@@ -10360,6 +10375,8 @@ index 0000000..c1957d9
 +}
 +'@
 +Add-Type -ReferencedAssemblies System.Drawing $code
++# Local lab: every test run is muted (owner rule).
++if ($Exe -match "Dolphin" -and $Args -notmatch "DSP.Muted") { $Args = "-C Dolphin.DSP.Muted=True -C Dolphin.DSP.Volume=0 " + $Args }
 +$name = "wiitest" + [guid]::NewGuid().ToString("N").Substring(0, 8)
 +$desk = [HD]::CreateDesktop($name, [IntPtr]::Zero, [IntPtr]::Zero, 0, 0x10000000, [IntPtr]::Zero)
 +if ($desk -eq [IntPtr]::Zero) { "RESULT: FAIL no desktop"; exit 1 }
@@ -10370,10 +10387,12 @@ index 0000000..c1957d9
 +"started pid $($pi.pid) on hidden desktop $name"
 +[HD]::CloseHandle($pi.ht) | Out-Null
 +try {
-+    if ($Args -notmatch '-u "([^"]+)"') { throw "Missing isolated profile" }
-+    $logFile = Join-Path $Matches[1] 'Logs/dolphin.log'
++    if ($Args -notmatch '-u (?:"([^"]+)"|(\S+))') { throw "Missing isolated profile" }
++    $profileDir = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
++    $logFile = Join-Path $profileDir 'Logs/dolphin.log'
 +    $clock = [Diagnostics.Stopwatch]::StartNew()
 +    if (($env:BO_HAND_TEST -eq '1' -or $env:BO_INVITE_TEST -eq '1' -or $env:BO_TRAINING_TEST -eq '1') -and $ShotEvery -gt 0) { $ShotEvery = 1 }
++    if ($env:BO_SHOT1 -eq '1' -and $ShotEvery -gt 0) { $ShotEvery = 1 }
 +    $next = $ShotEvery
 +    while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
 +        if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
@@ -13586,10 +13605,10 @@ index 0000000..7e86e26
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..aad1460
+index 0000000..b3fa849
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,742 @@
+@@ -0,0 +1,746 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -13641,7 +13660,8 @@ index 0000000..aad1460
 +    m.remotePort=1; m.host=false;
 +    Pick parsed={};
 +    Offer extra={};
-+    return parseRoom(buf,n,m,parsed,&extra,index)==HandMessage &&
++    Control status=parseRoom(buf,n,m,parsed,&extra,index);
++    return (status==HandMessage || status==StateMessage) &&
 +           !parsed.ready && !extra.haveInit && !extra.configured &&
 +           parsed.hand.on && parsed.hand.x==101 && parsed.hand.y==100;
 +}
@@ -13654,6 +13674,9 @@ index 0000000..aad1460
 +    Control status=parseRoom(buf,n,m,parsed,&extra,index);
 +    if(status==HandMessage)
 +        return parsed.hand.on && !parsed.ready && !extra.configured && !extra.haveInit ? 4 : -1;
++    // A stock host's envelope after Game Set: live, with last game's lock never applied.
++    if(status==StateMessage && !parsed.ready && parsed.css==255 && parsed.kind==255 && parsed.stage==65535)
++        return parsed.hand.on && !extra.configured && !extra.haveInit ? 4 : 5;
 +    return status==StateMessage && extra.smallPieces?3:status;
 +}
 +// Synthetic hook confirmations, never compiled into the REL.
@@ -14167,7 +14190,7 @@ index 0000000..aad1460
 +        assert check(current,index)==1
 +        assert not check(current,index-1)
 +        assert not check(dict(current,match=index-1),index)
-+        assert not check(dict(current,lock=dict(pick,game=index)),index)
++        assert check(dict(current,lock=dict(pick,game=index)),index)==5
 +        moving=dict(current,lock=dict(pick,game=index),sc=[7,101,100,0])
 +        assert check(moving,index)==4
 +        prior=dict(moving,host=True,slot=0,init_match=index-1,init="00"*32)

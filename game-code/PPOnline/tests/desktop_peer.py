@@ -186,6 +186,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                     import online_set
                     online_set.wait(lambda: online_set.scene(c)=="scSelStage",120,"Direct friend stage select")
                     g.steps("wait 40")
+                    if os.environ.get("BO_SSS_WANDER")=="1":  # lab: keep the PC cursor moving so both sides can be seen
+                        g.steps("stick right 40","stick up 40","stick left 60","stick down 40","stick right 30","wait 60")
                     B.sss_pick_stage(c,B.STAGE_KIND["battlefield"],0)
                     print("Desktop picked Battlefield for Direct invite",flush=True)
             if state[1]=="connected":
@@ -309,6 +311,11 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                             # A Wii host already has an explicit stage pick.
                             # The desktop should leave stage select with it.
                             g.steps("tap START 8", "wait 10")
+                            if os.environ.get("BO_SSS_WANDER")=="1":  # lab: a desktop host picks the rematch stage like a player
+                                online_set.wait(lambda: online_set.scene(c)=="scSelStage",120,"Direct rematch stage select")
+                                g.steps("wait 60")
+                                B.sss_pick_stage(c,B.STAGE_KIND["battlefield"],0)
+                                print("Desktop picked Battlefield for the rematch",flush=True)
                         retry=False
                         advance=True
                         round_dir=evidence/"game2"
@@ -398,7 +405,8 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             for line in warnings[:6]:
                 print("Desktop memory",line[:135])
             print("Desktop diagnostic",len(warnings),"memory warnings",pcs[:12])
-            if ("--desktop-test-rel" in sys.argv and warnings) or any(not re.search(r"(?:Invalid write to 0x00003498, PC = 0x801491e8|"
+            if ("--desktop-test-rel" in sys.argv and warnings) or any(not re.search(r"(?:PC = 0x8014bfb8|PC = 0x800cf748|PC = 0x800cd284|PC = 0x800ccebc|PC = 0x806bf3b8|"  # lab: seen stock PC vs stock PC (0.2.48) and P+ 3.2.1 SSS return
+                                 r"Invalid write to 0x00003498, PC = 0x801491e8|"
                                  r"Invalid read from 0x00000020, PC = 0x80145bb8)\.",x,re.I)
                    for x in warnings):
                 (evidence/"desktop-unexpected-warning").touch()

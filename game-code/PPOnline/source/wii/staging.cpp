@@ -1597,7 +1597,7 @@ void stagingTick(unsigned ms) {
     auto& block=PPOM::g_block;
     static unsigned cssFrames;
     if(rematch && desktopFinished && !room.index && menu.inRoom &&
-       block.local.screen==PPOM::SCREEN_ONLINE_CSS && room.nextGame(ms)) {
+       (block.local.screen==PPOM::SCREEN_ONLINE_CSS || block.local.screen==PPOM::SCREEN_ONLINE_BUSY) && room.nextGame(ms)) {
         pendingEnd=cssFrames=0;
         desktopFinished=false;
         gameplayHints=changed=misses=passSent=earlyQueued=earlyTaken=0;

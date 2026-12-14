@@ -39,6 +39,8 @@ public static class HD {
 }
 '@
 Add-Type -ReferencedAssemblies System.Drawing $code
+# Local lab: every test run is muted (owner rule).
+if ($Exe -match "Dolphin" -and $Args -notmatch "DSP.Muted") { $Args = "-C Dolphin.DSP.Muted=True -C Dolphin.DSP.Volume=0 " + $Args }
 $name = "wiitest" + [guid]::NewGuid().ToString("N").Substring(0, 8)
 $desk = [HD]::CreateDesktop($name, [IntPtr]::Zero, [IntPtr]::Zero, 0, 0x10000000, [IntPtr]::Zero)
 if ($desk -eq [IntPtr]::Zero) { "RESULT: FAIL no desktop"; exit 1 }
@@ -49,10 +51,12 @@ if (-not $ok) { "RESULT: FAIL start"; [HD]::CloseDesktop($desk) | Out-Null; exit
 "started pid $($pi.pid) on hidden desktop $name"
 [HD]::CloseHandle($pi.ht) | Out-Null
 try {
-    if ($Args -notmatch '-u "([^"]+)"') { throw "Missing isolated profile" }
-    $logFile = Join-Path $Matches[1] 'Logs/dolphin.log'
+    if ($Args -notmatch '-u (?:"([^"]+)"|(\S+))') { throw "Missing isolated profile" }
+    $profileDir = if ($Matches[1]) { $Matches[1] } else { $Matches[2] }
+    $logFile = Join-Path $profileDir 'Logs/dolphin.log'
     $clock = [Diagnostics.Stopwatch]::StartNew()
     if (($env:BO_HAND_TEST -eq '1' -or $env:BO_INVITE_TEST -eq '1' -or $env:BO_TRAINING_TEST -eq '1') -and $ShotEvery -gt 0) { $ShotEvery = 1 }
+    if ($env:BO_SHOT1 -eq '1' -and $ShotEvery -gt 0) { $ShotEvery = 1 }
     $next = $ShotEvery
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }

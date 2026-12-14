@@ -49,7 +49,8 @@ API int freshHand(char* buf,unsigned n,unsigned index) {
     m.remotePort=1; m.host=false;
     Pick parsed={};
     Offer extra={};
-    return parseRoom(buf,n,m,parsed,&extra,index)==HandMessage &&
+    Control status=parseRoom(buf,n,m,parsed,&extra,index);
+    return (status==HandMessage || status==StateMessage) &&
            !parsed.ready && !extra.haveInit && !extra.configured &&
            parsed.hand.on && parsed.hand.x==101 && parsed.hand.y==100;
 }
@@ -62,6 +63,9 @@ API int inspectRoom(char* buf,unsigned n,unsigned index) {
     Control status=parseRoom(buf,n,m,parsed,&extra,index);
     if(status==HandMessage)
         return parsed.hand.on && !parsed.ready && !extra.configured && !extra.haveInit ? 4 : -1;
+    // A stock host's envelope after Game Set: live, with last game's lock never applied.
+    if(status==StateMessage && !parsed.ready && parsed.css==255 && parsed.kind==255 && parsed.stage==65535)
+        return parsed.hand.on && !extra.configured && !extra.haveInit ? 4 : 5;
     return status==StateMessage && extra.smallPieces?3:status;
 }
 // Synthetic hook confirmations, never compiled into the REL.
@@ -575,7 +579,7 @@ def check_room():
         assert check(current,index)==1
         assert not check(current,index-1)
         assert not check(dict(current,match=index-1),index)
-        assert not check(dict(current,lock=dict(pick,game=index)),index)
+        assert check(dict(current,lock=dict(pick,game=index)),index)==5
         moving=dict(current,lock=dict(pick,game=index),sc=[7,101,100,0])
         assert check(moving,index)==4
         prior=dict(moving,host=True,slot=0,init_match=index-1,init="00"*32)
