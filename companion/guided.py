@@ -10,6 +10,18 @@ import xml.etree.ElementTree as ET
 import snapshots, console_check as check, updates
 from brawl_source import check_sd, describe, scan
 from card import prepare, download
+
+
+def _spanish():
+    """Spanish Windows gets the main setup path in Spanish."""
+    try:
+        import ctypes
+        return ctypes.windll.kernel32.GetUserDefaultUILanguage()&0x3ff==0x0a
+    except Exception:
+        return False
+ES=_spanish()
+def T(en,es):
+    return es if ES else en
 from volumes import cards, verify_volume
 
 def record_failure(stage,exc):
@@ -209,13 +221,15 @@ class Guide:
         return b
     def home(self):
         self.clear()
-        self.line("1   /   Where is Brawl?",20)
-        self.line("Already set up? Open Brawl Online Wii Check on your Wii. Updates download automatically.",10)
-        self.usb_button=self.button("USB drive   /   Set up SD card",lambda:self.select(True),True)
-        self.button("Brawl disc   /   Set up SD card",lambda:self.select(False))
-        self.button("Already paired? Connect to Wii",lambda:self.connect())
-        self.button("Find my game on SD or USB",self.find_game)
-        self.line("Experimental boot test. Online matches and chat are still in development.",10,"#ffd695")
+        self.line(T("1   /   Where is your Brawl?","1   /   ¿Dónde está tu Brawl?"),20)
+        self.usb_button=self.button(T("My Brawl is on a USB drive","Mi Brawl está en un USB"),lambda:self.select(True),True)
+        self.button(T("My Brawl is a disc","Mi Brawl es un disco"),lambda:self.select(False))
+        self.line(T("Project+ goes on your SD card either way. Your USB or disc stays in the Wii.",
+                    "Project+ siempre va en la tarjeta SD. Tu USB o disco se queda en la Wii."),10)
+        self.line(T("Already set up? Open Brawl Online Wii Check on your Wii. Updates download automatically.",
+                    "¿Ya está instalado? Abre Brawl Online Wii Check en tu Wii. Se actualiza solo."),10,"#b4b4b4")
+        self.button(T("Already paired? Connect to Wii","¿Ya emparejado? Conectar a la Wii"),lambda:self.connect())
+        self.button(T("Find my game on SD or USB","Buscar mi juego en SD o USB"),self.find_game)
 
     def prep_game(self):
         source=filedialog.askopenfilename(title="Choose US Brawl - NKit, ISO, RVZ or WBFS")
@@ -296,28 +310,30 @@ class Guide:
         self.clear()
         self.usb=usb
         self.backup.set(True)
-        self.line("2   /   Choose your SD card",18)
-        self.line("Leave Brawl on USB in the Wii. Put only the SD in this PC." if usb else "Leave your disc in the Wii. Put the SD in this PC.")
+        self.line(T("2   /   Choose your SD card","2   /   Elige tu tarjeta SD"),18)
+        self.line(T("Leave the Brawl USB in the Wii. Put only the SD card in this PC.","Deja el USB de Brawl en la Wii. Pon solo la SD en esta PC.") if usb
+                  else T("Leave your disc in the Wii. Put the SD card in this PC.","Deja tu disco en la Wii. Pon la SD en esta PC."))
         self.drives=cards()
         self.choice=ttk.Combobox(self.panel,state="readonly",values=[label for _,label in self.drives])
         self.choice.pack(fill="x",pady=4)
         self.choice.bind("<<ComboboxSelected>>",lambda event:self.backup.set(True))
         if len(self.drives)==1: self.choice.current(0)
-        else: self.choice.set("Choose a card below" if self.drives else "Insert SD, then click Refresh")
+        else: self.choice.set(T("Choose your SD card","Elige tu SD") if self.drives else T("Insert the SD card, then click Refresh","Pon la SD y pulsa Refresh"))
         row=ttk.Frame(self.panel)
         row.pack(fill="x",pady=3)
         ttk.Button(row,text="Refresh",command=lambda:self.select(usb)).pack(side="right")
         ttk.Button(row,text="Browse...",command=self.browse).pack(side="right",padx=4)
         ttk.Label(row,text="Project+ 3.2.1").pack(side="left")
         ttk.Combobox(row,state="readonly",textvariable=self.edition,values=["Lite","Full"],width=8).pack(side="left",padx=8)
-        self.line("New card? Choose Lite. For repair, match the installed edition.",10)
-        ttk.Checkbutton(self.panel,text="Back up SD to this PC first (recommended)",variable=self.backup).pack(anchor="w")
-        ttk.Checkbutton(self.panel,text="Send Wii Check timing results to this PC",variable=self.logs).pack(anchor="w")
-        self.button("Install and pair",self.begin,True)
+        self.line(T("New card? Keep Lite.","¿SD nueva? Deja Lite."),10)
+        ttk.Checkbutton(self.panel,text=T("Back up SD to this PC first (recommended)","Copia de seguridad de la SD primero (recomendado)"),variable=self.backup).pack(anchor="w")
+        self.button(T("Install","Instalar"),self.begin,True)
         actions=ttk.Frame(self.panel)
         actions.pack(fill="x",pady=4)
-        ttk.Button(actions,text="Back",command=self.home).pack(side="left")
-        ttk.Button(actions,text="Repair missing files only",command=lambda:self.begin(True)).pack(side="right")
+        ttk.Button(actions,text=T("Back","Atrás"),command=self.home).pack(side="left")
+        ttk.Button(actions,text=T("Repair missing files only","Solo reparar archivos que faltan"),command=lambda:self.begin(True)).pack(side="right")
+        # Timing results stay available for developers, out of the way of players.
+        ttk.Checkbutton(self.panel,text=T("Send Wii Check timing results to this PC","Enviar resultados de Wii Check a esta PC"),variable=self.logs).pack(anchor="w",pady=(10,0))
     def browse(self):
         folder=filedialog.askdirectory(title="Choose the top of your SD card")
         if not folder: return
