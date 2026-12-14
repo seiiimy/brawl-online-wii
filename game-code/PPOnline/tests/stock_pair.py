@@ -230,7 +230,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                         raise ValueError("training trial requires private GC accounts")
                     (user/"Config/GCPadNew.ini").write_text(
                         "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
-                        "Buttons/A = (timer(180) < 0.04) & (timer(1.5) > 0.85)\nButtons/Start = (timer(180) > 0.14) & (timer(1.75) > 0.90)\n"
+                        "Buttons/A = (timer(1800) < 0.004) & (timer(1.5) > 0.85)\nButtons/Start = (timer(1800) > 0.014) & (timer(1800) < 0.020) & (timer(1.75) > 0.90)\n"
                         "Main Stick/Up = (timer(180) > 0.1) & (timer(2.5) > 0.90)\n",encoding="utf8")
                 if mixed_classic or (classic and i):
                     (user/"Config/WiimoteNew.ini").write_text(
