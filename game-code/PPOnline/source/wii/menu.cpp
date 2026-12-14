@@ -15,9 +15,24 @@ void copyText(unsigned short (&dst)[N],const unsigned short* src) {
     for(unsigned i=0;i<N;i++) dst[i]=src?src[i]:0;
 }
 }
+static bool profileReady(const Identity& id,const char* endpoint) {
+    unsigned char code[16];
+    return id.uid && *id.uid && id.playKey && *id.playKey &&
+           id.version && *id.version && id.engineVersion && *id.engineVersion &&
+           id.game && *id.game && id.displayName && *id.displayName &&
+           id.connectCode && lookupBytes(id.connectCode,code,sizeof(code)) &&
+           endpoint && *endpoint;
+}
+bool Menu::connect(Transport& t,const Identity& id,const char* endpoint,unsigned ms) {
+    if(net || opening || needsClose || !profileReady(id,endpoint)) return false;
+    Phase phase=t.state();
+    if(phase==Searching) return attach(t,id,endpoint);
+    if(phase!=Opening) return false;
+    opening=&t; openedAt=ms; account=&id; lan=endpoint;
+    return true;
+}
 bool Menu::attach(Transport& t,const Identity& id,const char* endpoint) {
-    if(net || t.state()!=Searching || !id.uid || !*id.uid || !id.playKey || !*id.playKey ||
-       !id.connectCode || !id.displayName || !endpoint || !*endpoint) return false;
+    if(net || opening || needsClose || t.state()!=Searching || !profileReady(id,endpoint)) return false;
     lockSeen=0;
     net=&t; account=&id; lan=endpoint;
     ticket=Off; inRoom=needsClose=false;
@@ -29,7 +44,7 @@ void Menu::detach() {
         cancelTicket();
     }
     inRoom=false; needsClose=false;
-    ticket=Off; net=nullptr; account=nullptr; lan=nullptr;
+    ticket=Off; opening=net=nullptr; account=nullptr; lan=nullptr;
 }
 // Match GameBridge v10. Only publish the remote slot, and expire it
 // using the last valid state message, independently of pings or inputs.
@@ -65,6 +80,15 @@ static void publishLocal(PPOM::Local& local,unsigned ms,bool active,bool disconn
 }
 void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
     now=ms;
+    if(opening) {
+        Phase phase=opening->state();
+        if(phase==Searching && ms-openedAt<10000) {
+            auto* bound=opening;
+            opening=nullptr;
+            if(!attach(*bound,*account,lan)) needsClose=true;
+        } else if(phase!=Opening || ms-openedAt>=10000) needsClose=true;
+        if(needsClose) { opening=nullptr; account=nullptr; lan=nullptr; }
+    }
     if(net && !needsClose && ticket!=Off) {
         if(!inRoom) {
             ticket=pollTicket(ms);
@@ -105,7 +129,7 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
     for(auto& b:r.payload) b=0;
     if(req.cmd==PPOM::CMD_GET_ONLINE_STATUS) {
         auto& status=*(PPOM::OnlineStatus*)r.payload;
-        if(account) {
+        if(net && account && !needsClose) {
             status.state=1;
             text(status.name,account->displayName,PPOM::NAME_LEN);
             text(status.code,account->connectCode,PPOM::CODE_LEN);
@@ -123,6 +147,8 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
             unsigned count=0;
             if(q.mode!=PPOM::MODE_DIRECT && q.mode!=PPOM::MODE_UNRANKED)
                 error="Only Direct and Unranked are supported.";
+            else if(opening) error="Network starting. Try again.";
+            else if(!net && needsClose) error="Network unavailable.";
             else if(!account || !net) error="Wii sign-in required.";
             else if(ticket!=Off || needsClose) error="Close the previous session first.";
             else {

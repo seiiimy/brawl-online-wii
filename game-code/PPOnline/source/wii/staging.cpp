@@ -803,6 +803,10 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
                         if(barrier.countdown || barrier.mismatch) break;
                         OSSleepTicks(60750);
                     }
+                    // A late VI may otherwise run multiple game ticks and
+                    // skip frame 119, the only boundary for the first pad.
+                    // Pace the countdown too, before enabling network inputs.
+                    if(barrier.countdown && !barrier.mismatch) boDriveGame=1;
                     OSReport("[BO-Wii] countdown=%u\n",barrier.countdown);
                 }
             }
@@ -943,8 +947,11 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     constexpr bool resuming=false;
 #endif
     if(cfg.version<7 || (last==game && !resuming) || failed) return;
-    if(desktop && !boDriveGame) {
-        if(game!=120 || !desktopStart()) { failed=true; return; }
+    if(desktop && !room.barrier.started) {
+        if(game!=120 || !desktopStart()) {
+            OSReport("[BO-Wii] start boundary failed game=%u tick=%u\n",game,tick);
+            failed=true; return;
+        }
         boDriveGame=1;
     }
     if(!boDriveGame) {
@@ -1311,11 +1318,15 @@ void stagingTick(unsigned ms) {
     }
     if(!udp) return;
     if(udp->state()==Failed) { OSReport("[BO-Wii] bind failed\n"); udp=nullptr; return; }
-    if(!attached && udp->state()==Searching) {
+    if(!attached && !menu.opening && !menu.net && !menu.needsClose) {
         id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
             "0.1.0","dev",cfg.gameKey};
         const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-        attached=menu.attach(*udp,id,((cfg.version>=23 && cfg.version<=26) || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
+        bool accepted=menu.connect(*udp,id,((cfg.version>=23 && cfg.version<=26) || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321",ms);
+        if(!accepted) { OSReport("[BO-Wii] profile or socket unavailable\n"); udp=nullptr; return; }
+    }
+    if(!attached && menu.net==udp) {
+        attached=true;
         startTime=ms;
         OSReport("[BO-Wii] attached=%d\n",attached);
     }

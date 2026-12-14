@@ -619,10 +619,10 @@ index 0000000..3da9897
 +}
 diff --git a/game-code/PPOnline/include/wii/menu.h b/game-code/PPOnline/include/wii/menu.h
 new file mode 100644
-index 0000000..484ae02
+index 0000000..b15fa1e
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/menu.h
-@@ -0,0 +1,19 @@
+@@ -0,0 +1,24 @@
 +#pragma once
 +#include "wii/lobby.h"
 +#include "ppom.h"
@@ -630,6 +630,11 @@ index 0000000..484ae02
 +// Attach only after network startup and account validation. Configuration
 +// is borrowed until detach. The owner must then close and rebind UDP.
 +struct Menu {
++    // The account owner keeps the validated profile alive through detach.
++    // Only expose it to PPOM after the network worker has bound its socket.
++    Transport* opening;
++    unsigned openedAt;
++    bool connect(Transport&,const Identity&,const char*,unsigned ms);
 +    Transport* net;
 +    const Identity* account;
 +    const char* lan;
@@ -3511,10 +3516,10 @@ index 0000000..f45d12e
 +}
 diff --git a/game-code/PPOnline/source/wii/menu.cpp b/game-code/PPOnline/source/wii/menu.cpp
 new file mode 100644
-index 0000000..0b9e829
+index 0000000..6b01c17
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/menu.cpp
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,194 @@
 +#include "wii/menu.h"
 +#include "wii/stage_session.h"
 +namespace wii {
@@ -3532,9 +3537,24 @@ index 0000000..0b9e829
 +    for(unsigned i=0;i<N;i++) dst[i]=src?src[i]:0;
 +}
 +}
++static bool profileReady(const Identity& id,const char* endpoint) {
++    unsigned char code[16];
++    return id.uid && *id.uid && id.playKey && *id.playKey &&
++           id.version && *id.version && id.engineVersion && *id.engineVersion &&
++           id.game && *id.game && id.displayName && *id.displayName &&
++           id.connectCode && lookupBytes(id.connectCode,code,sizeof(code)) &&
++           endpoint && *endpoint;
++}
++bool Menu::connect(Transport& t,const Identity& id,const char* endpoint,unsigned ms) {
++    if(net || opening || needsClose || !profileReady(id,endpoint)) return false;
++    Phase phase=t.state();
++    if(phase==Searching) return attach(t,id,endpoint);
++    if(phase!=Opening) return false;
++    opening=&t; openedAt=ms; account=&id; lan=endpoint;
++    return true;
++}
 +bool Menu::attach(Transport& t,const Identity& id,const char* endpoint) {
-+    if(net || t.state()!=Searching || !id.uid || !*id.uid || !id.playKey || !*id.playKey ||
-+       !id.connectCode || !id.displayName || !endpoint || !*endpoint) return false;
++    if(net || opening || needsClose || t.state()!=Searching || !profileReady(id,endpoint)) return false;
 +    lockSeen=0;
 +    net=&t; account=&id; lan=endpoint;
 +    ticket=Off; inRoom=needsClose=false;
@@ -3546,7 +3566,7 @@ index 0000000..0b9e829
 +        cancelTicket();
 +    }
 +    inRoom=false; needsClose=false;
-+    ticket=Off; net=nullptr; account=nullptr; lan=nullptr;
++    ticket=Off; opening=net=nullptr; account=nullptr; lan=nullptr;
 +}
 +// Match GameBridge v10. Only publish the remote slot, and expire it
 +// using the last valid state message, independently of pings or inputs.
@@ -3582,6 +3602,15 @@ index 0000000..0b9e829
 +}
 +void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
 +    now=ms;
++    if(opening) {
++        Phase phase=opening->state();
++        if(phase==Searching && ms-openedAt<10000) {
++            auto* bound=opening;
++            opening=nullptr;
++            if(!attach(*bound,*account,lan)) needsClose=true;
++        } else if(phase!=Opening || ms-openedAt>=10000) needsClose=true;
++        if(needsClose) { opening=nullptr; account=nullptr; lan=nullptr; }
++    }
 +    if(net && !needsClose && ticket!=Off) {
 +        if(!inRoom) {
 +            ticket=pollTicket(ms);
@@ -3622,7 +3651,7 @@ index 0000000..0b9e829
 +    for(auto& b:r.payload) b=0;
 +    if(req.cmd==PPOM::CMD_GET_ONLINE_STATUS) {
 +        auto& status=*(PPOM::OnlineStatus*)r.payload;
-+        if(account) {
++        if(net && account && !needsClose) {
 +            status.state=1;
 +            text(status.name,account->displayName,PPOM::NAME_LEN);
 +            text(status.code,account->connectCode,PPOM::CODE_LEN);
@@ -3640,6 +3669,8 @@ index 0000000..0b9e829
 +            unsigned count=0;
 +            if(q.mode!=PPOM::MODE_DIRECT && q.mode!=PPOM::MODE_UNRANKED)
 +                error="Only Direct and Unranked are supported.";
++            else if(opening) error="Network starting. Try again.";
++            else if(!net && needsClose) error="Network unavailable.";
 +            else if(!account || !net) error="Wii sign-in required.";
 +            else if(ticket!=Off || needsClose) error="Close the previous session first.";
 +            else {
@@ -4919,10 +4950,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..a47265a
+index 0000000..15429a8
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1430 @@
+@@ -0,0 +1,1441 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
@@ -5728,6 +5759,10 @@ index 0000000..a47265a
 +                        if(barrier.countdown || barrier.mismatch) break;
 +                        OSSleepTicks(60750);
 +                    }
++                    // A late VI may otherwise run multiple game ticks and
++                    // skip frame 119, the only boundary for the first pad.
++                    // Pace the countdown too, before enabling network inputs.
++                    if(barrier.countdown && !barrier.mismatch) boDriveGame=1;
 +                    OSReport("[BO-Wii] countdown=%u\n",barrier.countdown);
 +                }
 +            }
@@ -5868,8 +5903,11 @@ index 0000000..a47265a
 +    constexpr bool resuming=false;
 +#endif
 +    if(cfg.version<7 || (last==game && !resuming) || failed) return;
-+    if(desktop && !boDriveGame) {
-+        if(game!=120 || !desktopStart()) { failed=true; return; }
++    if(desktop && !room.barrier.started) {
++        if(game!=120 || !desktopStart()) {
++            OSReport("[BO-Wii] start boundary failed game=%u tick=%u\n",game,tick);
++            failed=true; return;
++        }
 +        boDriveGame=1;
 +    }
 +    if(!boDriveGame) {
@@ -6236,11 +6274,15 @@ index 0000000..a47265a
 +    }
 +    if(!udp) return;
 +    if(udp->state()==Failed) { OSReport("[BO-Wii] bind failed\n"); udp=nullptr; return; }
-+    if(!attached && udp->state()==Searching) {
++    if(!attached && !menu.opening && !menu.net && !menu.needsClose) {
 +        id={cfg.uid,cfg.key,cfg.selfCode,cfg.seat?"Blue":"Red",
 +            "0.1.0","dev",cfg.gameKey};
 +        const char* relay=cfg.seat?"127.0.0.1:43332":"127.0.0.1:43331";
-+        attached=menu.attach(*udp,id,((cfg.version>=23 && cfg.version<=26) || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321");
++        bool accepted=menu.connect(*udp,id,((cfg.version>=23 && cfg.version<=26) || cfg.version==3 || cfg.version==4 || (cfg.version>=7 && cfg.version<19 && ((cfg.version-7)&2)))?relay:cfg.seat?"127.0.0.1:43322":"127.0.0.1:43321",ms);
++        if(!accepted) { OSReport("[BO-Wii] profile or socket unavailable\n"); udp=nullptr; return; }
++    }
++    if(!attached && menu.net==udp) {
++        attached=true;
 +        startTime=ms;
 +        OSReport("[BO-Wii] attached=%d\n",attached);
 +    }
@@ -12772,10 +12814,10 @@ index 0000000..cf2cb03
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..84887be
+index 0000000..6ec4bd2
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,694 @@
+@@ -0,0 +1,719 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -12999,6 +13041,27 @@ index 0000000..84887be
 +    }
 +    menu.tick(mb,ms,&gameLocal);
 +}
++API int startup(unsigned start,int scenario) {
++    Identity user={"local","test","RED#1","Red","1","dev","Project+"};
++    const char* lan="127.0.0.1:43323";
++    net.set(Opening);
++    if(scenario==4) user.game=nullptr;
++    if(scenario==5) user.connectCode="!";
++    bool accepted=menu.connect(net,user,lan,start);
++    if(scenario>=4) return !accepted && !menu.opening && !menu.net;
++    if(!accepted || menu.connect(net,user,lan,start)) return 0;
++    command(start+1,PPOM::CMD_GET_ONLINE_STATUS);
++    if(mb.resp.payload[0] || menu.net) return 0;
++    if(scenario==0) net.set(Searching);
++    if(scenario==1) net.set(Failed);
++    if(scenario==3) menu.detach();
++    command(start+(scenario==2?10000:2),PPOM::CMD_GET_ONLINE_STATUS);
++    bool ok=!menu.opening && (scenario==0 ?
++        mb.resp.payload[0]==1 && menu.net==&net && !menu.needsClose :
++        !mb.resp.payload[0] && !menu.net && !menu.account && menu.needsClose==(scenario!=3));
++    menu.detach();
++    return ok && !menu.account && !menu.lan && !menu.net && !menu.needsClose;
++}
 +API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan,
 +                  const char* selfCode,const char* peerCode,int unranked) {
 +    opponent=peerCode;
@@ -13118,6 +13181,10 @@ index 0000000..84887be
 +subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib",
 +                "/out:"+str(dll),*objs],check=True)
 +client=c.CDLL(str(dll))
++for start in (0, 1, 0xfffffff0, 0xffffffff):
++    for scenario in range(6):
++        assert client.startup(start,scenario)==1, (start,scenario)
++print("PASS 24 socket startup, cancellation, timeout, invalid profile and clock-wrap cases")
 +loop="127.0.0.1"
 +address=enet.Address(loop.encode(),0)
 +host=enet.Host(address,4,3,0,0)

@@ -5,6 +5,11 @@ namespace wii {
 // Attach only after network startup and account validation. Configuration
 // is borrowed until detach. The owner must then close and rebind UDP.
 struct Menu {
+    // The account owner keeps the validated profile alive through detach.
+    // Only expose it to PPOM after the network worker has bound its socket.
+    Transport* opening;
+    unsigned openedAt;
+    bool connect(Transport&,const Identity&,const char*,unsigned ms);
     Transport* net;
     const Identity* account;
     const char* lan;

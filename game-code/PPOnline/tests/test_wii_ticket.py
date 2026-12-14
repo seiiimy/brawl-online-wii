@@ -221,6 +221,27 @@ static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
     }
     menu.tick(mb,ms,&gameLocal);
 }
+API int startup(unsigned start,int scenario) {
+    Identity user={"local","test","RED#1","Red","1","dev","Project+"};
+    const char* lan="127.0.0.1:43323";
+    net.set(Opening);
+    if(scenario==4) user.game=nullptr;
+    if(scenario==5) user.connectCode="!";
+    bool accepted=menu.connect(net,user,lan,start);
+    if(scenario>=4) return !accepted && !menu.opening && !menu.net;
+    if(!accepted || menu.connect(net,user,lan,start)) return 0;
+    command(start+1,PPOM::CMD_GET_ONLINE_STATUS);
+    if(mb.resp.payload[0] || menu.net) return 0;
+    if(scenario==0) net.set(Searching);
+    if(scenario==1) net.set(Failed);
+    if(scenario==3) menu.detach();
+    command(start+(scenario==2?10000:2),PPOM::CMD_GET_ONLINE_STATUS);
+    bool ok=!menu.opening && (scenario==0 ?
+        mb.resp.payload[0]==1 && menu.net==&net && !menu.needsClose :
+        !mb.resp.payload[0] && !menu.net && !menu.account && menu.needsClose==(scenario!=3));
+    menu.detach();
+    return ok && !menu.account && !menu.lan && !menu.net && !menu.needsClose;
+}
 API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan,
                   const char* selfCode,const char* peerCode,int unranked) {
     opponent=peerCode;
@@ -340,6 +361,10 @@ dll=p/"test.dll"
 subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib",
                 "/out:"+str(dll),*objs],check=True)
 client=c.CDLL(str(dll))
+for start in (0, 1, 0xfffffff0, 0xffffffff):
+    for scenario in range(6):
+        assert client.startup(start,scenario)==1, (start,scenario)
+print("PASS 24 socket startup, cancellation, timeout, invalid profile and clock-wrap cases")
 loop="127.0.0.1"
 address=enet.Address(loop.encode(),0)
 host=enet.Host(address,4,3,0,0)
