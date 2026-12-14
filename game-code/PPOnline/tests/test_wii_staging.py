@@ -70,6 +70,12 @@ with tempfile.TemporaryDirectory(dir=root/"run",prefix="wii-",ignore_cleanup_err
         args={"DISABLE_RATE_LIMITS":"true"} if "--menu-matrix" in sys.argv else {}
         launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184",**args)
         launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
+        if "--player-login" in sys.argv:
+            import os
+            sys.path.insert(0,str(Path(os.environ["BO_COMPANION_DIR"]).resolve(strict=True)))
+            import local_player_login
+            local_player_login.run(s.STAGE)
+            raise SystemExit(0)
         if "--companion-test" in sys.argv or "--check-companion" in sys.argv:
             import os
             sys.path.insert(0,str(Path(os.environ["BO_COMPANION_DIR"]).resolve(strict=True)))

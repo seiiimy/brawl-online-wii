@@ -105,3 +105,27 @@ Pending proof includes a linked isolated account accepted by the service,
 a controlled Direct match and an isolated Unranked pairing using real inputs,
 rollback agreement and return to the menu. Never queue into public matches
 for automated QA. Validate the signed update on a copy before rollout.
+
+## Interactive player login
+
+After steps 1 and 2 above, use the patched native checkout with the staging
+server binaries and dependencies built. In a fresh PowerShell with
+BO_STOCK_DOLPHIN, PPHARNESS_ISO and BO_WII_DISC_IMAGE set to absolute paths, run
+
+```powershell
+powershell.exe -NoProfile -File C:\BrawlLab\port\Test-PlayerLogin.ps1 -Source C:\BrawlLab\native
+```
+
+The wrapper builds a fresh disposable plugin with only a loopback destination
+and diagnostic markers. Never ship that binary. Its source archive lives in
+the printed temporary directory and can be discarded after the run. The
+test boots the normal player path without the scripted staging profile. It
+uses the companion encoder, disposable local email and two sessions. It
+does not use the signed profile installer. A successful run prints
+`PASS interactive plugin login to isolated matchmaking in stock Dolphin`.
+
+Hero's initial run used the same archive and Python test with manual build
+commands. The second used Test-PlayerLogin.ps1 end to end. Both reported
+one UDP bind, auth 17 (Authenticated), accepted, and 120 warnings.
+Warnings are counted separately. No production DNS, public queue, live login
+or real hardware is exercised by this test.

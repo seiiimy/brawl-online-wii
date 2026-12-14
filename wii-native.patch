@@ -13216,10 +13216,10 @@ index 0000000..ecf6dd8
 +print("PASS 100000 pad comparisons, 8192 variant cases, 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..cf2cb03
+index 0000000..7e86e26
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
-@@ -0,0 +1,228 @@
+@@ -0,0 +1,234 @@
 +"""Start an isolated loopback instance of upstream accounts, mm and PostgreSQL.
 +Run from PPOnline under Windows after building the server debug binaries.
 +"""
@@ -13292,6 +13292,12 @@ index 0000000..cf2cb03
 +        args={"DISABLE_RATE_LIMITS":"true"} if "--menu-matrix" in sys.argv else {}
 +        launch("accounts",ACCOUNTS_LISTEN="127.0.0.1:18184",**args)
 +        launch("mm",MM_LISTEN="127.0.0.1:43314",MM_STATUS_LISTEN="127.0.0.1:43315")
++        if "--player-login" in sys.argv:
++            import os
++            sys.path.insert(0,str(Path(os.environ["BO_COMPANION_DIR"]).resolve(strict=True)))
++            import local_player_login
++            local_player_login.run(s.STAGE)
++            raise SystemExit(0)
 +        if "--companion-test" in sys.argv or "--check-companion" in sys.argv:
 +            import os
 +            sys.path.insert(0,str(Path(os.environ["BO_COMPANION_DIR"]).resolve(strict=True)))
