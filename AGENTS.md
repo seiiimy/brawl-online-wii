@@ -27,9 +27,12 @@ Use [USB-PLAY-CHECK.md](USB-PLAY-CHECK.md) for the open physical USB issue.
 
 A failed build leaves the previous release active. If the last GitHub attachment
 step fails after the live check, inspect the service version before retrying.
-Do not regenerate keys or re-upload old checker packages. Game 3 is pinned and
-unchanged. This workflow publishes the Wii checker, not arbitrary plugins, the
-Windows setup executable, or the cloud worker. The current preview tests menus.
+Do not regenerate keys or re-upload old checker packages. Older clients keep Game 3. For a gameplay release put the tested interactive
+player build at gameplay/PPOnline.rel on the shared branch. The same workflow
+signs changed gameplay bytes, publishes them to compatible checkers, and
+compares the live response before creating the release. A source-only change
+does not publish a game. Keep staging builds outside gameplay/. Windows setup
+and cloud worker deployment remain separate. The current preview tests menus.
 Keep Melee and Walter changes out of this repository.
 
 ## On the console

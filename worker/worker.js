@@ -45,11 +45,11 @@ export default {
       const id=Array.from(msg.slice(8,16),b=>b.toString(16).padStart(2,"0")).join("");
       await env.REPORTS.put("report-"+id,JSON.stringify({version,build,count,failures,reason,at:new Date().toISOString()}),{expirationTtl:2592000});
     } else {
-      if(!["BWU1","BWG1"].includes(kind) || msg.slice(16,32).some(Boolean)) return deny();
-      let pack=kind==="BWG1"?game:checker;
-      if(kind==="BWU1" && version>=11 && env.RELEASES) {
+      if(!["BWU1","BWG1","BWG2"].includes(kind) || msg.slice(16,32).some(Boolean)) return deny();
+      let pack=kind==="BWU1"?checker:game;
+      if(((kind==="BWU1" && version>=11) || kind==="BWG2") && env.RELEASES) {
         const store=env.RELEASES.get(env.RELEASES.idFromName("checker-v1"));
-        const res=await store.fetch("https://internal/current");
+        const res=await store.fetch(kind==="BWG2"?"https://internal/game-current":"https://internal/current");
         if(res.status===200) pack=await res.arrayBuffer();
         else if(res.status!==204) return deny();
       }

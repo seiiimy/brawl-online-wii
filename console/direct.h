@@ -77,7 +77,7 @@ static bool request(Byte* msg) {
     stage=7;
     if(len>wire::Max) return false;
     unsigned last=0;
-    const char *item=!memcmp(msg,"BWG1",4)?"Game update":
+    const char *item=!memcmp(msg,"BWG2",4)?"Game update":
         !memcmp(msg,"BWL2",4)?"Launcher update":"Wii Check";
     bool show=len && memcmp(msg,"BWM1",4);
     if(show) ui::progress(0,len+32,last,item);
@@ -94,7 +94,7 @@ static bool request(Byte* msg) {
 }
 static bool pull(bool game,unsigned v) {
     Byte msg[64]={};
-    memcpy(msg,game?"BWG1":"BWU1",4); wire::store(msg+4,v);
+    memcpy(msg,game?"BWG2":"BWU1",4); wire::store(msg+4,v);
     uint64_t t=gettime();
     memcpy(msg+8,&t,8);
     return request(msg);

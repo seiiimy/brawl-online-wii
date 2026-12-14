@@ -13,11 +13,13 @@ assert(allowed({...id,actor_id:"3076363"},120,"test"));
 for(const field of Object.keys(id)) assert(!allowed({...id,[field]:"invalid"},120,"test"),field);
 assert(!allowed(id,401,"test"));
 assert(!allowed(id,120,"other"));
-let row,material,ready;
+let rows={},material,ready;
 const ctx={blockConcurrencyWhile:f=>{ready=f();},storage:{
   get:async()=>material,put:async(k,v)=>{material=v;},
   sql:{exec:(query,version,sha,actor,run,digest,packet)=>{
-    if(query.startsWith("INSERT")) row={version,sha,actor,run,digest,packet};
+    const id=query.match(/(?:VALUES [(]|id=)([12])/ )?.[1];
+    if(query.startsWith("INSERT")) rows[id]={version,sha,actor,run,digest,packet};
+    const row=rows[id];
     return {toArray:()=>row?[row]:[]};
   }}
 }};
@@ -35,4 +37,22 @@ assert.deepEqual(results.map(x=>x.status).sort(),[200,409]);
 const after=new WiiPublisher(ctx);
 await ready;
 assert.equal(after.pub,signer.pub);
-console.log("Publisher identity, serialization, signer persistence and replay checks passed");
+const game=async(v,r)=>after.fetch(new Request("https://internal/game-update",{method:"POST",
+  headers:{"x-build":String(v),"x-sha":id.sha,"x-actor":id.actor_id,"x-run":String(r),"x-digest":"game"},
+  body:new Uint8Array(470000)}));
+assert.equal((await game(5,5)).status,409);
+const response=await game(4,5);
+assert.equal(response.status,200);
+assert.equal((await game(4,6)).status,409);
+assert.equal((await game(5,4)).status,409);
+const bytes=new Uint8Array(await response.arrayBuffer());
+assert.equal(new TextDecoder().decode(bytes.slice(0,4)),"BWG1");
+const signed=new Uint8Array([...bytes.slice(0,8),...bytes.slice(72)]);
+const verify=()=>crypto.subtle.verify({name:"ECDSA",hash:"SHA-256"},after.pair.publicKey,bytes.slice(8,72),signed);
+assert(await verify());
+signed[2]=67;
+assert(!(await verify()));
+assert.equal(rows[1].version,13);
+assert.equal(rows[2].version,4);
+assert.deepEqual(await (await after.fetch(new Request("https://internal/game-current"))).arrayBuffer(),bytes.buffer);
+console.log("Checker and gameplay signing, independent versions, persistence and replay checks passed");

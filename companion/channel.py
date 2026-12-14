@@ -11,7 +11,7 @@ def current(product,*,bridge=False):
     # release is available. Maintainer audits should see the actual live build.
     key=(WORKER/"channel.bin").read_bytes()
     if len(key)!=32: raise ValueError("Missing local channel provisioning")
-    kind={b"BWG1":b"BWG1",b"BWC1":b"BWU1"}[product]
+    kind={b"BWG1":b"BWG1" if bridge else b"BWG2",b"BWC1":b"BWU1"}[product]
     packet=struct.pack(">4sI8s16x",kind,11 if product==b"BWC1" and not bridge else 0,secrets.token_bytes(8))
     req=urllib.request.Request(URL,packet+hmac.digest(key,packet,"sha256"),
         {"User-Agent":"BrawlWii/5","Content-Type":"application/octet-stream","Accept-Encoding":"identity"})
@@ -35,6 +35,8 @@ def publish(game,checker):
     assets={b"BWG1":game.read_bytes(),b"BWC1":checker.read_bytes()}
     if assets[b"BWC1"]!=current(b"BWC1",bridge=True):
         raise ValueError("Leave the original signed bridge intact. Publish new checkers through the shared branch.")
+    if assets[b"BWG1"]!=current(b"BWG1",bridge=True):
+        raise ValueError("Game 3 is the legacy bridge. Publish gameplay on crossplay/input-session.")
     changed=False
     for product,new in assets.items():
         updates.verify(new,product)

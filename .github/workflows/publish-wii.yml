@@ -4,6 +4,7 @@ on:
     branches: [crossplay/input-session]
     paths:
       - 'console/**'
+      - 'gameplay/PPOnline.rel'
       - 'game-code/PPOnline/include/wii/sparse_undo.h'
       - '.github/workflows/publish-wii.yml'
 permissions:
@@ -23,6 +24,8 @@ jobs:
           persist-credentials: false
       - name: Test Seimy's updater, recovery and media handling
         run: |
+          (cd worker && node test_publish.mjs && node test_worker.mjs)
+          python3 -c "from console.hosted import player_asset; player_asset()"
           g++ -std=c++17 console/test_load_method.cpp -o /tmp/method
           /tmp/method
           python3 console/run_update_screen.py

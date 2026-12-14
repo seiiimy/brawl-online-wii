@@ -31,8 +31,8 @@ def authenticated(path,v,data=b""):
           "audience match",claims.get("aud")==audience,"expires in",int(claims["exp"])-int(time.time()))
     return get(BASE+"/release/"+path,data,{"Authorization":"Bearer "+jwt,"X-Build":str(v),"Content-Type":"application/octet-stream"})
 
-def status():
-    info=json.loads(get(BASE+"/release/status"))
+def status(game=False):
+    info=json.loads(get(BASE+("/release/game-status" if game else "/release/status")))
     if bytes.fromhex(info["publicKey"])!=PIN:
         raise SystemExit("Unexpected release key")
     return int(info["version"])
@@ -44,10 +44,10 @@ def current(key,kind,v):
         int.from_bytes(data[16:20],"big")!=len(data)-52 or
         not hmac.compare_digest(data[-32:],hmac.digest(key,data[:-32],"sha256"))):
         raise SystemExit("Invalid live reply")
-    return (b"BWC1" if kind==b"BWU1" else kind)+data[4:8]+data[20:-32]
+    return (b"BWC1" if kind==b"BWU1" else b"BWG1")+data[4:8]+data[20:-32]
 
-def verify(package,version,dol):
-    if len(package)!=len(dol)+72 or package[:8]!=struct.pack(">4sI",b"BWC1",version) or package[72:]!=dol:
+def verify(package,version,dol,product=b"BWC1"):
+    if len(package)!=len(dol)+72 or package[:8]!=struct.pack(">4sI",product,version) or package[72:]!=dol:
         raise SystemExit("Wrong signed build")
     def integer(b):
         b=b.lstrip(bytes(1)) or bytes(1)
@@ -58,6 +58,17 @@ def verify(package,version,dol):
     (out/"sig.der").write_bytes(bytes((48,len(der)))+der)
     subprocess.run(["openssl","dgst","-sha256","-keyform","DER","-verify",out/"pub.der","-signature",out/"sig.der"],
                    input=package[:8]+dol,check=True)
+
+def player_asset():
+    path=Path("gameplay/PPOnline.rel")
+    if path.is_symlink(): raise SystemExit("Expected a regular gameplay file")
+    if not path.exists(): return None
+    data=path.read_bytes()
+    if (not 65536<=len(data)<=1048512 or data[:4]!=bytes.fromhex("00005051") or
+            b"plugins/bo-player.bin" not in data or b"bo-test.bin" in data or
+            b"mm.brawlonline.net" not in data):
+        raise SystemExit("Expected an interactive player build without staging profiles")
+    return data
 
 def main():
     out.mkdir(exist_ok=True)
@@ -74,19 +85,33 @@ def main():
     key=authenticated("config",v)
     if len(key)!=32 or key not in dol or PIN not in dol or not 65536<=len(dol)<=1048512:
         raise SystemExit("Invalid client or missing update configuration")
-    game=current(key,b"BWG1",0)
-    if sha(game)!=GAME: raise SystemExit("Unexpected Game 3 change")
+    legacy=current(key,b"BWG1",0)
+    if sha(legacy)!=GAME: raise SystemExit("Legacy game changed")
+    game=current(key,b"BWG2",0)
+    g=status(True)
+    if g==3:
+        if game!=legacy: raise SystemExit("Initial game mismatch")
+    else:
+        verify(game,g,game[72:],b"BWG1")
+    player=player_asset()
     latest=subprocess.check_output(["gh","api","repos/seiiimy/brawl-online-wii/git/ref/heads/crossplay/input-session","--jq",".object.sha"],text=True).strip()
     if latest!=os.environ["GITHUB_SHA"] or status()!=v-1:
         raise SystemExit("Superseded build. Recheck newest push.")
+    if player is not None and player!=game[72:]:
+        g+=1
+        game=authenticated("game",g,player)
+        verify(game,g,player,b"BWG1")
+        if current(key,b"BWG2",g-1)!=game:
+            raise SystemExit("Gameplay delivery mismatch")
     pack=authenticated("checker",v,dol)
     verify(pack,v,dol)
-    if current(key,b"BWU1",v-1)!=pack or current(key,b"BWG1",0)!=game:
+    if current(key,b"BWU1",v-1)!=pack or current(key,b"BWG1",0)!=legacy or current(key,b"BWG2",0)!=game:
         raise SystemExit("Wii delivery mismatch")
     (out/"checker.bwc").write_bytes(pack)
     (out/"game.bwg").write_bytes(game)
-    print(f"Confirmed live Wii Check {v}, Game 3 unchanged. SHA256 {sha(pack)}")
-    subprocess.run(["gh","release","create",f"wii-321-g3-c{v}","--target",latest,"--prerelease",
-        "--title",f"Wii Check {v} / Game 3","--notes",f"Open Brawl Online Wii Check online. Reopen if prompted. Minus or GameCube L checks again. Game 3 unchanged. Menu test. Source {latest}. Checker SHA256 {sha(pack)}",out/"checker.bwc",out/"game.bwg"],check=True)
+    print(f"Confirmed live Wii Check {v}, Game {g}. SHA256 {sha(pack)}, {sha(game)}")
+    description="Menu test only." if g==3 else "Gameplay preview."
+    subprocess.run(["gh","release","create",f"wii-321-g{g}-c{v}","--target",latest,"--prerelease",
+        "--title",f"Wii Check {v} / Game {g}","--notes",f"Open Brawl Online Wii Check online. Reopen if prompted. Minus or GameCube L checks again. Game {g}. {description} Source {latest}. Checker SHA256 {sha(pack)}. Game SHA256 {sha(game)}",out/"checker.bwc",out/"game.bwg"],check=True)
 
 if __name__=="__main__":main()

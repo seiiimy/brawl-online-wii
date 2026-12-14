@@ -12,7 +12,7 @@ const handler=new Function("crypto","channel","checker","game","launcher","prep"
     return Uint8Array.of(7,8,9);
   });
 let reports=0;
-async function send(kind,version,words=[],bad=false,path="/v1"){
+async function send(kind,version,words=[],bad=false,path="/v1",releases){
   const msg=new Uint8Array(64);
   msg.set(new TextEncoder().encode(kind));
   const view=new DataView(msg.buffer);
@@ -22,7 +22,7 @@ async function send(kind,version,words=[],bad=false,path="/v1"){
   msg.set(new Uint8Array(await webcrypto.subtle.sign("HMAC",key,msg.slice(0,32))),32);
   if(bad)msg[63]^=1;
   const r=await handler.fetch(new Request("https://test.invalid"+path,{method:"POST",headers:{"content-length":"64"},body:msg}),
-    {REPORTS:{put:async()=>{reports++;}}});
+    {RELEASES:releases,REPORTS:{put:async()=>{reports++;}}});
   if(r.status===404)return null;
   if(path==="/prep")return r.status===204?204:[...new Uint8Array(await r.arrayBuffer())];
   assert.equal(r.status,200);
@@ -32,7 +32,14 @@ async function send(kind,version,words=[],bad=false,path="/v1"){
   assert.equal(new DataView(reply.buffer).getUint32(16),reply.length-52);
   return [new DataView(reply.buffer).getUint32(4),...reply.slice(20,-32)];
 }
-for(const kind of ["BWU1","BWG1"]){
+const live={idFromName:x=>x,get:()=>({fetch:async url=>{
+  assert.equal(url,"https://internal/game-current");
+  return new Response(Uint8Array.of(66,87,71,49,0,0,0,8,11,22));
+}})};
+assert.deepEqual(await send("BWG2",7,[],false,"/v1",live),[8,11,22]);
+assert.deepEqual(await send("BWG2",8,[],false,"/v1",live),[8]);
+assert.deepEqual(await send("BWG1",6,[],false,"/v1",live),[7,42,43]);
+for(const kind of ["BWU1","BWG1","BWG2"]){
   assert.deepEqual(await send(kind,6),[7,42,43]);
   assert.deepEqual(await send(kind,7),[7]);
   assert.deepEqual(await send(kind,9),[7]);

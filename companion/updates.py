@@ -27,7 +27,7 @@ def verify_signature(data):
     try:
         if lib.BCryptOpenAlgorithmProvider(ctypes.byref(alg),"ECDSA_P256",None,0):
             raise ValueError("Windows signature provider unavailable")
-        blob=b"ECS1\x20\0\0\0"+(HOSTED if data[:4]==b"BWC1" and v>=12 else PIN)
+        blob=b"ECS1\x20\0\0\0"+(HOSTED if (data[:4]==b"BWC1" and v>=12) or (data[:4]==b"BWG1" and v>=4) else PIN)
         if lib.BCryptImportKeyPair(alg,None,"ECCPUBLICBLOB",ctypes.byref(key),blob,len(blob),0):
             raise ValueError("Invalid public key")
         if lib.BCryptVerifySignature(key,None,h,len(h),data[8:72],64,0):
