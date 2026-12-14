@@ -24,6 +24,16 @@ def T(en,es):
     return es if ES else en
 from volumes import cards, verify_volume
 
+GAME_DRIVE=("This is the drive with your Brawl game. Leave it in the Wii. Put your SD card in this PC and choose it.",
+            "Esta es la unidad con tu juego Brawl. Déjala en la Wii. Pon tu tarjeta SD en la PC y elígela.")
+
+def has_game(root):
+    """A drive that already holds a Brawl image is the game drive, not the SD to set up."""
+    try:
+        return bool(scan(root)) or (Path(root)/"wbfs").exists()
+    except OSError:
+        return False
+
 def record_failure(stage,exc):
     # Never persist arbitrary exception messages, filenames or pairing data.
     path=check.BASE.parent/"setup.log"
@@ -56,9 +66,9 @@ def validate_target(root,expected,usb):
     verify_volume(root,expected)
     if root!=Path(root.anchor) or not expected or expected.filesystem!="FAT32":
         raise ValueError("Choose the top of a FAT32 SD card. Use More options for a staging folder.")
+    if has_game(root):
+        raise ValueError(T(*GAME_DRIVE))
     check_sd(root)
-    if (root/"wbfs").exists():
-        raise ValueError("This looks like a USB game drive. Leave it alone and select your SD card.")
     if (root/"Project+/NETPLAY.GCT").exists():
         raise ValueError("This is a Dolphin card. Choose a separate Wii SD card.")
     snapshots.check_card(root)
@@ -313,7 +323,11 @@ class Guide:
         self.line(T("2   /   Choose your SD card","2   /   Elige tu tarjeta SD"),18)
         self.line(T("Leave the Brawl USB in the Wii. Put only the SD card in this PC.","Deja el USB de Brawl en la Wii. Pon solo la SD en esta PC.") if usb
                   else T("Leave your disc in the Wii. Put the SD card in this PC.","Deja tu disco en la Wii. Pon la SD en esta PC."))
-        self.drives=cards()
+        found=cards()
+        self.drives=[(v,label) for v,label in found if not has_game(v.root)]
+        if len(found)>len(self.drives):
+            self.line(T("Your Brawl game drive is hidden from this list. Leave it in the Wii.",
+                        "Tu unidad con Brawl no aparece en la lista. Déjala en la Wii."),10,"#ffd695")
         self.choice=ttk.Combobox(self.panel,state="readonly",values=[label for _,label in self.drives])
         self.choice.pack(fill="x",pady=4)
         self.choice.bind("<<ComboboxSelected>>",lambda event:self.backup.set(True))
