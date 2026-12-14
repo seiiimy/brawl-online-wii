@@ -1,0 +1,477 @@
+[
+  {
+    "trial": "hands18-direct",
+    "wiiSHA256": "8d46cbe33a2662eaf2386c1884f64918fa6ea329d6a8cc06cc2ff17e3be23818",
+    "pcSHA256": "c5ce152f2762fe2b0e0372e82803a46652bfaaaba31ab4f600c89f7b25209922",
+    "exitCode": 0,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 2,
+    "gameSet": true,
+    "history": true,
+    "sessions": true,
+    "sampleAgreement": true,
+    "games": [
+      {
+        "fighterChecks": 2996,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1500,
+        "replayed": 9
+      },
+      {
+        "fighterChecks": 3332,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1668,
+        "replayed": 6
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": true,
+      "accountThroughResults": true,
+      "strictMatrixPassed": false
+    }
+  },
+  {
+    "trial": "hands20-direct",
+    "wiiSHA256": "0861cb0905ffcb81a80a0600a6d0a4f89151a32707352e034ca676e335cb54da",
+    "pcSHA256": "d2b2eb05f1cffb642288979c653bc82fbb22a6253abbf0ada4eb39cd6a99bc8c",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 1,
+    "gameSet": true,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [
+      {
+        "fighterChecks": 2920,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1462,
+        "replayed": 3
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false,
+      "handMotion": [
+        {
+          "received": 19,
+          "drawn": 0,
+          "moved": false
+        },
+        {
+          "received": 0,
+          "drawn": 0,
+          "moved": false
+        }
+      ]
+    }
+  },
+  {
+    "trial": "hands20-unranked",
+    "wiiSHA256": "0861cb0905ffcb81a80a0600a6d0a4f89151a32707352e034ca676e335cb54da",
+    "pcSHA256": "d2b2eb05f1cffb642288979c653bc82fbb22a6253abbf0ada4eb39cd6a99bc8c",
+    "exitCode": 0,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 2,
+    "gameSet": true,
+    "history": true,
+    "sessions": true,
+    "sampleAgreement": true,
+    "games": [
+      {
+        "fighterChecks": 2960,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1482,
+        "replayed": 8
+      },
+      {
+        "fighterChecks": 3094,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1549,
+        "replayed": 5
+      }
+    ],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": true,
+      "accountThroughResults": true,
+      "strictMatrixPassed": false,
+      "handMotion": [
+        {
+          "received": 0,
+          "drawn": 0,
+          "moved": false
+        },
+        {
+          "received": 1,
+          "drawn": 1,
+          "moved": false
+        }
+      ]
+    }
+  },
+  {
+    "trial": "hands21-direct",
+    "wiiSHA256": "f54407c9553bd6fd07adebae1d1e141fee54b20854f6f4245ffb901af7ba9b78",
+    "pcSHA256": "d2b2eb05f1cffb642288979c653bc82fbb22a6253abbf0ada4eb39cd6a99bc8c",
+    "exitCode": 0,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 2,
+    "gameSet": true,
+    "history": true,
+    "sessions": true,
+    "sampleAgreement": true,
+    "games": [
+      {
+        "fighterChecks": 2810,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1407,
+        "replayed": null
+      },
+      {
+        "fighterChecks": 3196,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1600,
+        "replayed": 2
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false,
+      "handMotion": [
+        {
+          "received": 17,
+          "drawn": 54,
+          "moved": true
+        },
+        {
+          "received": 0,
+          "drawn": 0,
+          "moved": false
+        }
+      ]
+    }
+  },
+  {
+    "trial": "hands21-unranked",
+    "wiiSHA256": "f54407c9553bd6fd07adebae1d1e141fee54b20854f6f4245ffb901af7ba9b78",
+    "pcSHA256": "d2b2eb05f1cffb642288979c653bc82fbb22a6253abbf0ada4eb39cd6a99bc8c",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 1,
+    "gameSet": false,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  {
+    "trial": "hands23-direct",
+    "wiiSHA256": "cd700d7c182b66467701a293b8e2aa7947835f09943a4b2b897d4b416077c094",
+    "pcSHA256": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": true,
+    "starts": 0,
+    "gameSet": false,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": false,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false,
+      "handMotion": [
+        {
+          "received": 1,
+          "drawn": 0,
+          "moved": false
+        }
+      ]
+    }
+  },
+  {
+    "trial": "hands23-unranked",
+    "wiiSHA256": "cd700d7c182b66467701a293b8e2aa7947835f09943a4b2b897d4b416077c094",
+    "pcSHA256": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": true,
+    "starts": 0,
+    "gameSet": false,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": false,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  {
+    "trial": "hands24-direct",
+    "wiiSHA256": "e7680b60ca3429eb5bf5eb7e7c4183fe3857a14452277446b0c486b35cef41c9",
+    "pcSHA256": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 2,
+    "gameSet": true,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [
+      {
+        "fighterChecks": 4236,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 2120,
+        "replayed": 11
+      },
+      {
+        "fighterChecks": 6294,
+        "differences": 3,
+        "rngDifferences": 0,
+        "pads": 3149,
+        "replayed": 18
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false,
+      "handMotion": [
+        {
+          "received": 18,
+          "drawn": 54,
+          "moved": true
+        },
+        {
+          "received": 0,
+          "drawn": 0,
+          "moved": false
+        }
+      ]
+    }
+  },
+  {
+    "trial": "hands26-direct",
+    "wiiSHA256": "642d74fe7ea26be9c554c8c87ef6e4db63ebd35e40cb5f138e6ee4e7c603b7a6",
+    "pcSHA256": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+    "exitCode": 0,
+    "passed": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 2,
+    "gameSet": true,
+    "history": true,
+    "sessions": true,
+    "sampleAgreement": true,
+    "games": [
+      {
+        "fighterChecks": 3550,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1777,
+        "replayed": 2
+      },
+      {
+        "fighterChecks": 3140,
+        "differences": 0,
+        "rngDifferences": 0,
+        "pads": 1572,
+        "replayed": 5
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": true,
+      "accountThroughResults": true,
+      "strictMatrixPassed": false,
+      "handMotion": [
+        {
+          "received": 16,
+          "drawn": 49,
+          "moved": true
+        },
+        {
+          "received": 0,
+          "drawn": 0,
+          "moved": false
+        }
+      ]
+    }
+  },
+  {
+    "trial": "training25-unranked",
+    "wiiSHA256": "f29a52ec2b0741234608ae5f7b09322c5fed61d0a83c2f3a34aa67839bae1515",
+    "pcSHA256": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 3,
+    "wiiWarnings": 0,
+    "nativeFault": false,
+    "starts": 0,
+    "gameSet": false,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 1,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": false,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  {
+    "trial": "training27-unranked",
+    "wiiSHA256": "f29a52ec2b0741234608ae5f7b09322c5fed61d0a83c2f3a34aa67839bae1515",
+    "pcSHA256": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 3,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 0,
+    "gameSet": false,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 1,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  {
+    "trial": "training29-unranked",
+    "wiiSHA256": "5c10be32ecd6fe81b9bb0861da61fd0c6dbca56f2daff3e85d3770282dda9a1b",
+    "pcSHA256": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 6,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 0,
+    "gameSet": false,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 1,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  {
+    "trial": "training30-unranked",
+    "wiiSHA256": "1e578e81df7cf50cb6bf65f688e1c7d22adcca29bec9470d2411ba30c4b06dd7",
+    "pcSHA256": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "exitCode": 1,
+    "passed": false,
+    "desktopWarningCount": 2,
+    "wiiWarnings": 120,
+    "nativeFault": false,
+    "starts": 0,
+    "gameSet": false,
+    "history": false,
+    "sessions": false,
+    "sampleAgreement": false,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 1,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  }
+]

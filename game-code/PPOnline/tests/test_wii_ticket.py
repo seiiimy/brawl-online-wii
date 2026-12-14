@@ -36,6 +36,23 @@ API int inspectStart(char* buf,unsigned n) {
     static StartData data;
     return readStart(buf,n,data)?int(data.count):0;
 }
+API int inspectPointer(char* buf,unsigned n,int x,int y) {
+    Match m={}; m.remotePort=2; m.host=true;
+    Pick parsed={};
+    if(parseRoom(buf,n,m,parsed)!=StateMessage) return -1;
+    auto& p=parsed.hand;
+    if(!p.on) return 0;
+    return p.x==x && p.y==y?1:-2;
+}
+API int freshHand(char* buf,unsigned n,unsigned index) {
+    Match m={};
+    m.remotePort=1; m.host=false;
+    Pick parsed={};
+    Offer extra={};
+    return parseRoom(buf,n,m,parsed,&extra,index)==HandMessage &&
+           !parsed.ready && !extra.haveInit && !extra.configured &&
+           parsed.hand.on && parsed.hand.x==101 && parsed.hand.y==100;
+}
 API int inspectRoom(char* buf,unsigned n,unsigned index) {
     Match m={};
     m.remotePort=2;
@@ -43,6 +60,8 @@ API int inspectRoom(char* buf,unsigned n,unsigned index) {
     Pick parsed={};
     Offer extra={};
     Control status=parseRoom(buf,n,m,parsed,&extra,index);
+    if(status==HandMessage)
+        return parsed.hand.on && !parsed.ready && !extra.configured && !extra.haveInit ? 4 : -1;
     return status==StateMessage && extra.smallPieces?3:status;
 }
 // Synthetic hook confirmations, never compiled into the REL.
@@ -130,20 +149,23 @@ API int rematchTimer(unsigned now) {
         && test.step(now+7199)==Present && test.step(now+7200)==Silent;
 }
 API int room(unsigned now) { return lobby.step(now); }
+static PPOM::Local gameLocal;
 API int pick(unsigned kind) {
-    static PPOM::Local local;
-    static unsigned seen;
+    auto& local=gameLocal;
     auto& b=local.lockIn;
     ++b.seq;
     b.ready=1; b.game=1; b.cssChar=kind; b.charKind=kind; b.costume=2;
     b.stagePick=0x41; b.asl=4; local.lockAslHigh=1;
     local.lockPad=8;
-    if(selectFromGame(lobby,local,seen)) return 0;
+    static PPOM::Mailbox idle={};
+    menu.tick(idle,menu.now,&local);
+    if(menu.lockSeen==b.seq) return 0;
     local.lockPad=blue?7:3;
-    return selectFromGame(lobby,local,seen) && !selectFromGame(lobby,local,seen);
+    menu.tick(idle,menu.now,&local);
+    return menu.lockSeen==b.seq && lobby.local.ready && lobby.local.kind==kind;
 }
 API int remoteKind() {
-    return lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&
+    return gameLocal.remoteReady && lobby.remote.stage==0x41 && lobby.remote.asl==0x104 &&
       lobby.remote.controls[59]==!blue && lobby.remote.costume==2 ? (int)lobby.remote.kind : -1;
 }
 API unsigned token() { return ticketResult()->localToken; }
@@ -164,7 +186,24 @@ API int begin(unsigned ms, unsigned local, unsigned remote, int mode, const char
     return beginTicket(net,ms,id,(Request)mode,lan,code,count);
 }
 static PPOM::Mailbox mb;
+API void pointerMode(int mode) {
+    gameLocal.ownCursor={};
+    if(mode==1) gameLocal.ownCursor={1,7,255,0,-4200,4096};
+    if(mode>=3) lobby.moveHand(true, (blue?1.f:-1.f)*(mode-12),mode-15.f);
+    else lobby.moveHand(mode==2,blue?12.5f:-20.f,blue?-10.f:9.f);
+}
+API int pointerSeen(unsigned ms,int mode) {
+    const auto& c=gameLocal.cursors[lobby.match.remotePort-1];
+    if(gameLocal.cursors[lobby.match.localPort-1].state) return -1;
+    if(mode==1) return c.state==1 && c.page==7 && c.turns==255 && c.x==-4096 && c.y==4096;
+    if(mode>=3) return !c.state && lobby.visibleHand(ms)
+        && lobby.remote.hand.x==(blue?-64:64)*(mode-12) && lobby.remote.hand.y==64*(mode-15);
+    if(mode==2) return !c.state && lobby.visibleHand(ms) && !lobby.visibleHand(lobby.stateAt+1000)
+        && lobby.remote.hand.x==(blue?-1280:800) && lobby.remote.hand.y==(blue?576:-640);
+    return !c.state && !lobby.visibleHand(ms);
+}
 static Identity profile;
+static const char* opponent;
 static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
     mb.respSeen=mb.respCount;
     auto& req=mb.req[mb.reqWrite%PPOM::REQ_SLOTS];
@@ -173,26 +212,91 @@ static void command(unsigned ms,unsigned cmd,unsigned mode=0) {
     if(cmd==PPOM::CMD_FIND_OPPONENT) {
         auto& q=*(PPOM::FindOpponent*)req.payload;
         q.mode=mode;
-        const char* code=blue?"RED#1":"BLUE#1";
-        for(int i=0;i<PPOM::CODE_LEN;++i) q.code[i]=*code?*code++:0;
+        const char* code=opponent;
+        for(int i=0;i<PPOM::CODE_LEN;++i) {
+            unsigned ch=*code?*code++:0;
+            if(blue && ch>='A' && ch<='Z') ch+='a'-'A';
+            q.code[i]=ch && blue?ch+0xfee0:ch;
+        }
     }
-    menu.tick(mb,ms);
+    menu.tick(mb,ms,&gameLocal);
 }
-API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan) {
+API int inviteRoute(const char* code,int direct) {
+    static PPOM::Local seat;
+    seat.directNumber=99; seat.directJoin=255; seat.seq=10;
+    for(auto& c:seat.directPrefix)c='Z';
+    bool ok=queueInvite(seat,direct?Direct:Unranked,code);
+    if(!ok) return seat.directJoin==255 && seat.seq==10 && seat.directNumber==99 &&
+        seat.directPrefix[0]=='Z' ? 0 : -1;
+    if(seat.directJoin!=0 || seat.seq!=11) return -1;
+    for(unsigned i=0;i<4;i++) {
+        char expected=direct && *code!='#'?*code++:0;
+        if(seat.directPrefix[i]!=expected) return -1;
+    }
+    return seat.directNumber;
+}
+API int startup(unsigned start,int scenario) {
+    Identity user={"local","test","RED#1","Red","1","dev","Project+"};
+    const char* lan="127.0.0.1:43323";
+    net.set(Opening);
+    if(scenario==4) user.game=nullptr;
+    if(scenario==5) user.connectCode="!";
+    bool accepted=menu.connect(net,user,lan,start);
+    if(scenario>=4) return !accepted && !menu.opening && !menu.net;
+    if(!accepted || menu.connect(net,user,lan,start)) return 0;
+    command(start+1,PPOM::CMD_GET_ONLINE_STATUS);
+    if(mb.resp.payload[0] || menu.net) return 0;
+    if(scenario==0) net.set(Searching);
+    if(scenario==1) net.set(Failed);
+    if(scenario==3) menu.detach();
+    command(start+(scenario==2?10000:2),PPOM::CMD_GET_ONLINE_STATUS);
+    bool ok=!menu.opening && (scenario==0 ?
+        mb.resp.payload[0]==1 && menu.net==&net && !menu.needsClose :
+        !mb.resp.payload[0] && !menu.net && !menu.account && menu.needsClose==(scenario!=3));
+    menu.detach();
+    return ok && !menu.account && !menu.lan && !menu.net && !menu.needsClose;
+}
+API int menuStart(unsigned local,unsigned remote,const char* uid,const char* key,const char* lan,
+                  const char* selfCode,const char* peerCode,int unranked) {
+    opponent=peerCode;
     net.tx.head=net.tx.tail=net.rx.head=net.rx.tail=0;
     net.server={0x7f000001,(unsigned short)remote};
     net.port=(unsigned short)local;
     net.set(Searching);
     command(100,PPOM::CMD_GET_ONLINE_STATUS);
     if(mb.resp.payload[0]!=0) return -1;
-    profile={uid,key,blue?"BLUE#1":"RED#1",blue?"Blue":"Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
+    profile={uid,key,selfCode,blue?"Blue":"Red","0.1.0","dev","Project+:00000000000000000000000000000000"};
     if(!menu.attach(net,profile,lan)) return -2;
     command(100,PPOM::CMD_GET_ONLINE_STATUS);
     if(mb.resp.payload[0]!=1) return -3;
     command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_RANKED);
     if(mb.resp.payload[0]!=PPOM::MM_ERROR || net.tx.front() || menu.ticket!=Off) return -4;
-    command(100,PPOM::CMD_FIND_OPPONENT,PPOM::MODE_DIRECT);
+    command(100,PPOM::CMD_FIND_OPPONENT,unranked?PPOM::MODE_UNRANKED:PPOM::MODE_DIRECT);
     return mb.resp.cmd==PPOM::CMD_GET_MATCH_STATE && mb.resp.payload[0]==PPOM::MM_MATCHMAKING;
+}
+// ticket.cpp uses the emulator arena in this test. Lobby packets must
+// never overwrite the private rollback journal, even when fragmented.
+namespace wii { unsigned char* journalStorage(unsigned); char* roomScratch(unsigned); }
+API int separateStorage() {
+    auto journal=wii::journalStorage(17284);
+    auto wire=wii::roomScratch(16386);
+    if(!journal || !wire || wii::journalStorage(32768) || wii::roomScratch(32768)) return 0;
+    return journal+17284<=reinterpret_cast<unsigned char*>(wire);
+}
+API int peerMatches(const char* name,const char* code) {
+    const auto& s=*(const PPOM::MatchState*)mb.resp.payload;
+    if(!gameLocal.seq || gameLocal.state!=PPOM::LS_CONNECTED ||
+       gameLocal.localPort+1!=lobby.match.localPort || gameLocal.disconnected) return 0;
+    if(s.mmState!=PPOM::MM_CONNECTION_SUCCESS || s.role!=(lobby.match.host?1:2)) return 0;
+    for(unsigned i=0;i<PPOM::NAME_LEN;++i) {
+        if(s.peerName[i]!=gameLocal.peerName[i] || s.peerName[i]!=*name) return 0;
+        if(*name) ++name;
+    }
+    for(unsigned i=0;i<PPOM::CODE_LEN;++i) {
+        if(s.peerCode[i]!=*code) return 0;
+        if(*code) ++code;
+    }
+    return 1;
 }
 API int menuTick(unsigned now) {
     command(now,PPOM::CMD_GET_MATCH_STATE);
@@ -239,6 +343,11 @@ API int parse(char* buf,unsigned n) {
     Match match;
     return parseReply(buf,n,InQueue,"red",match);
 }
+API int peerUnit(char* buf,unsigned n,unsigned index) {
+    Match m={};
+    if(parseReply(buf,n,InQueue,"red",m)!=Matched || index>=25) return -1;
+    return index<16?m.peerName[index]:m.peerCode[index-16];
+}
 """)
 runtime=p/"memory.c"
 runtime.write_text("""
@@ -258,6 +367,7 @@ objs=[]
 for f in [wrapper,runtime,*units]:
     obj=p/(f.stem+".obj")
     subprocess.run([bin_dir/"clang.exe","--target=x86_64-pc-windows-msvc","-U_WIN32","-DWII_TEST_MMCLIENT",
+        "-DWII_TEST_ARENA",
         "-O2","-fno-builtin","-fno-stack-protector","-Iinclude/wii/compat","-Iinclude","-I"+str(p),
         "-I"+str(lib/"include"),"-c",f,"-o",obj],check=True)
     objs.append(obj)
@@ -265,6 +375,19 @@ dll=p/"test.dll"
 subprocess.run([bin_dir/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib",
                 "/out:"+str(dll),*objs],check=True)
 client=c.CDLL(str(dll))
+assert client.inviteRoute(None,0)==1
+assert client.inviteRoute(b"AB#1",0)==0
+for prefix in ("AB","ABC","ABCD"):
+    for number in (1,9,10,99,100,999,1000,9999):
+        code=f"{prefix}#{number}".encode()
+        assert client.inviteRoute(code,1)==(number if len(code)<=8 else 0)
+for code in (None,b"",b"X#2",b"ABCDE#2",b"AB#",b"AB#0",b"AB#01",b"AB#10000",b"ab#1",b"AB#1!"):
+    assert client.inviteRoute(code,1)==0
+print("PASS 36 Direct invite and Unranked queue cases")
+for start in (0, 1, 0xfffffff0, 0xffffffff):
+    for scenario in range(6):
+        assert client.startup(start,scenario)==1, (start,scenario)
+print("PASS 24 socket startup, cancellation, timeout, invalid profile and clock-wrap cases")
 loop="127.0.0.1"
 address=enet.Address(loop.encode(),0)
 host=enet.Host(address,4,3,0,0)
@@ -283,6 +406,17 @@ def parse(obj):
     raw=data(obj) if isinstance(obj,dict) else obj
     return client.parse(raw,len(raw))
 assert parse(match)==5
+for ascii_only in (True,False):
+    for name,expected in [("Ren\u00e9\u30a2","Ren\u00e9\u30a2"),("A\U0001f4a5B","A?B"),
+                          ('a"b\\c','a"b\\c'),("A\nB","A?B"),("a"*30,"a"*15),("","")]:
+        for reverse in (False,True):
+            pair=[dict(players[0],displayName=name,connectCode="BLUE#123"),
+                  dict(players[1],displayName="local",connectCode="RED#1")]
+            raw=json.dumps(dict(match,players=pair[::-1] if reverse else pair),
+                           ensure_ascii=ascii_only,separators=(",",":")).encode()
+            got=[client.peerUnit(raw,len(raw),i) for i in range(25)]
+            assert got==list(map(ord,expected.ljust(16,"\0")+"BLUE#123\0")),got
+print("PASS 24 peer labels across seat order, raw UTF-8 and JSON escapes")
 for bad in [dict(match,players=players[:1]),dict(match,players=players*2),
             dict(match,players=[dict(players[0],isLocalPlayer=True),players[1]]),
             dict(match,players=[players[0],dict(players[1],uid="alien")]),
@@ -426,12 +560,31 @@ def check_room():
         raw=data(obj)
         return client.inspectRoom(raw,len(raw),index)
     assert check(message)==1
+    for step in range(8193):
+        x=step-4096
+        y=(step*37)%8193-4096
+        raw=data(dict(message,wii_css=[1,x,y,0]))
+        assert client.inspectPointer(raw,len(raw),x,y)==1
+    for value in (None,[],[1,0],[2,0,0,0],[1,-4097,0,0],[1,0,4097,0],
+                  [1,1,0,1],[1,False,0,0],[1,0,0,0,1],{"x":1}):
+        raw=data(dict(message,wii_css=value))
+        assert client.inspectPointer(raw,len(raw),0,0)==0
+    print("PASS 8193 hand positions and 10 unsupported pointer messages with valid picks")
     for index in range(1,255):
         current=dict(message,match=index,lock=dict(pick,game=index+1))
         assert check(current,index)==1
         assert not check(current,index-1)
         assert not check(dict(current,match=index-1),index)
         assert not check(dict(current,lock=dict(pick,game=index)),index)
+        moving=dict(current,lock=dict(pick,game=index),sc=[7,101,100,0])
+        assert check(moving,index)==4
+        prior=dict(moving,host=True,slot=0,init_match=index-1,init="00"*32)
+        raw=data(prior)
+        assert client.freshHand(raw,len(raw),index)==1
+        for bad in (dict(prior,slot=1),dict(prior,match=index-1),dict(prior,sc=[0,101,100,0])):
+            raw=data(bad)
+            assert not client.freshHand(raw,len(raw),index)
+        assert not check(dict(moving,match=index-1),index)
         assert not check(dict(current,init_match=index-1),index)
     print("PASS rematch indices 1..254 reject stale matches, locks and init blocks")
     assert check(dict(message,sp=0))==1
@@ -472,11 +625,14 @@ def check_start():
 
 check_start()
 
-def two_peers(red,blue,mm_port):
+def two_peers(red,blue,mm_port,unranked=False):
     import shutil
-    second=p/"second.dll"
-    shutil.copyfile(dll,second)
-    clients=[client,c.CDLL(str(second))]
+    # A fresh pair of native modules resets all static game and transport state.
+    clients=[]
+    for side in ("red","blue"):
+        instance=p/(side+str(time.monotonic_ns())+".dll")
+        shutil.copyfile(dll,instance)
+        clients.append(c.CDLL(str(instance)))
     clients[1].setBlue()
     with socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as a, socket.socket(socket.AF_INET,socket.SOCK_DGRAM) as b:
         sockets=[a,b]
@@ -489,11 +645,15 @@ def two_peers(red,blue,mm_port):
             sock.setblocking(False)
             port=sock.getsockname()[1]
             identities.append((user["uid"].encode(),user["playKey"].encode(),f"127.0.0.1:{port}".encode()))
-            assert cl.menuStart(port,mm_port,*identities[-1])==1
+            peer=blue if user is red else red
+            identities[-1]+=(user["connectCode"].encode(),peer["connectCode"].encode())
+            assert cl.menuStart(port,mm_port,*identities[-1],int(unranked))==1
         dest=[mm_port,mm_port]
         room=[None,None]
         start=time.monotonic()
         selected=leaving=False
+        hand_wire=[False,False]
+        cursor_modes=[1,2,*range(3,23),0]
         lost=[False,False]
         dropped=[False,False]
         frame=0
@@ -522,6 +682,13 @@ def two_peers(red,blue,mm_port):
                             messages[i]+=1
                             assert obj["match"]==0 and obj["v"]==1
                             assert len(obj["lock"]["pv"])==120
+                            assert "wii_css" not in obj
+                            if "sc" in obj:
+                                page,x,y,turns=obj["sc"]
+                                assert page==7 and turns in (0,255)
+                                if not turns:
+                                    assert abs(x)<=4096 and abs(y)<=4096
+                                    hand_wire[i]=True
                             if not lost[i]:
                                 lost[i]=True
                                 continue
@@ -531,6 +698,15 @@ def two_peers(red,blue,mm_port):
                     except BlockingIOError: break
                     if src==(loop,dest[i]): assert cl.writeRx(payload,len(payload))
             if room==[1,1] and not selected:
+                for cl,peer in zip(clients,(blue,red)):
+                    assert cl.peerMatches(peer["displayName"].encode(),peer["connectCode"].encode())
+                assert all(cl.separateStorage() for cl in clients)
+                if cursor_modes:
+                    mode=cursor_modes[0]
+                    for cl in clients: cl.pointerMode(mode)
+                    if all(cl.pointerSeen(now,mode)==1 for cl in clients): cursor_modes.pop(0)
+                    continue
+                assert all(hand_wire)
                 assert clients[0].matchId()==clients[1].matchId()
                 assert not clients[0].pick(0x2c)
                 assert clients[0].pick(3) and clients[1].pick(7)
@@ -563,4 +739,4 @@ def two_peers(red,blue,mm_port):
         clients[1].clearRx()  # discard duplicate leave packets for isolated timeout check
         assert clients[1].startRoom(now) and clients[1].room(now+7200)==4
         for cl in clients: cl.cancel()
-        print("PASS two clients: Direct, simultaneous ENet, raw UDP, ping/pong, lost state, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, PPOM, 120 frames with packet loss, leave")
+        print("PASS two clients:", "Unranked" if unranked else "Direct", "simultaneous ENet, raw UDP, ping/pong, lost state, stage and 21 CSS positions, clear, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, PPOM, 120 frames with packet loss, leave")

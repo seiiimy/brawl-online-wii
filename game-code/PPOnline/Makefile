@@ -56,9 +56,27 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
 CXXFLAGS	:= $(CCFLAGS)
 ifeq ($(WII_NATIVE),1)
-dol_calls.o online.o: CXXFLAGS += -DWII_NATIVE=1
+dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
+menu.o live_log.o player.o: CXXFLAGS += -Oz
+ifeq ($(WII_PLAYER),1)
+ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS)),)
+$(error Player gameplay cannot include staging fixtures or scripted controls)
+endif
+CXXFLAGS += -DWII_PLAYER=1
+WII_SPARSE_AUDIT := 1
+WII_CORRECTION_TEST := 1
+WII_PREDICT_TEST := 1
+endif
+ifneq ($(filter 1,$(WII_STAGING) $(WII_PLAYER)),)
 ifeq ($(WII_STAGING),1)
 CXXFLAGS += -DWII_STAGING=1
+endif
+ifeq ($(WII_TRAINING_TEST),1)
+staging.o online_menu.o: CXXFLAGS += -DWII_TRAINING_TEST=1
+endif
+ifeq ($(WII_HAND_TEST),1)
+staging.o match_hud.o: CXXFLAGS += -DWII_HAND_TEST=1
+endif
 ifeq ($(WII_GC_AGE_TEST),1)
 ifneq ($(WII_SPARSE_AUDIT),1)
 staging.o: CXXFLAGS += -DWII_GC_AGE_TEST=1
@@ -188,7 +206,7 @@ $(OFILES_SOURCES) : $(HFILES)
 # a link-time -mattr does not change that (each function carries its own target features).
 # Switching modes removes objects from the link, which make cannot detect by timestamp.
 MODE_STAMP := $(DEPSDIR)/wii-mode.stamp
-MODE_NOW := $(if $(filter 1,$(WII_NATIVE)),native,desktop)
+MODE_NOW := $(if $(filter 1,$(WII_PLAYER)),player,$(if $(filter 1,$(WII_NATIVE)),native,desktop))
 ifneq ($(strip $(shell cat '$(MODE_STAMP)' 2>/dev/null)),$(MODE_NOW))
 $(shell printf '%s' '$(MODE_NOW)' > '$(MODE_STAMP)')
 endif

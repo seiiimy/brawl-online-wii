@@ -75,6 +75,7 @@ struct Journal {
                     --used;
                 }
                 const Entry& e=entries[Shared?write:index*capacity+f.count];
+                if(e.block>=size/Bytes) { failed=true; return false; }
                 for(unsigned j=0;j<Bytes;++j) base[e.block*Bytes+j]=e.data[j];
             }
             f.tag=-1;

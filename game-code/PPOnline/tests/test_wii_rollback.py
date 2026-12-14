@@ -77,6 +77,10 @@ int main() {
     assert(journal.begin(0,0) && !journal.before(1,~0u));
     assert(!journal.before(0,sizeof(game)) && journal.failed && !journal.restore(0,0));
     assert(journal.init(bytes,sizeof(game),pool,14,bits,1));
+    assert(journal.begin(0,0) && journal.before(0,4));
+    pool[0].block=~0u;
+    assert(!journal.restore(0,0) && journal.failed);
+    assert(journal.init(bytes,sizeof(game),pool,14,bits,1));
     Rollback r{};
     Simulation sim{nullptr,capture,restore,simulate};
     assert(!r.begin({}) && r.begin(sim));

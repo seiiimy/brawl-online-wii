@@ -96,3 +96,31 @@
          api->sySimpleHook(0x8014B5F8, reinterpret_cast<void*>(setToLoggedIn));
          api->sySimpleHook(0x8014B5FC, reinterpret_cast<void*>(setToLoggedIn2));
          api->sySimpleHook(0x80033b48, reinterpret_cast<void*>(disableMiiRender));
+--- a/game-code/PPOnline/source/online_match.cpp
++++ b/game-code/PPOnline/source/online_match.cpp
+@@ -1924,3 +1924,25 @@
++    // P+ 3.2.1. Returning from stage select or Game Set can ask the
++    // sora_scene query about an absent object. It reads self+0x1c.
++    // The caller tests the result against zero. Limit the empty result
++    // to this online path and preserve all arguments on ordinary calls.
++    extern "C" { void* boSceneQueryOriginal = nullptr; }
++    __attribute__((naked)) static void sceneQuery()
++    {
++        asm volatile(
++            "cmpwi 3,0\n\t"
++            "bne 1f\n\t"
++            "lis 12,g_onlineCss@ha\n\t"
++            "lbz 12,g_onlineCss@l(12)\n\t"
++            "cmpwi 12,0\n\t"
++            "bne 2f\n\t"
++            "1: lis 12,boSceneQueryOriginal@ha\n\t"
++            "lwz 12,boSceneQueryOriginal@l(12)\n\t"
++            "mtctr 12\n\t"
++            "bctr\n\t"
++            "2: blr\n\t");
++    }
+     void install(CoreApi* api)
+     {
++        api->syReplaceFuncRel(0x3e50, reinterpret_cast<void*>(sceneQuery),
++                              &boSceneQueryOriginal, 1 /* SORA_SCENE */);
+         api->syReplaceFuncRel(0x002466C0, reinterpret_cast<void*>(hkReadyGoProcess),

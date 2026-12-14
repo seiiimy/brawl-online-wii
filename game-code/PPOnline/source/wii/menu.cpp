@@ -1,16 +1,61 @@
 #include "wii/menu.h"
+#include "wii/stage_session.h"
 namespace wii {
 Menu menu;
+bool queueInvite(PPOM::Local& seat,Request mode,const char* code) {
+    char prefix[4]={};
+    unsigned number=PPOM::QUEUE_UNRANKED;
+    if(mode==Direct) {
+        if(!code) return false;
+        unsigned n=0;
+        while(n<4 && code[n]>='A' && code[n]<='Z') {
+            prefix[n]=code[n]; ++n;
+        }
+        if(n<2 || code[n++]!='#' || code[n]<'1' || code[n]>'9') return false;
+        number=0;
+        while(code[n]) {
+            if(n>=8 || code[n]<'0' || code[n]>'9') return false;
+            number=number*10+unsigned(code[n++]-'0');
+            if(number>9999) return false;
+        }
+    } else if(mode!=Unranked || (code && *code)) return false;
+    for(unsigned i=0;i<4;++i) seat.directPrefix[i]=prefix[i];
+    seat.directNumber=number;
+    ++seat.directJoin; ++seat.seq;
+    return true;
+}
 namespace {
 void text(unsigned short* dst,const char* src,unsigned max) {
-    unsigned i=0;
-    for(;src && src[i] && i+1<max;++i) dst[i]=unsigned(src[i])<128?src[i]:'?';
-    dst[i]=0;
+    unsigned bytes=0;
+    while(src && bytes<max*4 && src[bytes]) ++bytes;
+    displayText(dst,max,src,bytes,false);
 }
+static_assert(sizeof(Match::peerName)==sizeof(PPOM::MatchState::peerName),"name layout");
+static_assert(sizeof(Match::peerCode)==sizeof(PPOM::MatchState::peerCode),"code layout");
+template<unsigned N>
+void copyText(unsigned short (&dst)[N],const unsigned short* src) {
+    for(unsigned i=0;i<N;i++) dst[i]=src?src[i]:0;
+}
+}
+static bool profileReady(const Identity& id,const char* endpoint) {
+    unsigned char code[16];
+    return id.uid && *id.uid && id.playKey && *id.playKey &&
+           id.version && *id.version && id.engineVersion && *id.engineVersion &&
+           id.game && *id.game && id.displayName && *id.displayName &&
+           id.connectCode && lookupBytes(id.connectCode,code,sizeof(code)) &&
+           endpoint && *endpoint;
+}
+bool Menu::connect(Transport& t,const Identity& id,const char* endpoint,unsigned ms) {
+    if(net || opening || needsClose || !profileReady(id,endpoint)) return false;
+    Phase phase=t.state();
+    if(phase==Searching) return attach(t,id,endpoint);
+    if(phase!=Opening) return false;
+    opening=&t; openedAt=ms; account=&id; lan=endpoint;
+    return true;
 }
 bool Menu::attach(Transport& t,const Identity& id,const char* endpoint) {
-    if(net || t.state()!=Searching || !id.uid || !*id.uid || !id.playKey || !*id.playKey ||
-       !id.connectCode || !id.displayName || !endpoint || !*endpoint) return false;
+    if(net || opening || needsClose || t.state()!=Searching || !profileReady(id,endpoint)) return false;
+    lockSeen=0;
     net=&t; account=&id; lan=endpoint;
     ticket=Off; inRoom=needsClose=false;
     return true;
@@ -21,9 +66,51 @@ void Menu::detach() {
         cancelTicket();
     }
     inRoom=false; needsClose=false;
-    ticket=Off; net=nullptr; account=nullptr; lan=nullptr;
+    ticket=Off; opening=net=nullptr; account=nullptr; lan=nullptr;
 }
-void Menu::tick(PPOM::Mailbox& mb,unsigned ms) {
+// Match GameBridge v10. Only publish the remote slot, and expire it
+// using the last valid state message, independently of pings or inputs.
+static short clampPos(int v) {
+    return v < -4096 ? -4096 : v > 4096 ? 4096 : v;
+}
+static void pointers(PPOM::Local& loc,unsigned ms,bool active) {
+    for(auto& c:loc.cursors) c={};
+    auto& src=loc.ownCursor;
+    auto& dst=room.local.stagePointer;
+    dst={};
+    if(!active || room.inputsActive || loc.screen==PPOM::SCREEN_MATCH) return;
+    if(src.state==PPOM::CURSOR_ON && src.page<PPOM::SSS_PAGES)
+        dst={clampPos(src.x),clampPos(src.y),src.page,src.turns,true};
+    unsigned slot=room.match.remotePort-1;
+    const auto& p=room.remote.stagePointer;
+    if(slot<PPOM::SESSION_PLAYERS_LOCAL && slot+1!=room.match.localPort &&
+       p.on && ms-room.stateAt<1000)
+        loc.cursors[slot]={PPOM::CURSOR_ON,p.page,p.turns,0,p.x,p.y};
+}
+// Publish only the bridge-owned fields. Never clear the game's lock,
+// controller settings or tag when the peer disconnects.
+static void publishLocal(PPOM::Local& local,unsigned ms,bool active,bool disconnected) {
+    bool connected=active && (room.state==Present || room.state==BothLocked);
+    local.state=!active?PPOM::LS_NONE:!connected?PPOM::LS_CONNECTING:
+        room.barrier.started && local.screen==PPOM::SCREEN_MATCH?PPOM::LS_IN_MATCH:PPOM::LS_CONNECTED;
+    local.localPort=active?room.match.localPort-1:255;
+    local.remoteReady=connected && room.remote.ready;
+    local.disconnected=disconnected;
+    copyText(local.peerName,active?room.match.peerName:nullptr);
+    pointers(local,ms,active);
+    ++local.seq;
+}
+void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
+    now=ms;
+    if(opening) {
+        Phase phase=opening->state();
+        if(phase==Searching && ms-openedAt<10000) {
+            auto* bound=opening;
+            opening=nullptr;
+            if(!attach(*bound,*account,lan)) needsClose=true;
+        } else if(phase!=Opening || ms-openedAt>=10000) needsClose=true;
+        if(needsClose) { opening=nullptr; account=nullptr; lan=nullptr; }
+    }
     if(net && !needsClose && ticket!=Off) {
         if(!inRoom) {
             ticket=pollTicket(ms);
@@ -38,11 +125,21 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms) {
             if(s==Silent || s==Left) needsClose=true;
         }
     }
+    if(local) {
+        if(inRoom && !needsClose && !room.inputsActive && !room.agreed.configured &&
+           (room.state==Present || room.state==BothLocked))
+            selectFromGame(room,*local,lockSeen);
+        publishLocal(*local,ms,inRoom && !needsClose,inRoom && needsClose);
+    }
     if(mb.reqRead==mb.reqWrite || mb.respCount!=mb.respSeen) return;
     const PPOM::Request& req=mb.req[mb.reqRead%PPOM::REQ_SLOTS];
     if(req.seq!=mb.reqRead+1) { mb.reqRead=mb.reqWrite; needsClose=true; return; }
     ++mb.reqRead;
     if(req.cmd==PPOM::CMD_CLEANUP_CONNECTION) {
+        if(local) {
+            lockSeen=local->lockIn.seq;
+            publishLocal(*local,ms,false,false);
+        }
         if(net && ticket!=Off) {
             if(inRoom && room.state!=Left && room.state!=Silent) room.leave();
             cancelTicket(); needsClose=true; inRoom=false;
@@ -54,7 +151,7 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms) {
     for(auto& b:r.payload) b=0;
     if(req.cmd==PPOM::CMD_GET_ONLINE_STATUS) {
         auto& status=*(PPOM::OnlineStatus*)r.payload;
-        if(account) {
+        if(net && account && !needsClose) {
             status.state=1;
             text(status.name,account->displayName,PPOM::NAME_LEN);
             text(status.code,account->connectCode,PPOM::CODE_LEN);
@@ -72,24 +169,39 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms) {
             unsigned count=0;
             if(q.mode!=PPOM::MODE_DIRECT && q.mode!=PPOM::MODE_UNRANKED)
                 error="Only Direct and Unranked are supported.";
-            else if(!account || !net) error="Wii sign-in required.";
+            else if(opening) error="Network starting. Try again.";
+            else if(!net && needsClose) error="Network unavailable.";
+            else if(!account || !net) error=loginNotice ? loginNotice : "Wii sign-in required.";
             else if(ticket!=Off || needsClose) error="Close the previous session first.";
             else {
                 if(q.mode==PPOM::MODE_DIRECT) {
                     char code[PPOM::CODE_LEN+1]={};
-                    for(int i=0;i<PPOM::CODE_LEN && q.code[i];++i)
-                        code[i]=q.code[i]<128?char(q.code[i]):'?';
+                    // As GameBridge::ReadCode: accept the game's full-width keypad.
+                    for(int i=0;i<PPOM::CODE_LEN && q.code[i];++i) {
+                        unsigned ch=q.code[i];
+                        if(ch>=0xff01 && ch<=0xff5e) ch-=0xfee0;
+                        if(ch>='a' && ch<='z') ch-='a'-'A';
+                        code[i]=ch<128?char(ch):'?';
+                    }
                     count=lookupBytes(code,encoded,sizeof(encoded));
                     if(!count || code[PPOM::CODE_LEN-1]) error="Invalid connect code.";
                 }
                 if(!error) {
-                    ticket=beginTicket(*net,ms,*account,q.mode==PPOM::MODE_DIRECT?Direct:Unranked,
+                    requestedMode=q.mode==PPOM::MODE_DIRECT?Direct:Unranked;
+                    ticket=beginTicket(*net,ms,*account,requestedMode,
                                        lan,encoded,count);
                     if(ticket!=Connecting) needsClose=true;
                 }
             }
         }
         if(!error && needsClose) error="Connection ended.";
+        if(!error && ticket!=Off) {
+            if(const Match* match=ticketResult()) {
+                copyText(status.peerName,match->peerName);
+                copyText(status.peerCode,match->peerCode);
+                status.role=match->host?1:2;
+            }
+        }
         if(error) {
             status.mmState=PPOM::MM_ERROR;
             text(status.errorText,error,PPOM::ERROR_LEN);

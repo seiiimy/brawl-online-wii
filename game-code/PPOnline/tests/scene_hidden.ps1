@@ -52,6 +52,7 @@ try {
     if ($Args -notmatch '-u "([^"]+)"') { throw "Missing isolated profile" }
     $logFile = Join-Path $Matches[1] 'Logs/dolphin.log'
     $clock = [Diagnostics.Stopwatch]::StartNew()
+    if (($env:BO_HAND_TEST -eq '1' -or $env:BO_INVITE_TEST -eq '1' -or $env:BO_TRAINING_TEST -eq '1') -and $ShotEvery -gt 0) { $ShotEvery = 1 }
     $next = $ShotEvery
     while ($clock.Elapsed.TotalSeconds -lt $Seconds) {
         if ([HD]::WaitForSingleObject($pi.hp, 1000) -eq 0) { break }
@@ -63,12 +64,32 @@ try {
         }
         if (Test-Path -LiteralPath $logFile) {
             $record = Get-Content -LiteralPath $logFile -Raw -ErrorAction SilentlyContinue
+            if ($env:BO_TRAINING_TEST -eq '1' -and $ShotDir -and
+                $record -match 'BO-Wii\] training state=[0-9a-f]*[13579bdf][0-9a-f]{4} screen=') {
+                $flag = Join-Path $ShotDir 'training-banner'
+                if (-not (Test-Path -LiteralPath $flag)) {
+                    New-Item -Path $flag -ItemType File | Out-Null
+                }
+            }
+            if ($Rematch -and $env:BO_HAND_TEST -eq '1' -and $ShotDir -and
+                $record.Contains('[BO-Wii] rematch game=2')) {
+                $flag = Join-Path $ShotDir 'rematch-grid'
+                if (-not (Test-Path -LiteralPath $flag)) {
+                    New-Item -Path $flag -ItemType File | Out-Null
+                }
+            }
             $finish = $record
             if ($Rematch) {
                 $finish = $record -replace '(?s)^.*?BO-Wii\] game set frame=', ''
             }
-            if ($finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 ' -or
-                $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost|simulation aborted|desktop start failed)') { break }
+            $nativeGrid = $env:BO_TRAINING_TEST -eq '1' -or $env:BO_INVITE_TEST -eq '1'
+            $returned = if ($nativeGrid) {
+                $finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] postgame grid stable'
+            } else {
+                $finish -match '(?s)BO-Wii\] game set frame=.*BO-Wii\] screen=2 '
+            }
+            if ($returned -or
+                $record -match 'Unhandled Exception|BO-Wii\] [^\r\n]*(mismatch|play timeout|session lost|simulation aborted|desktop start failed|profile or socket unavailable|missing loopback fixture|bind failed|startup seat=\d+ udp=0)') { break }
         }
     }
 } finally {

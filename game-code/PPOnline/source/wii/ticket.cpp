@@ -6,13 +6,21 @@
 namespace {
 using namespace wii;
 struct Block { unsigned size, used; };
+#if defined(WII_STAGING) || defined(WII_PLAYER) || defined(WII_TEST_ARENA)
+// Post-ENet clients run concurrently. Keep the 17,284-byte journal
+// (also used for task order during setup) disjoint from pending fragments.
+constexpr unsigned journalLimit=18*1024;
+alignas(8) unsigned char pool[journalLimit+16392];
+#else
 alignas(8) unsigned char pool[32768];
+#endif
 bool exhausted;
 Transport* transport;
 ENetHost* host;
 ENetPeer* server;
 unsigned clockMs, since, length;
 TicketState state;
+bool signingIn;
 char request[2048], account[128];
 Match result;
 #ifdef WII_STAGING
@@ -117,18 +125,19 @@ int enet_socket_receive(ENetSocket,ENetAddress* a,ENetBuffer* v,size_t count) {
 }
 
 namespace wii {
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER) || defined(WII_TEST_ARENA)
 // finish(RawReady) has destroyed ENet and zeroed the allocator. It stays
 // idle for the lifetime of the raw peer. Never lend it to an active host.
 unsigned char* journalStorage(unsigned bytes) {
-    return !host && state==RawReady && bytes<=sizeof(pool) ? pool : nullptr;
+    return !host && state==RawReady && bytes<=journalLimit ? pool : nullptr;
 }
 #endif
 TicketState beginTicket(Transport& net,unsigned now,const Identity& user,Request mode,
                         const char* lan,const unsigned char* code,unsigned count) {
     if(host || state==Draining) return state;
     clockMs=since=now;
-    if(net.state()!=Searching || (mode!=Direct && mode!=Unranked)) return finish(IoError);
+    if(net.state()!=Searching || (mode!=Direct && mode!=Unranked && mode!=Hello)) return finish(IoError);
+    signingIn=mode==Hello;
     transport=&net;
 #ifdef WII_STAGING
     {
@@ -219,7 +228,7 @@ TicketState pollTicket(unsigned now) {
     if(!host) return state;
     if(transport->state()!=Searching) return finish(IoError);
     if((state==Connecting && now-since>=10000) ||
-       (state==AwaitingAck && now-since>=5000)) return finish(Timeout);
+       ((state==AwaitingAck || state==AwaitingLogin) && now-since>=5000)) return finish(Timeout);
     for(unsigned budget=0;budget<8;++budget) {
         ENetEvent ev;
         int rc=enet_host_service(host,&ev,0);
@@ -234,7 +243,7 @@ TicketState pollTicket(unsigned now) {
                 return finish(NoMemory);
             }
             since=now;
-            state=AwaitingAck;
+            state=signingIn?AwaitingLogin:AwaitingAck;
         } else if(ev.type==ENET_EVENT_TYPE_RECEIVE) {
             TicketState next=ev.channelID==0 ? parseReply((const char*)ev.packet->data,
                 (unsigned)ev.packet->dataLength,state,account,result) : InvalidReply;
@@ -264,5 +273,12 @@ TicketState pollTicket(unsigned now) {
     return state;
 }
 void cancelTicket() { finish(Cancelled); }
+#if defined(WII_STAGING) || defined(WII_PLAYER) || defined(WII_TEST_ARENA)
+char* roomScratch(unsigned bytes) {
+    // finish(RawReady) has destroyed the ENet host and wiped its arena.
+    if(host || state!=RawReady || bytes>sizeof(pool)-journalLimit) return nullptr;
+    return reinterpret_cast<char*>(pool+journalLimit);
+}
+#endif
 const Match* ticketResult() { return state==Matched || state==Punching || state==Settling || state==RawReady ? &result : nullptr; }
 }

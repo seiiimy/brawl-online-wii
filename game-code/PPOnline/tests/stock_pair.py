@@ -79,7 +79,6 @@ def relay(enabled,mixed=False):
         assert min(stats)>0, "test traffic did not cross the impairment relay"
 
 
-from prepare_dolphin_wii import prepare,patch_sd,game_key
 from private_bridge import bridge,tag,TEST_PC
 
 @contextmanager
@@ -118,6 +117,7 @@ def split_evidence(evidence):
 
 
 def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,controllers=False,classic=False,desktop=False):
+    from prepare_dolphin_wii import prepare,patch_sd,game_key
     forced={"--pc-host","--wii-host"}.intersection(sys.argv)
     if forced:
         if not desktop or len(forced)!=1:
@@ -225,6 +225,14 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                 (user/"Config/GCPadNew.ini").write_text(
                     "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
                     f"Main Stick/{side} = timer({2+i})\nC-Stick/Up = timer({3+i})\n",encoding="utf8")
+                if desktop and ((unranked and os.environ.get("BO_TRAINING_TEST")=="1")
+                                or (not unranked and os.environ.get("BO_INVITE_TEST")=="1")):
+                    if "--new-accounts" not in sys.argv or mixed_classic:
+                        raise ValueError("training trial requires private GC accounts")
+                    (user/"Config/GCPadNew.ini").write_text(
+                        "[GCPad1]\nDevice = DInput/0/Keyboard Mouse\n"
+                        "Buttons/A = (timer(1800) < 0.004) & (timer(1.5) > 0.85)\n"
+                        "Main Stick/Up = (timer(180) > 0.1) & (timer(2.5) > 0.90)\n",encoding="utf8")
                 if mixed_classic or (classic and i):
                     (user/"Config/WiimoteNew.ini").write_text(
                         "[Wiimote1]\nSource = 1\nDevice = DInput/0/Keyboard Mouse\nExtension = Classic\n"
@@ -240,7 +248,7 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
             out.mkdir()
             process=subprocess.run(["powershell.exe","-NoProfile","-File",runner,"-Exe",dolphin,
                             "-Args",f'-b -u "{user}" -e "{user / "boot.dol"}"',
-                            "-StopFile",stop,"-Seconds","360" if game or rematch else "185" if desktop else "60","-ShotEvery","20","-ShotDir",out,*(["-Rematch"] if rematch else [])],check=False)
+                            "-StopFile",stop,"-Seconds",str((360 if game or rematch else 185 if desktop else 60)*(3 if os.environ.get("BO_SLOW_EMULATION")=="1" else 1)),"-ShotEvery","20","-ShotDir",out,*(["-Rematch"] if rematch else [])],check=False)
             if desktop and not i and stop.is_file():
                 (evidence/"native-stopped").touch()
             time.sleep(2)  # Allow the stopped process to release shader files.
@@ -302,6 +310,11 @@ def run_pair(red,blue,unranked=False,jitter=False,scene=False,game=False,control
                     raise ValueError("matchmaker assigned unexpected role")
                 if "--stream" in sys.argv and ("play=240 " not in log or "desktop started " not in log):
                     raise ValueError("native input stream missing")
+                if ("--full-set" in sys.argv and
+                    (os.environ.get("BO_TRAINING_TEST")=="1" or os.environ.get("BO_INVITE_TEST")=="1")):
+                    after=log.rpartition("[BO-Wii] game set frame=")
+                    if not after[1] or "[BO-Wii] postgame grid stable" not in after[2] or "[BO-Wii] screen=5 " in after[2]:
+                        raise ValueError("native character grid did not recover after Game Set")
                 if "variant accepted=0" in log:
                     raise ValueError("host initialization mismatch")
                 return any("[BO-Wii] desktop lobby " in l for l in relevant)

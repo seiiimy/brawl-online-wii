@@ -1,0 +1,150 @@
+{
+  "scope": "Private Windows lab. No public service, personal account or physical Wii.",
+  "sessions": {
+    "Direct": 25,
+    "Unranked": 25
+  },
+  "trials": [
+    {
+      "trial": "hands40-direct",
+      "wiiSHA256": "3433f7914a18e5f229078e0a5429cb0a665d8b9fc9b507b582e2ca782607b37f",
+      "path": "scripted Wii playback and desktop plugin",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "nativeFault": false,
+      "aborted": false,
+      "starts": 2,
+      "history": true,
+      "sampleAgreement": true,
+      "passed": false,
+      "games": [
+        {
+          "compared": 1764,
+          "earlyTaken": 1581,
+          "replayed": 2
+        },
+        {
+          "compared": 1555,
+          "earlyTaken": 1374,
+          "replayed": 6
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 2,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": true,
+        "accountThroughResults": true,
+        "strictMatrixPassed": false,
+        "handMotion": [
+          {
+            "received": 17,
+            "drawn": 49,
+            "moved": true
+          },
+          {
+            "received": 1,
+            "drawn": 1,
+            "moved": false
+          }
+        ]
+      }
+    },
+    {
+      "trial": "hands43-direct",
+      "wiiSHA256": "3433f7914a18e5f229078e0a5429cb0a665d8b9fc9b507b582e2ca782607b37f",
+      "path": "scripted Wii playback and desktop plugin",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "nativeFault": false,
+      "aborted": false,
+      "starts": 2,
+      "history": true,
+      "sampleAgreement": true,
+      "passed": false,
+      "games": [
+        {
+          "compared": 1383,
+          "earlyTaken": 1229,
+          "replayed": 3
+        },
+        {
+          "compared": 1347,
+          "earlyTaken": 1190,
+          "replayed": 2
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 2,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": true,
+        "accountThroughResults": true,
+        "strictMatrixPassed": false,
+        "handMotion": [
+          {
+            "received": 18,
+            "drawn": 52,
+            "moved": true
+          },
+          {
+            "received": 1,
+            "drawn": 1,
+            "moved": false
+          }
+        ]
+      }
+    },
+    {
+      "trial": "hands45-direct",
+      "wiiSHA256": "3433f7914a18e5f229078e0a5429cb0a665d8b9fc9b507b582e2ca782607b37f",
+      "path": "scripted Wii playback and desktop plugin",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "nativeFault": false,
+      "aborted": false,
+      "starts": 2,
+      "history": true,
+      "sampleAgreement": true,
+      "passed": false,
+      "games": [
+        {
+          "compared": 1516,
+          "earlyTaken": 1274,
+          "replayed": 4
+        },
+        {
+          "compared": 1589,
+          "earlyTaken": 1435,
+          "replayed": 2
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 2,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": true,
+        "accountThroughResults": true,
+        "strictMatrixPassed": false,
+        "handMotion": [
+          {
+            "received": 16,
+            "drawn": 45,
+            "moved": true
+          },
+          {
+            "received": 24,
+            "drawn": 75,
+            "moved": true
+          }
+        ]
+      }
+    }
+  ]
+}

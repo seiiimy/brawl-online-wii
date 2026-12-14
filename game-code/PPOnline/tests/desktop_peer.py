@@ -7,6 +7,10 @@ import subprocess
 import sys
 import time
 
+# Wall time for private emulator automation on busy hosts only. Never
+# change the guest clock, network timers or the evidence requirements.
+_RUN_SCALE=3 if os.environ.get("BO_SLOW_EMULATION")=="1" else 1
+
 def refresh_sample(folder,latest):
     """Compare the same frame IDs, including the last sampled input."""
     sample_path=folder/"frames.json"
@@ -61,8 +65,15 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 data=Path(os.environ["BO_DESKTOP_TEST_REL"]).read_bytes()
                 print("Desktop test REL SHA256",sha256(data).hexdigest(),flush=True)
             else:
-                with (netplay/"pponline-sd/sd.raw").open("rb") as f:
+                # Current desktop distributions ship the plugin on User/Wii/sd.raw.
+                # Only read this file from the installed card, never write it or
+                # import any account material into the isolated test profile.
+                from hashlib import sha256
+                source=netplay/"User/Wii/sd.raw"
+                if not source.exists(): source=netplay/"pponline-sd/sd.raw"
+                with source.open("rb") as f:
                     data=fat32.Fat32(f).read_file(plugin)
+                if data: print("Desktop installed REL SHA256",sha256(data).hexdigest(),flush=True)
             if not data or b"bo-test.bin" in data:
                 raise ValueError("expected installed desktop plugin")
             card=user/"Wii/sd.raw"
@@ -89,7 +100,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             env["PPR_GPRB_RNG_LOG"]="1"
             env["PPR_GPRB_PASS_LOG"]=str(evidence/"pc-passes.bin")
         child=subprocess.Popen(["powershell.exe","-NoProfile","-File",runner,"-Exe",args[0],
-                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds","360" if "--rematch" in sys.argv else "180","-ShotDir",shots,"-ShotEvery","8",
+                    "-Args",subprocess.list2cmdline(args[1:]),"-Seconds",str(_RUN_SCALE*(360 if "--rematch" in sys.argv else 180)),"-ShotDir",shots,"-ShotEvery","8",
                     "-StopFile",evidence/"finished"],env=env)
         c=HarnessClient.connect_with_retry(inst.port,total_timeout=45,is_alive=lambda:child.poll() is None,timeout=10)
         c.wait_state("running",timeout=40)
@@ -118,6 +129,14 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             B.write_rules(c, stocks=4, minutes=1, items_off=True)
             ppom.allow_test_rules(c)
             if unranked:
+                if os.environ.get("BO_TRAINING_TEST")=="1":
+                    until=time.monotonic()+110
+                    while not (evidence/"0/training-banner").exists():
+                        if time.monotonic()>until or (evidence/"0/network.log").exists():
+                            raise TimeoutError("Wii training banner absent")
+                        time.sleep(.25)
+                    print("Wii waiting room banner observed before desktop search",flush=True)
+                    time.sleep(6)
                 n=g.finds()
                 g.press_until("START",lambda:g.finds()>n,"find opponent")
             else:
@@ -129,9 +148,25 @@ def search(netplay,account,opponent,runner,evidence,unranked):
         round_dir=evidence/"game1" if retry else evidence
         round_dir.mkdir(exist_ok=True)
         locked=False
+        was_connected=False
+        move_test=menu and "--desktop-test-rel" in sys.argv and os.environ.get("BO_HAND_TEST")=="1"
+        move_hand=move_test
+        def exercise_hand():
+            try:
+                for v in [(200,128),(60,128),(128,200),(128,60)]:
+                    c.pad_set(0,main=v)
+                    time.sleep(.22)
+            finally:
+                c.pad_set(0)
         previous=None
-        until=time.monotonic()+(100 if "--wii-disc" in sys.argv else 50)
+        until=time.monotonic()+_RUN_SCALE*(100 if "--wii-disc" in sys.argv else 50)
         while time.monotonic()<until:
+            if (evidence/"0/network.log").is_file():
+                print("Wii trial exited before the match started",flush=True)
+                return False
+            if (evidence/"0/guest-fault.json").is_file():
+                print("Wii guest fault before start",flush=True)
+                return False
             mm=c.call("mm_status")
             gp=c.call("gprb_status")
             state=(mm["state"],gp.get("phase"),mm.get("match",{}).get("is_host") if mm.get("match") else None)
@@ -140,13 +175,27 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             if state!=previous:
                 print("Desktop",state,flush=True)
                 previous=state
+            if move_hand and state[1]=="connected" and not locked:
+                move_hand=False
+                time.sleep(1.6)
+                exercise_hand()
             if menu and ready and state[1]=="connected" and not locked:
                 locked=True
                 print("Desktop locked",flush=True)
-            if locked and state[1]=="idle": return False
+                if os.environ.get("BO_INVITE_TEST")=="1" and not unranked and "--new-accounts" in sys.argv:
+                    import online_set
+                    online_set.wait(lambda: online_set.scene(c)=="scSelStage",120,"Direct friend stage select")
+                    g.steps("wait 40")
+                    B.sss_pick_stage(c,B.STAGE_KIND["battlefield"],0)
+                    print("Desktop picked Battlefield for Direct invite",flush=True)
+            if state[1]=="connected":
+                was_connected=True
+            elif was_connected and state[1] in ("idle","ended"):
+                print("Opponent left before the match started",flush=True)
+                return False
             if menu and locked and state[1] in ("barrier","running","playing"):
                 full="--full-set" in sys.argv
-                deadline=time.monotonic()+(105 if full else 45 if "--stream" in sys.argv else 9)
+                deadline=time.monotonic()+_RUN_SCALE*(105 if full else 45 if "--stream" in sys.argv else 9)
                 save_countdown="--save-countdown" in sys.argv
                 if save_countdown and "--new-accounts" not in sys.argv:
                     raise ValueError("diagnostic capture requires isolated disposable accounts")
@@ -155,6 +204,7 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                 # A fast rematch can reach running before the outer poll.
                 # Start scripted inputs exactly once on its first inner sample.
                 phases=set()
+                tie_input=False
                 next_snapshot=180
                 while time.monotonic()<deadline:
                     if (evidence/"native-aborted").exists():
@@ -181,13 +231,26 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                             if "--approach" in sys.argv:
                                 seat=0 if "--pc-host" in sys.argv else 1
                                 fighter=next(p for p in B.read_match_state(c.read_mem).players if p.port==seat)
-                                if fighter.x<0:
-                                    approach=[{"hold":128},{"main":[240,128],"hold":38},
-                                              {"hold":6},{"main":[48,128],"hold":2},{"hold":4}]
+                                if fighter.x is not None:
+                                    toward,reverse=(240,48) if fighter.x<0 else (16,208)
+                                    approach=[{"hold":128},{"main":[toward,128],"hold":38},
+                                              {"hold":6},{"main":[reverse,128],"hold":2},{"hold":4}]
                                 print("Desktop approach",bool(approach),flush=True)
                             c.pad_script(0,approach+([{"buttons":["A"],"hold":3},{"hold":17},
                                          {"buttons":["X"],"hold":2},{"hold":15},
                                          {"buttons":["A"],"hold":2},{"hold":35}]*50))
+                    # P+ restarts the last seconds on a tied timeout. If both
+                    # isolated fighters have never scored, keep moving instead
+                    # of exhausting the pad script on opposite platforms.
+                    if (phase=="running" and not tie_input and full and
+                        (os.environ.get("BO_TRAINING_TEST")=="1" or os.environ.get("BO_INVITE_TEST")=="1")
+                        and "--new-accounts" in sys.argv
+                        and "--approach" in sys.argv and status.get("current_frame",0)>=3200):
+                        fighters=[p for p in B.read_match_state(c.read_mem).players if p.port in (0,1)]
+                        if len(fighters)==2 and all(p.stocks==4 and p.damage==0 for p in fighters):
+                            c.pad_script(0,[{"main":[240,128],"hold":150},{"hold":8}]*4)
+                            print("Desktop tied practice match: continued pad movement",flush=True)
+                        tie_input=True
                     if status.get("desynced") or status.get("session_desyncs"):
                         print("Desktop desync",status.get("last_desync_frame"),flush=True)
                         return False
@@ -203,17 +266,43 @@ def search(netplay,account,opponent,runner,evidence,unranked):
                               "sync",status.get("session_desyncs"),flush=True)
                         next_snapshot+=120
                     if full and "running" in phases and phase!="running":
+                        if move_test and retry:
+                            # Stop gameplay *before* the CSS gets the first A
+                            # press. At this point the glove is over the tag list.
+                            c.pad_clear(0)
+                            c.pad_set(0)
                         trace=c.call("frame_trace",since=120)["rows"]
                         if trace: (round_dir/"frames.json").write_text(json.dumps(trace))
                         (round_dir/"desktop-set").write_text(str(status.get("game_set_frame",-1)))
                         print("Desktop end",phase,last_game,status.get("end_reason"),status.get("game_set_frame"),status.get("end_game_frame"),flush=True)
-                        time.sleep(3)
+                        if not (move_test and retry): time.sleep(3)
                         completed=(phase in ("ended","connected") and last_game>=360 and
                                 status.get("end_reason")=="game set" and status.get("game_set_frame",-1)>=0)
                         if not completed or not retry:
                             return completed
                         import online_set
                         online_set.back_on_css([g],1)
+                        if move_test:
+                            # Start only once the Wii is receiving the new round.
+                            until_grid=time.monotonic()+4
+                            while not (evidence/"0/rematch-grid").exists():
+                                if time.monotonic()>=until_grid:
+                                    raise TimeoutError("Wii rematch grid missing")
+                                time.sleep(.05)
+                            # The previous gameplay script can still be holding
+                            # attacks when Game Set returns to character select.
+                            # Replace its remaining polls, release the pad, then
+                            # move away from the bottom edge before sweeping.
+                            c.pad_clear(0)
+                            c.pad_script(0,[{"hold":30},{"main":[128,235],"hold":22},
+                                            {"main":[219,128],"hold":18},{"main":[128,60],"hold":15},
+                                            {"main":[60,128],"hold":15},{"hold":4}])
+                            until_motion=time.monotonic()+3
+                            while c.pad_script_status(0).active:
+                                if time.monotonic()>=until_motion:
+                                    raise TimeoutError("Rematch controller stalled")
+                                time.sleep(.05)
+                            c.pad_set(0)
                         if unranked:
                             online_set.lock_in_next([g],2,"unranked")
                         else:
@@ -293,6 +382,9 @@ def search(netplay,account,opponent,runner,evidence,unranked):
             for x in lines:
                 if any(key in x for key in ("init block differs","waiting for the host","at the barrier","setup from the host")):
                     print("Desktop setup",x[:128])
+                if "at the barrier" in x and "sync " in x:
+                    summary=re.findall(r"(at_s|applied|sync|task order|holds) (true|false)",x)
+                    if summary: print("Desktop barrier flags",summary,flush=True)
                 prefix=re.search(r"at the barrier .*setup [0-9a-f]{16}: ([0-9a-f]{266,4096})\)",x)
                 if prefix:
                     barrier_count+=1

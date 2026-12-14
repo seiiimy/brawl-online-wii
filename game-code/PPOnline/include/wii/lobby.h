@@ -6,14 +6,20 @@
 
 namespace wii {
 // Ordinary 1v1 only. Numbered games share one connection.
+struct Pointer {
+    short x,y;
+    unsigned char page,turns;
+    bool on;
+};
 struct Pick {
+    Pointer stagePointer,hand;
     unsigned css,kind,costume,stage,asl,game;
     bool ready;
     unsigned char controls[60];
     bool valid(unsigned gameNumber=1) const;
 };
 enum RoomState { Waiting, Present, BothLocked, Left, Silent };
-enum Control { Ignore, StateMessage, LeaveMessage };
+enum Control { Ignore, StateMessage, LeaveMessage, HandMessage };
 Control parseRoom(const char*,unsigned,const Match&,Pick&,Offer* = nullptr,unsigned index=0);
 struct Lobby {
     Transport* net;
@@ -28,19 +34,20 @@ struct Lobby {
     bool haveInit,peerSmallPieces;
     unsigned char init[32];
     Signals peerStatus;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     StartData startData;
     bool haveStart;
     unsigned startPackets;
 #endif
     Barrier barrier;
     unsigned seeds[3],sequence;
+    unsigned pendingPiece,pendingStride;
     unsigned index;
     bool nextGame(unsigned now);
     bool configure(unsigned seed,unsigned stage,unsigned asl);
     bool agrees(const Setup&) const;
     RoomState state;
-    unsigned heard,sent,pingAt,rtt,pongs;
+    unsigned handAt,stateAt,heard,sent,pingAt,rtt,pongs;
     InputDelay timing;
     bool seen,inputsActive;
     bool connectInputs(unsigned magic,unsigned now);
@@ -54,6 +61,16 @@ struct Lobby {
     } parts;
     bool start(Transport& udp,unsigned now);
     bool select(const Pick& pick);
+    void moveHand(bool active,float x,float y) {
+        local.hand={};
+        if(active && !inputsActive && x>=-64 && x<=64 && y>=-64 && y<=64)
+            local.hand={short(x*64),short(y*64),0,0,true};
+    }
+    bool visibleHand(unsigned now) const {
+        return (state==Present || state==BothLocked) && !inputsActive &&
+               remote.hand.on && now-handAt<1000 && match.remotePort>=1 &&
+               match.remotePort<=2 && match.remotePort!=match.localPort;
+    }
     RoomState step(unsigned now);
     void leave();
 };

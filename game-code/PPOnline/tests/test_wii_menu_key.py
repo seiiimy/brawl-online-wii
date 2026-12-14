@@ -26,12 +26,24 @@ struct Guest {
     }
 };
 namespace PeerData {
+constexpr unsigned MAX_PORTS=4;
+"""+peer[peer.index("std::vector<u8> DamageGaugeSetupKey("):peer.index("\n}",peer.index("std::vector<u8> DamageGaugeSetupKey("))+2]+"""
 constexpr unsigned LOCAL_CODE_MENU_KEY_VALUE=0x42480000;
 """+peer[peer.index("bool CodeMenuLineIsLocal("):peer.index("ReplayCodeMenuLine ClassifyReplayCodeMenuLine(")]+"""
 }
 """+core[core.index("constexpr u32 CODE_MENU ="):core.index("constexpr u32 SLOT_COLOUR_LINES")]+"""
 int main() {
     std::mt19937 r(33);
+    for(unsigned flags=0;flags<256;++flags) {
+        for(unsigned gauge=0;gauge<256;++gauge) {
+            u8 key[133];
+            for(auto& x:key) x=r();
+            key[3]=flags; key[11]=0; key[112]=gauge;
+            auto expected=PeerData::DamageGaugeSetupKey({key,key+133});
+            wii::MenuKey::normalizeSingles(key);
+            assert(std::equal(expected.begin(),expected.end(),key));
+        }
+    }
     Guest g;
     unsigned char out[1024];
     for(unsigned pass=0;pass<4096;pass++) {

@@ -18,6 +18,12 @@
 #include <OS/OSError.h>
 #ifdef WII_STAGING
 namespace wii { void stagingTick(unsigned); }
+#else
+#include "wii/player.h"
+namespace wii { void liveTick(unsigned); }
+#ifdef WII_PLAYER
+namespace wii { void gameTick(unsigned); }
+#endif
 #endif
 #endif
 #include <gf/gf_scene.h>
@@ -171,8 +177,14 @@ namespace Online {
         if(rest>=60750) { ++ms; rest-=60750; }
 #ifdef WII_STAGING
         wii::stagingTick(ms);
+#else
+#ifdef WII_PLAYER
+        wii::playerTick(ms);
+        wii::gameTick(ms);
 #endif
-        wii::menu.tick(PPOM::g_block.mailbox,ms);
+        wii::liveTick(ms);
+#endif
+        wii::menu.tick(PPOM::g_block.mailbox,ms,&PPOM::g_block.local);
 #endif
         OnlineMenu::tick();
         StageLegal::tick();
@@ -290,7 +302,7 @@ namespace Online {
         return m;
     }
 
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     // Match the desktop pacing hooks in HLE_Misc.cpp. Brawl can normally
     // run several logic ticks after one controller pass when a VI is late.
     extern "C" { unsigned boDriveGame=0; }
@@ -355,7 +367,7 @@ namespace Online {
             "bctr\n\t");
     }
 #endif
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     // P+ returns here after updateLow. The preceding call already clobbers
     // volatile registers. Restore LR and replay the displaced lbz.
     __attribute__((naked)) static void padPassHook() {
@@ -400,7 +412,7 @@ namespace Online {
 #ifdef WII_NATIVE
         guardSoundScene();
 #endif
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         if(*(volatile u32*)0x800171b4==0x3b200001)
             api->sySimpleHook(0x800171b4,reinterpret_cast<void*>(loopHook));
         else OSReport("[BO-Wii] loop hook mismatch\n");

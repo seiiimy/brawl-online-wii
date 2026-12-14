@@ -14,26 +14,31 @@ bool Pick::valid(unsigned number) const {
 }
 namespace {
 struct Out {
-#ifdef WII_STAGING
-    char data[16386];
+#if defined(WII_STAGING) || defined(WII_PLAYER)
+    static constexpr unsigned capacity=16386;
+    char* data;
+    bool bind() { data=roomScratch(capacity); return data!=nullptr; }
 #else
-    char data[1082];
+    static constexpr unsigned capacity=1082;
+    char data[capacity];
+    bool bind() { return true; }
 #endif
     unsigned n;
-    void put(char c) { if(n<sizeof(data)) data[n++]=c; }
+    void put(char c) { if(n<capacity) data[n++]=c; }
     void str(const char* s) { while(*s) put(*s++); }
     void num(unsigned v) {
         char digits[10]; unsigned i=0;
         do { digits[i++]=(char)('0'+v%10); v/=10; } while(v);
         while(i) put(digits[--i]);
     }
+    void coord(int x) { if(x<0) put('-'); num(x<0?-x:x); }
     void hex(unsigned v,unsigned digits) {
         while(digits) put("0123456789abcdef"[(v>>(4*--digits))&15]);
     }
     void flag(bool b) { str(b?"true":"false"); }
-    bool send(Transport& net) { return n<sizeof(data) && net.send(data,n); }
+    bool send(Transport& net) { return n<capacity && net.send(data,n); }
 };
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 bool startFields(Out& o,const StartData& s) {
     if(s.flags!=15 || s.used>sizeof s.names) return false;
     o.str(R"(,"ports":3,"sync":{"game_frame":")");
@@ -77,11 +82,49 @@ bool startFields(Out& o,const StartData& s) {
 #endif
 // Shared on the single game thread only.
 static Out o;
+// A host setup can exceed the whole TX ring when the peer asks for
+// 548-byte packets. Keep the serialized message and sequence stable across
+// ticks. Restarting at piece zero on a full ring starves the last pieces.
+bool flushPieces(Lobby& l) {
+    const unsigned stride=l.pendingStride;
+    // Strip C. F headers contain the little-endian message ID, index and count.
+    unsigned id=l.sequence;
+    unsigned char part[1200]={'F'};
+    for(unsigned j=0;j<4;++j) part[1+j]=(unsigned char)(id>>(8*j));
+    part[6]=(o.n-2)/stride+1;
+    for(unsigned index=l.pendingPiece;index<part[6];++index) {
+        part[5]=(unsigned char)index;
+        unsigned len=o.n-1-index*stride;
+        if(len>stride) len=stride;
+        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*stride+j];
+        if(!l.net->send(part,len+7)) {
+            l.pendingPiece=index;
+            return false;
+        }
+    }
+    l.pendingPiece=l.pendingStride=0;
+    return true;
+}
 bool announce(Lobby& l) {
+    if(!o.bind()) return false;
+    if(l.pendingStride) return flushPieces(l);
     o.n=0;
     o.str(R"(C{"t":"st","v":1,"sp":1,"slot":)"); o.num(l.match.localPort-1);
     o.str(R"(,"host":)"); o.flag(l.match.host);
     if(l.inputs.hint) o.str(R"(,"sg":1)");
+    const Pointer& cursor=l.local.stagePointer;
+    if(cursor.on && !l.inputsActive) {
+        o.str(R"(,"sc":[)"); o.num(cursor.page);
+        o.put(','); o.coord(cursor.x); o.put(','); o.coord(cursor.y);
+        o.put(','); o.num(cursor.turns); o.put(']');
+    }
+    // The shipped desktop bridge transports pages 0..7. Project+ stage
+    // tables use 0..4. Reserve (7,0) for a hand, outside the stage pages.
+    const Pointer& hand=l.local.hand;
+    if(hand.on && !cursor.on && !l.inputsActive) {
+        o.str(R"(,"sc":[7,)"); o.coord(hand.x);
+        o.put(','); o.coord(hand.y); o.str(",0]");
+    }
     const Signals& sig=l.barrier.local;
     o.str(R"(,"game":"RSBE01","match":)"); o.num(l.index); o.str(R"(,"at_s":)"); o.flag(sig.atS);
     o.str(R"(,"applied":)"); o.flag(sig.applied);
@@ -90,7 +133,7 @@ bool announce(Lobby& l) {
     o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
     if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
     if(l.match.host && l.agreed.configured) {
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
 #endif
         if(l.haveInit) {
@@ -130,20 +173,10 @@ bool announce(Lobby& l) {
     // Older desktop builds cannot reassemble 548-byte pieces.
     const unsigned stride=l.peerSmallPieces?541:1193;
     if(o.n<=stride+7) return o.send(*l.net);
-    if(o.n>=sizeof(o.data)) return false;
-    // Strip C. F headers contain the little-endian message ID, index and count.
-    unsigned id=++l.sequence;
-    unsigned char part[1200]={'F'};
-    for(unsigned j=0;j<4;++j) part[1+j]=(unsigned char)(id>>(8*j));
-    part[6]=(o.n-2)/stride+1;
-    for(unsigned index=0;index<part[6];++index) {
-        part[5]=(unsigned char)index;
-        unsigned len=o.n-1-index*stride;
-        if(len>stride) len=stride;
-        for(unsigned j=0;j<len;++j) part[7+j]=o.data[1+index*stride+j];
-        if(!l.net->send(part,len+7)) return false;
-    }
-    return true;
+    if(o.n>=Out::capacity) return false;
+    ++l.sequence;
+    l.pendingStride=stride;
+    return flushPieces(l);
 }
 }
 
@@ -180,10 +213,11 @@ bool Lobby::start(Transport& udp,unsigned now) {
     inputs=InputLink{};
     match=*m;
     index=sequence=0;
+    pendingPiece=pendingStride=0;
     agreed=Offer{};
     haveInit=peerSmallPieces=false;
     barrier=Barrier{};
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     haveStart=false;
     startPackets=0;
 #endif
@@ -209,6 +243,7 @@ bool Lobby::nextGame(unsigned now) {
         return false;
     ++index;
     inputsActive=false;
+    pendingPiece=pendingStride=0;
     haveInit=false;
     unsigned seed=agreed.seed;
     agreed=Offer{};
@@ -216,7 +251,7 @@ bool Lobby::nextGame(unsigned now) {
     agreed.seed=seed;
     barrier=Barrier{};
     peerStatus=Signals{};
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     haveStart=false;
     startPackets=0;
 #endif
@@ -318,6 +353,10 @@ RoomState Lobby::step(unsigned now) {
                 Offer incoming={};
                 Pick candidate={};
                 Control msg=parseRoom(frag?parts.text:(const char*)b+1,size,match,candidate,&incoming,index);
+                if(msg==HandMessage && !inputsActive && !agreed.configured) {
+                    remote.hand=candidate.hand;
+                    handAt=now;
+                }
                 if(msg==StateMessage) {
                     Pick previous=remote;
                     remote=candidate;
@@ -337,7 +376,7 @@ RoomState Lobby::step(unsigned now) {
                         peerSmallPieces=incoming.smallPieces;
                         inputs.peerAccepts=incoming.suggestions;
                         peerStatus=incoming.status;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
                         if(!match.host && incoming.configured && peerStatus.atS &&
                            peerStatus.applied && barrier.local.atS && !haveStart &&
                            peerStatus.hash[0]==barrier.local.hash[0] &&
@@ -346,7 +385,7 @@ RoomState Lobby::step(unsigned now) {
                             haveStart=readStart(frag?parts.text:(const char*)b+1,size,startData);
                         }
 #endif
-                        seen=true; heard=now;
+                        seen=true; handAt=stateAt=heard=now;
                     }
                     else remote=previous;
                 }
@@ -375,7 +414,9 @@ RoomState Lobby::step(unsigned now) {
     return state=(!seen || !pongs)?Waiting:(local.ready && remote.ready?BothLocked:Present);
 }
 void Lobby::leave() {
+    pendingPiece=pendingStride=0;
     if(state==Left || state==Silent) return;
+    if(!o.bind()) { state=Left; return; }
     o.n=0;
     o.str(R"(C{"t":"leave","v":1,"slot":)"); o.num(match.localPort-1); o.put('}');
     for(unsigned i=0;i<3;++i) if(!o.send(*net)) break;

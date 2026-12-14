@@ -184,7 +184,7 @@ def main(profile=None):
     def progress(msg,n,total):
         events.put(("progress",msg,int(n*100/max(total,1))))
     busy=False
-    def start(write,restore=None,save_only=False,checker=None):
+    def start(write,restore=None,save_only=False,checker=None,live=None):
         nonlocal busy
         if busy:
             return
@@ -205,6 +205,8 @@ def main(profile=None):
         if write or save_only:
             operation=("Back up only" if save_only else "Restore missing files" if restore else
                        "Install or re-pair the timing checker" if checker else f"Add missing {kind} files for {mode}")
+            if live is not None:
+                operation="Enable live game logs" if live else "Disable live game logs"
             detail=("Back up all accessible files, including private data, from "+
                     " and ".join(str(p) for p,v in targets)+f" to {snapshots.BASE} first."
                     if protect else "BACKUP OFF for both drives. Continue without a recovery copy?")
@@ -228,7 +230,10 @@ def main(profile=None):
                     return
                 if checker:
                     checker(target,expected)
-                    events.put(("done","Checker ready. Eject safely and start Wii Check in Homebrew Channel.",100))
+                    message="Checker ready. Eject safely and start Wii Check in Homebrew Channel."
+                    if live is not None:
+                        message="Game logging enabled. Keep Wii Check open on this PC." if live else "Live game logging disabled."
+                    events.put(("done",message,100))
                     return
                 cache=Path(os.getenv("LOCALAPPDATA",Path.home()))/"BrawlWii"/"downloads"
                 progress("Opening official release",0,1)
@@ -288,7 +293,7 @@ def main(profile=None):
             item.pack(fill="x",padx=18,pady=6)
             return item
         line("Check signed Wii updates and test timing. Online play is still experimental.")
-        line("Use the same private network on PC and Wii. Keep this window open while launching Wii Check. Only this PC can supply newer checker builds.")
+        line("The Wii checks for updates online. Keep this window open on the same private network to receive live game logs.")
         result=line("Waiting for console")
         def report(data):
             def show():
@@ -301,6 +306,40 @@ def main(profile=None):
         except (OSError,ValueError) as exc:
             result.configure(text="Unable to start local link. "+str(exc))
             return
+        import live_log, time
+        receiver=None
+        try:
+            receiver=live_log.Receiver(ip,server.key,check.BASE)
+        except OSError:
+            line("Live logs unavailable. Check whether another window is using UDP 43282.")
+        if receiver:
+            live_status=line("Waiting for live game logs. Requires a logging-enabled plugin.")
+            def refresh_live():
+                if not view.winfo_exists(): return
+                if receiver.error:
+                    live_status.configure(text="Cannot save live logs. Check available PC storage.")
+                elif receiver.latest:
+                    timestamp,entry=receiver.latest
+                    age=int(time.monotonic()-timestamp)
+                    state="Live" if age<7 else f"Last update {age}s ago"
+                    live_status.configure(text=f"{state}  /  {entry['screen']}  /  {entry['frames']} frames  /  {entry['corrections']} corrections")
+                view.after(1000,refresh_live)
+            refresh_live()
+            def configure_live(on):
+                if not path.get():
+                    messagebox.showinfo("Choose card","Select the SD card in the main window first.",parent=view)
+                    return
+                if on and not messagebox.askyesno("Send live game logs to this PC?",
+                        f"Save screen, connection state, frame and rollback counts to {receiver.path}. "
+                        "No chat, passwords or inputs. Use a trusted private network. Requires the new gameplay plugin.",parent=view,default="no"):
+                    return
+                start(True,checker=lambda target,expected:live_log.configure(target,expected,ip,server.key,on),live=on)
+            row=ttk.Frame(view)
+            row.pack(fill="x",padx=18)
+            for label,callback in [("Enable live logs",lambda:configure_live(True)),
+                                   ("Disable",lambda:configure_live(False)),
+                                   ("Open logs",lambda:os.startfile(check.BASE))]:
+                ttk.Button(row,text=label,command=callback).pack(side="left",expand=True,fill="x")
         import updates
         game_flag=check.BASE/"enable-game-321"
         game=tk.BooleanVar(value=game_flag.is_file())
@@ -335,6 +374,7 @@ def main(profile=None):
         def close():
             stop.set()
             wake.set()
+            if receiver: receiver.close()
             threading.Thread(target=lambda:(server.shutdown(),server.server_close()),daemon=True).start()
             view.destroy()
         view.protocol("WM_DELETE_WINDOW",close)

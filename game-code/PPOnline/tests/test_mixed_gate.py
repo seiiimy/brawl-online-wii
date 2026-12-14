@@ -7,6 +7,26 @@ import mixed_matrix as matrix
 
 
 class MixedGate(unittest.TestCase):
+    def test_timeout_after_first_win_is_incomplete(self):
+        win="Desktop end connected 1383 game set 1472 1598\n"
+        lost="Desktop end ended 182 peer timed out -1 414\n"
+        final="[BO-Wii] final frame=1472\n"
+        self.assertTrue(matrix.complete_set(win*2,final*2,2))
+        self.assertFalse(matrix.complete_set(win+lost,final*2,2))
+        self.assertFalse(matrix.complete_set(win*2,final,2))
+        self.assertFalse(matrix.complete_set(win,final,2))
+        self.assertFalse(matrix.complete_set("","",0))
+
+    def test_each_game_needs_its_own_live_correction(self):
+        from disc_evidence import corrections
+        good=dict(liveCorrections=dict(replayed=2,predicted=10,peakTicks=20,port=0))
+        row=dict(predictionRequested=True,games=[good,good])
+        self.assertTrue(corrections(row))
+        for bad in ({},dict(good,trialError="missing"),dict(good,captureError="invalid"),
+                    dict(liveCorrections=dict(good["liveCorrections"],replayed=0))):
+            self.assertFalse(corrections(dict(row,games=[good,bad],**good)))
+        self.assertFalse(corrections(dict(row,games=[])))
+
     def test_disc_requires_actual_samples(self):
         from disc_evidence import samples,corrections
         game=dict(trace=dict(fighterChecks=740,missingFrames=0,differences=0,rngDifferences=0),

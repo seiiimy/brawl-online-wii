@@ -162,6 +162,11 @@ def live_corrections(log):
     return dict(predicted=len(costs),replayed=sum(bool(t) for t in costs),peakTicks=max(costs),port=port)
 
 
+def complete_set(raw,log,starts):
+    ends=re.findall(r"^Desktop end ([^\r\n]*)",raw,re.M)
+    return (starts>0 and len(ends)==starts and log.count("final frame=")==starts
+            and all(re.fullmatch(r"\S+ \d+ game set \d+ \d+\s*",end) for end in ends))
+
 def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False):
     rec = dict(exitCode=code, passed=False)
     found = re.search(r"^Evidence (.+)$", raw, re.M)
@@ -175,6 +180,8 @@ def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False)
     # diagnostic for candidate desktop plugins even on a zero exit.
     hashes=re.findall(r"^Desktop test REL SHA256 ([a-f0-9]{64})\s*$",raw,re.M)
     diagnostic=re.findall(r"^Desktop diagnostic (\d+) memory warnings",raw,re.M)
+    installed=re.findall(r"^Desktop installed REL SHA256 ([a-f0-9]{64})\s*$",raw,re.M)
+    rec["desktopInstalledRel"]=installed[0] if len(installed)==1 else None
     rec["desktopTestRel"]=hashes[0] if len(hashes)==1 else None
     rec["desktopWarningCount"]=int(diagnostic[0]) if len(diagnostic)==1 else None
     if not network.is_file():
@@ -187,7 +194,9 @@ def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False)
     log = network.read_text()
     clean=("Desktop memory " not in raw and not any(map(int,diagnostic)))
     if "Desktop test REL" in raw:
-        clean=clean and len(hashes)==1 and diagnostic==["0"]
+        clean=clean and len(hashes)==1 and not installed and diagnostic==["0"]
+    if "Desktop installed REL" in raw:
+        clean=clean and len(installed)==1 and not hashes and diagnostic==["0"]
     rec["wiiWarnings"]=log.count("Warning: Unable to resolve")
     rec["wiiWarningPCs"]=sorted(set(re.findall(r"Warning: Unable to resolve [^\n]*? PC ([a-fA-F0-9]{8})",log)))
     rec["nativeFault"] = any(x in log for x in ("Unhandled Exception", "Invalid read", "Invalid write")) or "Wii memory fault" in raw
@@ -197,7 +206,7 @@ def summarize(code, raw, sparse=False, stress=False, trial=False, predict=False)
     rec["starts"] = log.count("desktop started ms=")
     rec["staling"] = sorted(set(re.findall(
         r"staling tick=\d+ mode=(\d+ flags=[0-9a-f]+ penalty=[0-9a-f]+)",log)))
-    rec["gameSet"] = "Desktop end " in raw and "final frame=" in log
+    rec["gameSet"] = complete_set(raw,log,rec["starts"])
     rec["history"] = "four histories" in raw
     rec["sessions"] = "PC survives game logout" in raw
     rec["classic"] = "Classic tick, early used and queued" in raw

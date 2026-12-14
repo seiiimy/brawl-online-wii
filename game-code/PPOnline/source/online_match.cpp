@@ -47,8 +47,11 @@ extern "C" {
     u8 g_onlinePickStage = 0;
 }
 
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 #include <OS/OSError.h>
+#ifdef WII_PLAYER
+#define OSReport(...) ((void)0)
+#endif
 namespace wii { void observeStocks(unsigned,int); bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 #endif
 namespace OnlineMatch {
@@ -683,7 +686,7 @@ namespace OnlineMatch {
         }
         PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                           ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         wii::stagingInit(mm+8);
 #endif
         stopMenuSong();
@@ -779,6 +782,20 @@ namespace OnlineMatch {
             s_pickedAsl = picked ? s_sssAsl : 0;
         }
         s_sssAsl = 0;
+#ifdef WII_NATIVE
+        // Both players locked before the simultaneous stage vote. Once
+        // the host decision has arrived, use the ordinary validated setup
+        // directly rather than loading the CSS just to leave it again.
+        const auto& ready = PPOM::g_block.session;
+        if (ready.mode == PPOM::MODE_DIRECT && ready.play.anyonePicks &&
+            ready.state == PPOM::SS_MATCH_READY && ready.game &&
+            PPOM::g_block.local.state == PPOM::LS_CONNECTED) {
+            g_onlineMatchGame = ready.game;
+            clearPickedStage();
+            if (setupMatch(seq)) return 1;
+            g_onlineMatchGame = 0;
+        }
+#endif
         backToCss(seq);
         return 1;
     }
@@ -817,6 +834,17 @@ namespace OnlineMatch {
         for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
             if ((s_matchQuitPorts >> p) & 1) quitter = p;
         }
+#ifdef WII_NATIVE
+        // Never let the returning grid consume the same MATCH_READY twice.
+        // A negotiated next game (including runback) belongs to the peer.
+        auto& current = PPOM::g_block.session;
+        if (current.state == PPOM::SS_MATCH_READY && current.game == played &&
+            (current.mode == PPOM::MODE_DIRECT || current.mode == PPOM::MODE_UNRANKED)) {
+            current.state = PPOM::SS_LOBBY;
+            current.game = 0;
+            ++current.seq;
+        }
+#endif
         if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
         else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
         backToCss(seq);
@@ -961,11 +989,13 @@ namespace OnlineMatch {
             u32 data = isPtr(owner) ? *(u32*)owner : 0;
             if (p > 3 || !isPtr(data)) continue;
             s32* stocks = (s32*)(data + 0x34);
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
 #ifdef WII_CORRECTION_TEST
             if(wii::trialRunning()) continue;
 #ifdef WII_PREDICT_TEST
-            if(g_onlineCss && g_onlineMatchGame && frame>=120) wii::observeStocks(p,*stocks);
+            // Require a fresh in-range pose before predicting. A fighter
+            // may disappear or respawn without a usable position.
+            if(g_onlineCss && g_onlineMatchGame && frame>=120) wii::observeStocks(p,0);
 #endif
 #endif
             if((frame%30==0 || wii::traceDesktop()) && g_onlineCss && g_onlineMatchGame && (*stocks>0 || (wii::traceDesktop() && frame>=180 && frame<4000))) {
@@ -1006,6 +1036,21 @@ namespace OnlineMatch {
                 u32 modules=isPtr(acc)?*(u32*)(acc+0xd8):0;
                 u32 pose=isPtr(modules)?*(u32*)(modules+0xc):0;
                 u32 status=isPtr(modules)?*(u32*)(modules+0x70):0;
+#ifdef WII_PREDICT_TEST
+                if(frame>=120 && isPtr(pose) && isPtr(status)) {
+                    // The stage-5 trace diverged by one percent after a
+                    // correction deep below the stage. Use confirmed pads
+                    // outside the central region. No writes to fighters.
+                    const float x=*(float*)(pose+0xc), y=*(float*)(pose+0x10);
+                    // Direct rematch trace 24 diverged on the transition
+                    // from 69 to 73 after replaying 69. Wait for actual
+                    // inputs in both states until their timers round-trip.
+                    const u32 action=*(u32*)(status+0x34);
+                    if(action!=69 && action!=73 &&
+                       x>=-96.f && x<=96.f && y>=-16.f && y<=96.f)
+                        wii::observeStocks(p,*stocks);
+                }
+#endif
                 if(isPtr(pose) && isPtr(status))
                     OSReport("[BO-Wii] pose frame=%u port=%u x=%08x y=%08x lr=%08x action=%u\n",frame,p,
                         *(u32*)(pose+0xc),*(u32*)(pose+0x10),*(u32*)(pose+0x40),*(u32*)(status+0x34));
@@ -1196,7 +1241,7 @@ namespace OnlineMatch {
     {
         PPOM::Debug& dbg = PPOM::g_block.debug;
         s_inMatch = true;
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         if(g_onlineCss && g_onlineMatchGame) {
             u8* manager=sceneManager();
             u32 scene=manager?*(u32*)(manager+4):0;
@@ -1966,7 +2011,7 @@ namespace OnlineMatch {
     // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
     PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
 
-#ifdef WII_STAGING
+#if defined(WII_STAGING) || defined(WII_PLAYER)
     // Immediately after the call at 0x80949c18 the volatile registers
     // are dead. Replay the displaced load and continue into the original
     // P+ branch at 0x80949c20. The caller saves LR in its prologue.
@@ -1991,9 +2036,35 @@ namespace OnlineMatch {
         return s_stageConstructor(self,name,kind);
     }
 #endif
+#ifdef WII_NATIVE
+    // P+ 3.2.1. Returning from stage select or Game Set can ask the
+    // sora_scene query about an absent object. It reads self+0x1c.
+    // The caller tests the result against zero. Limit the empty result
+    // to this online path and preserve all arguments on ordinary calls.
+    extern "C" { void* boSceneQueryOriginal = nullptr; }
+    __attribute__((naked)) static void sceneQuery()
+    {
+        asm volatile(
+            "cmpwi 3,0\n\t"
+            "bne 1f\n\t"
+            "lis 12,g_onlineCss@ha\n\t"
+            "lbz 12,g_onlineCss@l(12)\n\t"
+            "cmpwi 12,0\n\t"
+            "bne 2f\n\t"
+            "1: lis 12,boSceneQueryOriginal@ha\n\t"
+            "lwz 12,boSceneQueryOriginal@l(12)\n\t"
+            "mtctr 12\n\t"
+            "bctr\n\t"
+            "2: blr\n\t");
+    }
+#endif
     void install(CoreApi* api)
     {
-#ifdef WII_STAGING
+#ifdef WII_NATIVE
+        api->syReplaceFuncRel(0x3e50, reinterpret_cast<void*>(sceneQuery),
+                              &boSceneQueryOriginal, 1 /* SORA_SCENE */);
+#endif
+#if defined(WII_STAGING) || defined(WII_PLAYER)
         api->sySimpleHookRel(0x0023f208,reinterpret_cast<void*>(stageFileHook),27);
         api->syReplaceFuncRel(0x00238bdc,reinterpret_cast<void*>(constructStage),
                              (void**)&s_stageConstructor,27);
