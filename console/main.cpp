@@ -426,11 +426,12 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     bool restored=false,confirmGuard=false,attemptedWrite=false;
     bool launcherMissing=ui::sources[0] && guard::absent(guard::app);
     bool guardFailed=false;
-    bool canGuard=canScan && !launcherMissing && guard::absent(playcheck::archived) &&
-        guard::absent(guard::backup) && guard::stock();
+    // Check 19: the rebuilt launcher (+ / Z) is not offered until USB Play is proven
+    // on hardware. Players who installed it can restore the original in Game info.
+    bool canGuard=false;
     if(play.issue) {ui::guardHint=play.issue; canGuard=false;}
     else if(ui::guardHint) canGuard=false;
-    else ui::guardHint=canGuard?"Launcher OK. + / Z fixes Update only.":canScan && matches(guard::app,guard::fixed)?"Project+ Update protected. Use Wii Check.":nullptr;
+    else ui::guardHint=canGuard?"Launcher OK. + / Z fixes Update only.":canScan && matches(guard::app,guard::fixed)?"Restore original launcher in Game info.":nullptr;
     const bool canReport=sd && !ui::restart;
     auto finish=[&](){
         ui::context=canRepair?"Only missing files will be restored.":nullptr;

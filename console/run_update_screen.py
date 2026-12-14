@@ -92,7 +92,7 @@ int main(){
     assert(run(4,2) && ui::verified && strstr(ui::pc,"offline"));
     assert(!run(3,1) && strstr(ui::pc,"failed") && ui::verified);
     assert(!run(2,2) && ui::restart && !ui::refresh);
-    assert(!run(0,4,2)); // launcher confirmation
+    assert(run(0,4,2)); // Check 19: + / Z no longer opens the launcher swap
     assert(!run(0,16,2)); // report settings
     assert(!run(0,64,2)); // repair confirmation
     assert(run(0,64,16,2)); // after cancellation
@@ -101,12 +101,11 @@ int main(){
     assert(!run(0,32,8,1) && ui::details);
     assert(!run(0,32,2,1) && ui::details);
     assert(!run(0,32,32,1) && !ui::details);
-    assert(run(0,4,8|16,2)); // B wins over A in launcher confirmation
     assert(run(0,64,8|(16<<8),2)); // mixed controllers cancel menu repair
     assert(run(7,8|16,16,2)); // no SD install
     assert(run(0,16,8|16,2)); // no report opt-in
     assert(!run(2,16,8) && !strstr(ui::controls,"Reports"));
-    assert(!run(0,4,1) && strstr(ui::controls,"Cancel") && strstr(ui::action,"Back up"));
+    assert(!run(0,4,1) && !strstr(ui::action,"Back up"));
     assert(!run(0,16,1) && strstr(ui::controls,"Back"));
     assert(!run(0,64,1) && strstr(ui::controls,"Cancel"));
     indexKey=0;buttons[0]=1;
@@ -114,7 +113,7 @@ int main(){
     assert(reports==1 && lan==0);
     assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
     assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
-    assert(!run(8,4,8,1) && strstr(ui::action,"before Play"));
+    assert(!run(8,4,8,1) && !strstr(ui::action,"Back up")); // guard::install is never reached
     assert(!run(9,1) && strstr(ui::action,"update error"));
     assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Game info"));
     assert(!run(10,32,8,1) && ui::details);
@@ -130,7 +129,7 @@ int main(){
     assert(!run(7,128,128,8) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
     assert(!run(7,8,1) && ui::details && sdlaunch::writes==1);
     assert(!run(0,128<<8,8<<8) && indexKey==2);
-    assert(!run(0,32,4) && strstr(ui::controls,"Cancel"));
+    assert(!run(0,32,4) && ui::details); // Check 19: + / Z ignored in Game info
     assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
     assert(!run(0,128,128,8) && strstr(ui::action,"Restore"));
     assert(!run(0,1<<16,1<<16,8) && strstr(ui::controls,"Back"));
