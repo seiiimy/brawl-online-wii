@@ -1,6 +1,7 @@
 #include <gccore.h>
 #include <wiiuse/wpad.h>
 #include <fat.h>
+#include <sdcard/wiisd_io.h>
 #include <network.h>
 #include <ogc/lwp_watchdog.h>
 #include <stdio.h>
@@ -300,13 +301,15 @@ static bool offerSd=false,offerUsb=false;
 static const char* sdHint=nullptr;
 // A USB-only setup (no SD card) serves its USB drive as "sd:" so every Wii Check path works.
 static bool usbAsSd=false;
+// When USB takes "sd:" while a card is inserted, the card stays readable as "card:".
+static bool cardMoved=false;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
     auto method=loadmethod::scan();
     ui::savedMethod=loadmethod::heading;
     int sdBudget=512,usbBudget=512;
     media::Scan sdInfo,usbInfo;
-    auto card=media::scan("sd:/",sdBudget,sdInfo);
+    auto card=media::scan(cardMoved?"card:/":"sd:/",sdBudget,sdInfo);
     ui::draw("Reading USB headers and part sizes...");
     auto drive=media::scan(usbAsSd?"sd:/":"usb:/",usbBudget,usbInfo);
     ui::usbAutoMiss=loadmethod::suggestUsb(method,usbInfo.copies,usbInfo.sizesOk,
@@ -689,11 +692,22 @@ int main() {
     PAD_Init(); WPAD_Init();
     bool mounted=fatInitDefault();
     {
+        // Use the drive that holds the Wii Check folder. A readable SD without
+        // the folder (an empty card left in for saves) must not hide the USB copy.
         struct statvfs v;
-        if(mounted && statvfs("sd:/",&v)!=0 && statvfs("usb:/",&v)==0) {
+        struct stat st;
+        bool onSd=mounted && stat(root,&st)==0 && S_ISDIR(st.st_mode);
+        bool onUsb=mounted && stat("usb:/apps/brawl-wii-check",&st)==0 && S_ISDIR(st.st_mode);
+        bool noSd=mounted && statvfs("sd:/",&v)!=0 && statvfs("usb:/",&v)==0;
+        if(!onSd && (onUsb || noSd)) {
             fatUnmount("usb:");
+            if(!noSd) { fatUnmount("sd:"); cardMoved=fatMountSimple("card",&__io_wiisd); }
             usbAsSd=fatMountSimple("sd",&__io_usbstorage);
-            if(!usbAsSd) fatMountSimple("usb",&__io_usbstorage);
+            if(!usbAsSd) {
+                if(cardMoved) { fatUnmount("card:"); cardMoved=false; }
+                if(!noSd) fatMountSimple("sd",&__io_wiisd);
+                fatMountSimple("usb",&__io_usbstorage);
+            }
         }
     }
     bool sd=mounted && chdir(root)==0;
