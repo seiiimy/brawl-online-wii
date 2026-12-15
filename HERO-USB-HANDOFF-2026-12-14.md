@@ -2,7 +2,7 @@
 
 ## Correction from Seimy — SD and USB were both connected
 
-**Hardware status: mixed SD + USB failed. USB with the SD physically removed is still untested on this Wii.** Seimy keeps the SD inserted for saves. Ordinary Brawl and Seimy's copy of Project M work. Project+ Launcher accepts Play, then the photographed exception appears after a short delay. The exact elapsed time and the SD contents were not measured. Do not treat the SD as empty or expendable. Preserve all saves.
+**Hardware status: mixed SD + USB failed. USB with the SD physically removed is still untested on this Wii.** **Seimy confirmed that the SD card was inserted and completely empty during both failures.** It was intended for saves but contained no files, including no Wii Check folder. This is Seimy’s report. The physical card was not independently inspected. Ordinary Brawl and Seimy's copy of Project M work. Project+ Launcher accepts Play, then the photographed exception appears after a short delay. The exact delay was not timed. Leave the SD unchanged.
 
 ### Storage selection — reproduced in Dolphin
 
@@ -14,7 +14,7 @@ Check 21 at 797de4e uses a fixed root `sd:/apps/brawl-wii-check` (console/main.c
 | USB with checker folder, SD without it | 0 | Both images unchanged, USB opened read/write and read |
 | Checker folder on both | 0 | SD meta.xml version 21 and bo-icon.tmp, USB boot.dol only |
 
-Two new 30-second trials used the previously compiled offline control, separate 128 MiB FAT32 images, patched Dolphin, isolated profiles, disabled folder sync and no physical devices. For reproduction use the existing control USB image setup plus a separate SD made with image.cjs in missing or control mode. Enable WiiSDCard and WiiSDCardAllowWrites and set WiiSDCardPath to the disposable SD image. Keep DOLPHIN_USB_STORAGE_IMAGE on the separate USB image. The last trial failed the complete icon check because the temporary file remained after termination. It demonstrates destination selection only. This is strong evidence for the reported checker symptom, not proof of the physical SD contents.
+Two new 30-second trials used the previously compiled offline control, separate 128 MiB FAT32 images, patched Dolphin, isolated profiles, disabled folder sync and no physical devices. For reproduction use the existing control USB image setup plus a separate SD made with image.cjs in missing or control mode. Enable WiiSDCard and WiiSDCardAllowWrites and set WiiSDCardPath to the disposable SD image. Keep DOLPHIN_USB_STORAGE_IMAGE on the separate USB image. The last trial failed the complete icon check because the temporary file remained after termination. It demonstrates destination selection only. The simulated SD lacked the checker directory but contained an empty apps directory. The result supports SD priority as the likely explanation for Wii Check going offline with Seimy’s empty card. The cause of the separate Play exception remains unknown.
 
 ### Play exception — not reproduced
 
