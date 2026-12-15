@@ -1,12 +1,21 @@
 # Seimy → Hero88go · Wii Check 21 USB review · 2026-12-14
 
+## BLOCKED — first physical Wii test failed · Seimy, 2026-12-14
+
+**Do not roll out the USB-only add-on or promote the WIP.** This hardware report supersedes the earlier pending status. Two failures were photographed during the same USB-only test. A common cause has not been established.
+
+1. **Wii Check launches, then reports offline.** Screen text: “No Wii Check folder on the SD card.” / “Offline only.” / “Check SD and reopen Wii Check.” The right edge cuts off the full version number. Check 21 was installed and the five files were verified on the stick before removal. The generic message is shown when `mounted && chdir(root)==0` is false. It does not prove the directory is missing or that an SD card is mandatory. On 797de4e the USB fallback requires successful fatInitDefault, a failed SD statvfs and a successful USB statvfs. 82309f0 changes these conditions but has not been verified on this console.
+2. **Project+ Launcher → Play → exception before confirmed title screen.** SRR0 `0x800264ec`, DAR `0x00000020`. LR Save column in display order: `00000000 80027288 8057f2b0 8002e618 80017788 8001735c`. Stack addresses: `805b4dc0 805b4df0 805b4e70 805b4ea0 805b4ed0 805b4ef0`. Last back chain: `805b4fb0`. The fault PC falls outside the on-disk text ranges of the tested boot.dol and loader.dol. Runtime relocation and injected code remain possible. No module attribution without symbols and runtime evidence. Direct, rematch and Unranked were not reached.
+
+**Next diagnostic work:** Use a separate lab build. Show IOS version, fatInitDefault result, SD/USB probes, remount result and chdir errno on screen before any network or write. Compare 797de4e and 82309f0 with the same stick and port, no SD. For Play, collect the complete exception header, GPRs and LR, identify the game revision, verify the selected load method and existing cIOS version, then map SRR0 and saved return addresses. Check WBFS file streaming and the loader-to-driver USB handoff separately. Preserve the player's setup. Do not format, reinstall cIOS, replace the launcher or publish a test binary on this evidence.
+
 ## Review notes for Hero88go and the next agent
 
 Read AGENTS.md, SEIMY-HANDOFF-2026-12-14.md and this update first. This branch starts at Hero's WIP 82309f0. Its inherited console/main.cpp and animated channel tooling are **not** new changes from Seimy's test. Review the handoff commit against 82309f0. Do not merge this branch into crossplay/input-session as a bundle. That could publish the inherited console change to all players. Production was 797de4e (Check 21 / Game 4) at review time. No new build or release was published.
 
-**Decision:** keep Check 21 for now. Both builds wrote metadata when the directory existed. Only the WIP was run without the directory. This does not establish why Hero's original run failed. Preserve the WIP for cases where fatInitDefault returns false. In particular, run that path with a delayed USB mount before considering a release.
+**Earlier emulator decision:** keep Check 21 in production and hold USB-only distribution. Both builds wrote metadata when the directory existed. Only the WIP was run without the directory. This does not establish why Hero's original run failed. Preserve the WIP for cases where fatInitDefault returns false. In particular, run that path with a delayed USB mount before considering a release.
 
-**Physical USB:** backed up the launcher, GCT, four core menu assets and plugin locally. Added only the five files below in a previously absent apps/brawl-wii-check directory. Re-read the five hashes and verified the signed receipt directly against the stick. Existing files stayed identical. The drive has not been booted on hardware in this test. To undo before first boot, move just that new folder off the drive. Preserve any subsequent local changes or pairing files.
+**Physical USB:** backed up the launcher, GCT, four core menu assets and plugin locally. Added only the five files below in a previously absent apps/brawl-wii-check directory. Re-read the five hashes and verified the signed receipt directly against the stick. Existing files stayed identical. The first console test failed as recorded above. To undo before first boot, move just that new folder off the drive. Preserve any subsequent local changes or pairing files.
 
 | File | Bytes | SHA-256 |
 |---|---:|---|
