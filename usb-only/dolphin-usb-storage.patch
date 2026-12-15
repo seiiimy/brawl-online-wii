@@ -1,0 +1,1701 @@
+--- a/dolphin/Source/Core/Core/CMakeLists.txt
++++ b/dolphin/Source/Core/Core/CMakeLists.txt
+@@ -473,6 +473,8 @@
+   IOS/USB/Common.h
+   IOS/USB/Emulated/Infinity.cpp
+   IOS/USB/Emulated/Infinity.h
++  IOS/USB/Emulated/MassStorage.cpp
++  IOS/USB/Emulated/MassStorage.h
+   IOS/USB/Emulated/Microphone.cpp
+   IOS/USB/Emulated/Microphone.h
+   IOS/USB/Emulated/Skylanders/Skylander.cpp
+--- a/dolphin/Source/Core/Core/HLE/HLE.cpp
++++ b/dolphin/Source/Core/Core/HLE/HLE.cpp
+@@ -1,422 +1,438 @@
+-// Copyright 2008 Dolphin Emulator Project
+-// SPDX-License-Identifier: GPL-2.0-or-later
+-
+-#include "Core/HLE/HLE.h"
+-
+-#include <algorithm>
+-#include <array>
+-#include <cstdlib>
+-#include <map>
+-#include <string>
+-
+-#include "Common/CommonTypes.h"
+-
+-#include "Core/Config/MainSettings.h"
+-#include "Core/ConfigManager.h"
+-#include "Core/Core.h"
+-#include "Core/GeckoCode.h"
+-#include "Core/HLE/HLE_BrawlReverb.h"
+-#include "Core/HLE/HLE_RidersSkin.h"
+-#include "Core/HLE/HLE_Misc.h"
+-#include "Core/HLE/HLE_OS.h"
+-#include "Core/HW/Memmap.h"
+-#include "Core/Host.h"
+-#include "Core/Online/LoadFastForward.h"
+-#include "Core/PowerPC/PPCSymbolDB.h"
+-#include "Core/PowerPC/PowerPC.h"
+-#include "Core/Rollback/MachineSession.h"
+-#include "Core/System.h"
+-
+-namespace HLE
+-{
+-// Map addresses to the HLE hook index
+-static std::map<u32, u32> s_hooked_addresses;
+-
+-// clang-format off
+-constexpr std::array<Hook, 54> os_patches{{
+-    // Placeholder, os_patches[0] is the "non-existent function" index
+-    {"FAKE_TO_SKIP_0",               HLE_Misc::UnimplementedFunction,       HookType::Replace, HookFlag::Generic},
+-
+-    // Name doesn't matter, installed in CBoot::BootUp()
+-    {"HBReload",                     HLE_Misc::HBReload,                    HookType::Replace, HookFlag::Fixed},
+-
+-    // Debug/OS Support
+-    {"OSPanic",                      HLE_OS::HLE_OSPanic,                   HookType::Replace, HookFlag::Debug},
+-
+-    // This needs to be put before vprintf (because vprintf is called indirectly by this)
+-    {"JUTWarningConsole_f",          HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-
+-    {"OSReport",                     HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"DEBUGPrint",                   HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"WUD_DEBUGPrint",               HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"__DSP_debug_printf",           HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"vprintf",                      HLE_OS::HLE_GeneralDebugVPrint,        HookType::Start,   HookFlag::Debug},
+-    {"printf",                       HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"vdprintf",                     HLE_OS::HLE_LogVDPrint,                HookType::Start,   HookFlag::Debug},
+-    {"dprintf",                      HLE_OS::HLE_LogDPrint,                 HookType::Start,   HookFlag::Debug},
+-    {"vfprintf",                     HLE_OS::HLE_LogVFPrint,                HookType::Start,   HookFlag::Debug},
+-    {"fprintf",                      HLE_OS::HLE_LogFPrint,                 HookType::Start,   HookFlag::Debug},
+-    {"nlPrintf",                     HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"DWC_Printf",                   HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"RANK_Printf",                  HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
+-    {"puts",                         HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug}, // gcc-optimized printf?
+-    {"___blank",                     HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug}, // used for early init things (normally)
+-    {"__write_console",              HLE_OS::HLE_write_console,             HookType::Start,   HookFlag::Debug}, // used by sysmenu (+more?)
+-
+-    {"GeckoCodehandler",             HLE_Misc::GeckoCodeHandlerICacheFlush, HookType::Start,   HookFlag::Fixed},
+-    {"GeckoHandlerReturnTrampoline", HLE_Misc::GeckoReturnTrampoline,       HookType::Replace, HookFlag::Fixed},
+-    {"AppLoaderReport",              HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Fixed}, // apploader needs OSReport-like function
+-    {"BrawlbackGekkoNetUnconditionalFrame", HLE_Misc::BrawlbackGekkoNetUnconditionalFrame, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackGekkoNetFrameEnd",    HLE_Misc::BrawlbackGekkoNetFrameEnd,   HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackGekkoNetLoopEnd",     HLE_Misc::BrawlbackGekkoNetLoopEnd,    HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackDVDCancelSleepHook",  HLE_Misc::BrawlbackDVDCancelSleepHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackCancelTaskSleepHook", HLE_Misc::BrawlbackCancelTaskSleepHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackDVDReadPrioSleepHook", HLE_Misc::BrawlbackDVDReadPrioSleepHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackVIWaitForRetraceSleepHook", HLE_Misc::BrawlbackVIWaitForRetraceSleepHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackSkipResimPadThreadReadHook", HLE_Misc::BrawlbackSkipResimPadThreadReadHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackCapturePadThreadReadHook", HLE_Misc::BrawlbackCapturePadThreadReadHook, HookType::Start, HookFlag::Fixed},
+-    {"GprbPadThreadLoopHook", HLE_Misc::GprbPadThreadLoopHook, HookType::Start, HookFlag::Fixed},
+-    {"GprbPacingElapsedHook", HLE_Misc::GprbPacingElapsedHook, HookType::Start, HookFlag::Fixed},
+-    {"GprbPacingStepsHook", HLE_Misc::GprbPacingStepsHook, HookType::Start, HookFlag::Fixed},
+-    {"GprbRngTraceHook", HLE_Misc::GprbRngTraceHook, HookType::Start, HookFlag::Fixed},
+-    {"GprbProbeHook", HLE_Misc::GprbProbeHook, HookType::Start, HookFlag::Fixed},
+-    {"BrawlbackSkipResimWaveSoundAllocHook", HLE_Misc::BrawlbackSkipResimWaveSoundAllocHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackSkipResimSeqSoundAllocHook", HLE_Misc::BrawlbackSkipResimSeqSoundAllocHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackSkipResimStrmSoundAllocHook", HLE_Misc::BrawlbackSkipResimStrmSoundAllocHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackSyncCharSelectRandomSeedHook", HLE_Misc::BrawlbackSyncCharSelectRandomSeedHook, HookType::Start, HookFlag::Fixed},
+-    {"BrawlbackSkipResimRenderHook", HLE_Misc::BrawlbackSkipResimRenderHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackGXDrawDoneSleepHook", HLE_Misc::BrawlbackGXDrawDoneSleepHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlbackFrameBufferSyncWaitHook", HLE_Misc::BrawlbackFrameBufferSyncWaitHook, HookType::Replace, HookFlag::Fixed},
+-    {"GprbSoundAttachHook", HLE_Misc::GprbSoundAttachHook, HookType::Start, HookFlag::Fixed},
+-    {"GprbSoundStopHook", HLE_Misc::GprbSoundStopHook, HookType::Replace, HookFlag::Fixed},
+-    {"GprbStageCreateHook", HLE_Misc::GprbStageCreateHook, HookType::Start, HookFlag::Fixed},
+-    {"GprbStageFileHook", HLE_Misc::GprbStageFileHook, HookType::Start, HookFlag::Fixed},
+-    {"BrawlTagRenderHook", HLE_Misc::BrawlTagRenderHook, HookType::Start, HookFlag::Fixed},
+-    {"BrawlTagCopyTexHook", HLE_Misc::BrawlTagCopyTexHook, HookType::Start, HookFlag::Fixed},
+-    {"BrawlReverbHiHook", HLE_BrawlReverb::ReverbHiHook, HookType::Replace, HookFlag::Fixed},
+-    {"BrawlReverbHiReturnHook", HLE_BrawlReverb::ReverbHiReturnHook, HookType::Start, HookFlag::Fixed},
+-    {"RidersSkinLoopHook", HLE_RidersSkin::SkinLoopHook, HookType::Replace, HookFlag::Fixed},
+-    {"RidersSkinLoopEndHook", HLE_RidersSkin::SkinLoopEndHook, HookType::Start, HookFlag::Fixed}
+-  }};
+-// clang-format on
+-
+-void Patch(Core::System& system, u32 addr, std::string_view func_name)
+-{
+-  auto& ppc_state = system.GetPPCState();
+-  auto& memory = system.GetMemory();
+-  auto& jit_interface = system.GetJitInterface();
+-  for (u32 i = 1; i < os_patches.size(); ++i)
+-  {
+-    if (os_patches[i].name == func_name)
+-    {
+-      s_hooked_addresses[addr] = i;
+-      ppc_state.iCache.Invalidate(memory, jit_interface, addr);
+-      Host_JitCacheInvalidation();
+-      return;
+-    }
+-  }
+-}
+-
+-void PatchFixedFunctions(Core::System& system)
+-{
+-  // MIOS puts patch data in low MEM1 (0x1800-0x3000) for its own use.
+-  // Overwriting data in this range can cause the IPL to crash when launching games
+-  // that get patched by MIOS. See https://bugs.dolphin-emu.org/issues/11952 for more info.
+-  // Not applying the Gecko HLE patches means that Gecko codes will not work under MIOS,
+-  // but this is better than the alternative of having specific games crash.
+-  if (system.IsMIOS())
+-    return;
+-
+-  // HLE jump to loader (homebrew).  Disabled when Gecko is active as it interferes with the code
+-  // handler
+-  if (!Config::AreCheatsEnabled())
+-  {
+-    Patch(system, 0x80001800, "HBReload");
+-    auto& memory = system.GetMemory();
+-    memory.CopyToEmu(0x00001804, "STUBHAXX", 8);
+-  }
+-
+-  // Not part of the binary itself, but either we or Gecko OS might insert
+-  // this, and it doesn't clear the icache properly.
+-  Patch(system, Gecko::ENTRY_POINT, "GeckoCodehandler");
+-  // This has to always be installed even if cheats are not enabled because of the possibility of
+-  // loading a savestate where PC is inside the code handler while cheats are disabled.
+-  Patch(system, Gecko::HLE_TRAMPOLINE_ADDRESS, "GeckoHandlerReturnTrampoline");
+-
+-  // A Brawl build's boot runs unthrottled until its first menu (Online/LoadFastForward.h); every
+-  // boot tells it, so a later game in the same process is not taken for Brawl.
+-  Online::LoadFastForward::OnBoot(system);
+-
+-  // Sonic Riders Tournament Edition's CPU skinning loop in C++ (HLE_RidersSkin.cpp), in
+-  // whole-machine sessions too: every machine of a session runs it (PROTOCOL_VERSION 8).
+-  if (SConfig::GetInstance().GetGameID() == HLE_RidersSkin::GAME_ID)
+-  {
+-    Patch(system, HLE_RidersSkin::LoopAddress(), "RidersSkinLoopHook");
+-    if (HLE_RidersSkin::CheckMode())
+-      Patch(system, HLE_RidersSkin::LoopEndAddress(), "RidersSkinLoopEndHook");
+-    return;
+-  }
+-
+-  // Brawl's hooks below sit at fixed addresses in Brawl's main.dol (and its RELs): any other
+-  // game has its own code there.
+-  if (!Machine::IsBrawlGameId(SConfig::GetInstance().GetGameID()))
+-    return;
+-
+-  // Brawlback frame handling hooks
+-  Patch(system, 0x800171b4, "BrawlbackGekkoNetUnconditionalFrame"); // BRAWL_UNCONDITIONAL_HOOK_ADDR
+-  Patch(system, 0x80017504, "BrawlbackGekkoNetFrameEnd");    // BRAWL_GAME_LOOP_HOOK_ADDR - loop entry (inside conditionals)
+-  Patch(system, 0x80017508, "BrawlbackGekkoNetLoopEnd");     // BRAWL_LOOP_END_ADDR - controls outer game loop iteration (b 0x800171b4)
+-  Patch(system, 0x801fb1a8, "BrawlbackDVDCancelSleepHook");  // `bl OSSleepThread` inside DVDCancel's wait loop (dvd.o)
+-  Patch(system, 0x801cff38, "BrawlbackCancelTaskSleepHook"); // `bl OSSleepThread` inside TaskManager::CancelTask's wait loop
+-  Patch(system, 0x801f68ec, "BrawlbackDVDReadPrioSleepHook"); // instruction before `bl OSSleepThread` inside DVDReadPrio's wait loop
+-  Patch(system, 0x801e894c, "BrawlbackVIWaitForRetraceSleepHook"); // `bl OSSleepThread` inside VIWaitForRetrace's wait loop
+-  Patch(system, 0x80029464, "BrawlbackSkipResimPadThreadReadHook"); // `bl updateLowGC` inside updateLow (gf_pad.o)
+-  Patch(system, 0x80029468, "BrawlbackCapturePadThreadReadHook"); // return from updateLowGC inside updateLow (gf_pad.o)
+-  Patch(system, 0x8002ba84, "GprbPadThreadLoopHook"); // pad thread loop, after updateLow and P+'s post-updateLow code
+-  Patch(system, 0x800172d0, "GprbPacingElapsedHook"); // mainLoop: before consumeFrameCounter(r20 = VI fields elapsed)
+-  Patch(system, 0x8001730c, "GprbPacingStepsHook");   // mainLoop: before the logic-step accumulator update
+-  // mtRand::generate entry: the session keeps each recent frame's calls for its desync log;
+-  // PPR_GPRB_RNG_LOG logs every call (diagnostics).
+-  Patch(system, 0x8003fac4, "GprbRngTraceHook");
+-  // PPR_GPRB_PROBE=addr[,addr...]: log registers whenever the CPU reaches these addresses during a
+-  // gameplay session (diagnostics; also works for REL code once it is loaded there).
+-  if (const char* probes = std::getenv("PPR_GPRB_PROBE"))
+-  {
+-    std::string list(probes);
+-    size_t pos = 0;
+-    while (pos < list.size())
+-    {
+-      const size_t end = std::min(list.find(',', pos), list.size());
+-      const u32 addr = static_cast<u32>(std::strtoul(list.substr(pos, end - pos).c_str(), nullptr, 0));
+-      if (addr)
+-        Patch(system, addr, "GprbProbeHook");
+-      pos = end + 1;
+-    }
+-  }
+-  Patch(system, 0x801c9bfc, "BrawlbackSkipResimWaveSoundAllocHook"); // `bl detail_AllocWaveSound` in SoundArchivePlayer::detail_SetupSound
+-  Patch(system, 0x801c9aac, "BrawlbackSkipResimSeqSoundAllocHook"); // `bl detail_AllocSeqSound` in SoundArchivePlayer::detail_SetupSound
+-  Patch(system, 0x801c9b54, "BrawlbackSkipResimStrmSoundAllocHook"); // `bl detail_AllocStrmSound` in SoundArchivePlayer::detail_SetupSound
+-  Patch(system, 0x801c9c70, "GprbSoundAttachHook"); // detail_SetupSound success path: handle r28 gets sound r24
+-  Patch(system, 0x801bc684, "GprbSoundStopHook"); // nw4r::snd::detail::BasicSound::Stop(int fade_frames), every sound type
+-  Patch(system, 0x809435f0, "GprbStageCreateHook"); // __ct__7stMelee (sora_melee .text+0x238BDC): match start before the stage is built
+-  Patch(system, 0x80949c20, "GprbStageFileHook"); // stage file load in sora_melee, where P+'s stage file hook (its substage pick) branches off
+-  Patch(system, 0x8003fb4c, "BrawlbackSyncCharSelectRandomSeedHook"); // srandi__mt_prng_o_ - intercept all global mtRand PRNG seed initialization
+-  Patch(system, 0x803f8c5c, "BrawlbackSyncCharSelectRandomSeedHook"); // srand__rand_o_ - intercept all global C rand PRNG seed initialization
+-  Patch(system, 0x80017404, "BrawlbackSkipResimRenderHook"); // render dispatch branch in gfApplication::mainLoopSub
+-  Patch(system, 0x801f0ac0, "BrawlbackGXDrawDoneSleepHook"); // `bl OSSleepThread` inside GXDrawDone's wait loop (GXMisc.o)
+-  Patch(system, 0x80023b1c, "BrawlbackFrameBufferSyncWaitHook"); // `bl VIWaitForRetrace` inside gfFrameBuffer::sync's busy-wait loop
+-  Patch(system, 0x800e10b0, "BrawlTagRenderHook");  // name tag render (fn_800E10B0): no skipped draws
+-  Patch(system, 0x80072888, "BrawlTagCopyTexHook"); // its copy into the tag's texture (GXCopyTex)
+-  // The stage reverb (the SDK's AXFX reverb "HI", Brawl's AUX callback) in C++: HLE_BrawlReverb.cpp.
+-  // Not in a whole-machine session (Other Games rooms, armed before the boot): its machines must run
+-  // the guest code at the same emulated times as builds without these hooks, and a Replace hook
+-  // changes that even when the guest's code then runs (the JIT ends the block at the hook and counts
+-  // the block's cycles again), so a room of players with and without it desynced from its first frame.
+-  if (!Machine::IsArmed())
+-  {
+-    Patch(system, HLE_BrawlReverb::FunctionAddress(), "BrawlReverbHiHook");
+-    Patch(system, HLE_BrawlReverb::ReturnAddress(), "BrawlReverbHiReturnHook");
+-  }
+-}
+-
+-void PatchFunctions(Core::System& system)
+-{
+-  auto& power_pc = system.GetPowerPC();
+-  auto& ppc_state = power_pc.GetPPCState();
+-  auto& memory = system.GetMemory();
+-  auto& jit_interface = system.GetJitInterface();
+-  auto& ppc_symbol_db = power_pc.GetSymbolDB();
+-
+-  // Remove all hooks that aren't fixed address hooks
+-  for (auto i = s_hooked_addresses.begin(); i != s_hooked_addresses.end();)
+-  {
+-    if (os_patches[i->second].flags != HookFlag::Fixed)
+-    {
+-      ppc_state.iCache.Invalidate(memory, jit_interface, i->first);
+-      i = s_hooked_addresses.erase(i);
+-    }
+-    else
+-    {
+-      ++i;
+-    }
+-  }
+-
+-  for (u32 i = 1; i < os_patches.size(); ++i)
+-  {
+-    // Fixed hooks don't map to symbols
+-    if (os_patches[i].flags == HookFlag::Fixed)
+-      continue;
+-
+-    for (const auto& symbol : ppc_symbol_db.GetSymbolsFromName(os_patches[i].name))
+-    {
+-      for (u32 addr = symbol->address; addr < symbol->address + symbol->size; addr += 4)
+-      {
+-        s_hooked_addresses[addr] = i;
+-        ppc_state.iCache.Invalidate(memory, jit_interface, addr);
+-      }
+-      INFO_LOG_FMT(OSHLE, "Patching {} {:08x}", os_patches[i].name, symbol->address);
+-    }
+-  }
+-
+-  Host_JitCacheInvalidation();
+-}
+-
+-void Clear()
+-{
+-  s_hooked_addresses.clear();
+-}
+-
+-void Reload(Core::System& system)
+-{
+-  Clear();
+-  PatchFixedFunctions(system);
+-  PatchFunctions(system);
+-}
+-
+-void Execute(const Core::CPUThreadGuard& guard, u32 current_pc, u32 hook_index)
+-{
+-  hook_index &= 0xFFFFF;
+-  if (hook_index > 0 && hook_index < os_patches.size())
+-  {
+-    os_patches[hook_index].function(guard);
+-  }
+-  else
+-  {
+-    PanicAlertFmt("HLE system tried to call an undefined HLE function {}.", hook_index);
+-  }
+-}
+-
+-void ExecuteFromJIT(u32 current_pc, u32 hook_index, Core::System& system)
+-{
+-  ASSERT(Core::IsCPUThread());
+-  Core::CPUThreadGuard guard(system);
+-  Execute(guard, current_pc, hook_index);
+-}
+-
+-u32 GetHookByAddress(u32 address)
+-{
+-  auto iter = s_hooked_addresses.find(address);
+-  return (iter != s_hooked_addresses.end()) ? iter->second : 0;
+-}
+-
+-u32 GetHookByFunctionAddress(PPCSymbolDB& ppc_symbol_db, u32 address)
+-{
+-  const u32 index = GetHookByAddress(address);
+-  // Fixed hooks use a fixed address and don't patch the whole function
+-  if (index == 0 || os_patches[index].flags == HookFlag::Fixed)
+-    return index;
+-
+-  const Common::Symbol* const symbol = ppc_symbol_db.GetSymbolFromAddr(address);
+-  return (symbol && symbol->address == address) ? index : 0;
+-}
+-
+-const char* GetHookNameByIndex(u32 index)
+-{
+-  return os_patches[index].name;
+-}
+-
+-HookType GetHookTypeByIndex(u32 index)
+-{
+-  return os_patches[index].type;
+-}
+-
+-HookFlag GetHookFlagsByIndex(u32 index)
+-{
+-  return os_patches[index].flags;
+-}
+-
+-TryReplaceFunctionResult TryReplaceFunction(PPCSymbolDB& ppc_symbol_db, u32 address,
+-                                            PowerPC::CoreMode mode)
+-{
+-  const u32 hook_index = GetHookByFunctionAddress(ppc_symbol_db, address);
+-  if (hook_index == 0)
+-    return {};
+-
+-  const HookType type = GetHookTypeByIndex(hook_index);
+-  if (type != HookType::Start && type != HookType::Replace)
+-    return {};
+-
+-  const HookFlag flags = GetHookFlagsByIndex(hook_index);
+-  if (!IsEnabled(flags, mode))
+-    return {};
+-
+-  return {type, hook_index};
+-}
+-
+-bool IsEnabled(HookFlag flag, PowerPC::CoreMode mode)
+-{
+-  return flag != HLE::HookFlag::Debug || Config::IsDebuggingEnabled() ||
+-         mode == PowerPC::CoreMode::Interpreter;
+-}
+-
+-u32 UnPatch(Core::System& system, std::string_view patch_name)
+-{
+-  const auto patch = std::ranges::find(os_patches, patch_name, &Hook::name);
+-  if (patch == std::end(os_patches))
+-    return 0;
+-
+-  auto& power_pc = system.GetPowerPC();
+-  auto& ppc_state = power_pc.GetPPCState();
+-  auto& memory = system.GetMemory();
+-  auto& jit_interface = system.GetJitInterface();
+-
+-  if (patch->flags == HookFlag::Fixed)
+-  {
+-    const u32 patch_idx = static_cast<u32>(std::distance(os_patches.begin(), patch));
+-    u32 addr = 0;
+-    // Reverse search by OSPatch key instead of address
+-    for (auto i = s_hooked_addresses.begin(); i != s_hooked_addresses.end();)
+-    {
+-      if (i->second == patch_idx)
+-      {
+-        addr = i->first;
+-        ppc_state.iCache.Invalidate(memory, jit_interface, i->first);
+-        i = s_hooked_addresses.erase(i);
+-      }
+-      else
+-      {
+-        ++i;
+-      }
+-    }
+-    Host_JitCacheInvalidation();
+-    return addr;
+-  }
+-
+-  const auto symbols = power_pc.GetSymbolDB().GetSymbolsFromName(patch_name);
+-  if (!symbols.empty())
+-  {
+-    const Common::Symbol* const symbol = symbols.front();
+-    for (u32 addr = symbol->address; addr < symbol->address + symbol->size; addr += 4)
+-    {
+-      s_hooked_addresses.erase(addr);
+-      ppc_state.iCache.Invalidate(memory, jit_interface, addr);
+-    }
+-    Host_JitCacheInvalidation();
+-    return symbol->address;
+-  }
+-
+-  return 0;
+-}
+-
+-u32 UnpatchRange(Core::System& system, u32 start_addr, u32 end_addr)
+-{
+-  auto& ppc_state = system.GetPPCState();
+-  auto& memory = system.GetMemory();
+-  auto& jit_interface = system.GetJitInterface();
+-
+-  u32 count = 0;
+-
+-  auto i = s_hooked_addresses.lower_bound(start_addr);
+-  while (i != s_hooked_addresses.end() && i->first < end_addr)
+-  {
+-    INFO_LOG_FMT(OSHLE, "Unpatch HLE hooks [{:08x};{:08x}): {} at {:08x}", start_addr, end_addr,
+-                 os_patches[i->second].name, i->first);
+-    ppc_state.iCache.Invalidate(memory, jit_interface, i->first);
+-    i = s_hooked_addresses.erase(i);
+-    count += 1;
+-  }
+-  Host_JitCacheInvalidation();
+-
+-  return count;
+-}
+-}  // namespace HLE
++// Copyright 2008 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#include "Core/HLE/HLE.h"
++
++#include <algorithm>
++#include <array>
++#include <cstdlib>
++#include <map>
++#include <string>
++
++#include "Common/CommonTypes.h"
++
++#include "Core/Config/MainSettings.h"
++#include "Core/ConfigManager.h"
++#include "Core/Core.h"
++#include "Core/GeckoCode.h"
++#include "Core/HLE/HLE_BrawlReverb.h"
++#include "Core/HLE/HLE_RidersSkin.h"
++#include "Core/HLE/HLE_Misc.h"
++#include "Core/HLE/HLE_OS.h"
++#include "Core/HW/Memmap.h"
++#include "Core/Host.h"
++#include "Core/Online/LoadFastForward.h"
++#include "Core/PowerPC/PPCSymbolDB.h"
++#include "Core/PowerPC/PowerPC.h"
++#include "Core/Rollback/MachineSession.h"
++#include "Core/System.h"
++
++namespace HLE
++{
++// Map addresses to the HLE hook index
++static std::map<u32, u32> s_hooked_addresses;
++
++// clang-format off
++constexpr std::array<Hook, 55> os_patches{{
++    // Placeholder, os_patches[0] is the "non-existent function" index
++    {"FAKE_TO_SKIP_0",               HLE_Misc::UnimplementedFunction,       HookType::Replace, HookFlag::Generic},
++
++    // Name doesn't matter, installed in CBoot::BootUp()
++    {"HBReload",                     HLE_Misc::HBReload,                    HookType::Replace, HookFlag::Fixed},
++
++    // Debug/OS Support
++    {"OSPanic",                      HLE_OS::HLE_OSPanic,                   HookType::Replace, HookFlag::Debug},
++
++    // This needs to be put before vprintf (because vprintf is called indirectly by this)
++    {"JUTWarningConsole_f",          HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++
++    {"OSReport",                     HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"DEBUGPrint",                   HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"WUD_DEBUGPrint",               HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"__DSP_debug_printf",           HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"vprintf",                      HLE_OS::HLE_GeneralDebugVPrint,        HookType::Start,   HookFlag::Debug},
++    {"printf",                       HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"vdprintf",                     HLE_OS::HLE_LogVDPrint,                HookType::Start,   HookFlag::Debug},
++    {"dprintf",                      HLE_OS::HLE_LogDPrint,                 HookType::Start,   HookFlag::Debug},
++    {"vfprintf",                     HLE_OS::HLE_LogVFPrint,                HookType::Start,   HookFlag::Debug},
++    {"fprintf",                      HLE_OS::HLE_LogFPrint,                 HookType::Start,   HookFlag::Debug},
++    {"nlPrintf",                     HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"DWC_Printf",                   HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"RANK_Printf",                  HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug},
++    {"puts",                         HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug}, // gcc-optimized printf?
++    {"___blank",                     HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Debug}, // used for early init things (normally)
++    {"__write_console",              HLE_OS::HLE_write_console,             HookType::Start,   HookFlag::Debug}, // used by sysmenu (+more?)
++
++    {"GeckoCodehandler",             HLE_Misc::GeckoCodeHandlerICacheFlush, HookType::Start,   HookFlag::Fixed},
++    {"GeckoHandlerReturnTrampoline", HLE_Misc::GeckoReturnTrampoline,       HookType::Replace, HookFlag::Fixed},
++    {"AppLoaderReport",              HLE_OS::HLE_GeneralDebugPrint,         HookType::Start,   HookFlag::Fixed}, // apploader needs OSReport-like function
++    {"BrawlbackGekkoNetUnconditionalFrame", HLE_Misc::BrawlbackGekkoNetUnconditionalFrame, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackGekkoNetFrameEnd",    HLE_Misc::BrawlbackGekkoNetFrameEnd,   HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackGekkoNetLoopEnd",     HLE_Misc::BrawlbackGekkoNetLoopEnd,    HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackDVDCancelSleepHook",  HLE_Misc::BrawlbackDVDCancelSleepHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackCancelTaskSleepHook", HLE_Misc::BrawlbackCancelTaskSleepHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackDVDReadPrioSleepHook", HLE_Misc::BrawlbackDVDReadPrioSleepHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackVIWaitForRetraceSleepHook", HLE_Misc::BrawlbackVIWaitForRetraceSleepHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackSkipResimPadThreadReadHook", HLE_Misc::BrawlbackSkipResimPadThreadReadHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackCapturePadThreadReadHook", HLE_Misc::BrawlbackCapturePadThreadReadHook, HookType::Start, HookFlag::Fixed},
++    {"GprbPadThreadLoopHook", HLE_Misc::GprbPadThreadLoopHook, HookType::Start, HookFlag::Fixed},
++    {"GprbPacingElapsedHook", HLE_Misc::GprbPacingElapsedHook, HookType::Start, HookFlag::Fixed},
++    {"GprbPacingStepsHook", HLE_Misc::GprbPacingStepsHook, HookType::Start, HookFlag::Fixed},
++    {"GprbRngTraceHook", HLE_Misc::GprbRngTraceHook, HookType::Start, HookFlag::Fixed},
++    {"GprbProbeHook", HLE_Misc::GprbProbeHook, HookType::Start, HookFlag::Fixed},
++    {"UsbTestProbeHook", HLE_Misc::UsbTestProbeHook, HookType::Start, HookFlag::Fixed},
++    {"BrawlbackSkipResimWaveSoundAllocHook", HLE_Misc::BrawlbackSkipResimWaveSoundAllocHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackSkipResimSeqSoundAllocHook", HLE_Misc::BrawlbackSkipResimSeqSoundAllocHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackSkipResimStrmSoundAllocHook", HLE_Misc::BrawlbackSkipResimStrmSoundAllocHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackSyncCharSelectRandomSeedHook", HLE_Misc::BrawlbackSyncCharSelectRandomSeedHook, HookType::Start, HookFlag::Fixed},
++    {"BrawlbackSkipResimRenderHook", HLE_Misc::BrawlbackSkipResimRenderHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackGXDrawDoneSleepHook", HLE_Misc::BrawlbackGXDrawDoneSleepHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlbackFrameBufferSyncWaitHook", HLE_Misc::BrawlbackFrameBufferSyncWaitHook, HookType::Replace, HookFlag::Fixed},
++    {"GprbSoundAttachHook", HLE_Misc::GprbSoundAttachHook, HookType::Start, HookFlag::Fixed},
++    {"GprbSoundStopHook", HLE_Misc::GprbSoundStopHook, HookType::Replace, HookFlag::Fixed},
++    {"GprbStageCreateHook", HLE_Misc::GprbStageCreateHook, HookType::Start, HookFlag::Fixed},
++    {"GprbStageFileHook", HLE_Misc::GprbStageFileHook, HookType::Start, HookFlag::Fixed},
++    {"BrawlTagRenderHook", HLE_Misc::BrawlTagRenderHook, HookType::Start, HookFlag::Fixed},
++    {"BrawlTagCopyTexHook", HLE_Misc::BrawlTagCopyTexHook, HookType::Start, HookFlag::Fixed},
++    {"BrawlReverbHiHook", HLE_BrawlReverb::ReverbHiHook, HookType::Replace, HookFlag::Fixed},
++    {"BrawlReverbHiReturnHook", HLE_BrawlReverb::ReverbHiReturnHook, HookType::Start, HookFlag::Fixed},
++    {"RidersSkinLoopHook", HLE_RidersSkin::SkinLoopHook, HookType::Replace, HookFlag::Fixed},
++    {"RidersSkinLoopEndHook", HLE_RidersSkin::SkinLoopEndHook, HookType::Start, HookFlag::Fixed}
++  }};
++// clang-format on
++
++void Patch(Core::System& system, u32 addr, std::string_view func_name)
++{
++  auto& ppc_state = system.GetPPCState();
++  auto& memory = system.GetMemory();
++  auto& jit_interface = system.GetJitInterface();
++  for (u32 i = 1; i < os_patches.size(); ++i)
++  {
++    if (os_patches[i].name == func_name)
++    {
++      s_hooked_addresses[addr] = i;
++      ppc_state.iCache.Invalidate(memory, jit_interface, addr);
++      Host_JitCacheInvalidation();
++      return;
++    }
++  }
++}
++
++void PatchFixedFunctions(Core::System& system)
++{
++  // MIOS puts patch data in low MEM1 (0x1800-0x3000) for its own use.
++  // Overwriting data in this range can cause the IPL to crash when launching games
++  // that get patched by MIOS. See https://bugs.dolphin-emu.org/issues/11952 for more info.
++  // Not applying the Gecko HLE patches means that Gecko codes will not work under MIOS,
++  // but this is better than the alternative of having specific games crash.
++  if (system.IsMIOS())
++    return;
++
++  // HLE jump to loader (homebrew).  Disabled when Gecko is active as it interferes with the code
++  // handler
++  if (!Config::AreCheatsEnabled())
++  {
++    Patch(system, 0x80001800, "HBReload");
++    auto& memory = system.GetMemory();
++    memory.CopyToEmu(0x00001804, "STUBHAXX", 8);
++  }
++
++  // Not part of the binary itself, but either we or Gecko OS might insert
++  // this, and it doesn't clear the icache properly.
++  Patch(system, Gecko::ENTRY_POINT, "GeckoCodehandler");
++  // This has to always be installed even if cheats are not enabled because of the possibility of
++  // loading a savestate where PC is inside the code handler while cheats are disabled.
++  Patch(system, Gecko::HLE_TRAMPOLINE_ADDRESS, "GeckoHandlerReturnTrampoline");
++
++  // A Brawl build's boot runs unthrottled until its first menu (Online/LoadFastForward.h); every
++  // boot tells it, so a later game in the same process is not taken for Brawl.
++  Online::LoadFastForward::OnBoot(system);
++
++  // Sonic Riders Tournament Edition's CPU skinning loop in C++ (HLE_RidersSkin.cpp), in
++  // whole-machine sessions too: every machine of a session runs it (PROTOCOL_VERSION 8).
++  if (SConfig::GetInstance().GetGameID() == HLE_RidersSkin::GAME_ID)
++  {
++    Patch(system, HLE_RidersSkin::LoopAddress(), "RidersSkinLoopHook");
++    if (HLE_RidersSkin::CheckMode())
++      Patch(system, HLE_RidersSkin::LoopEndAddress(), "RidersSkinLoopEndHook");
++    return;
++  }
++
++  // USB-storage test build: DOLPHIN_PC_PROBE=addr[,addr...] logs r3/r4/r5/lr at those PCs.
++  if (const char* probes = std::getenv("DOLPHIN_PC_PROBE"))
++  {
++    std::string list(probes);
++    size_t pos = 0;
++    while (pos < list.size())
++    {
++      const size_t end = std::min(list.find(',', pos), list.size());
++      const u32 addr = static_cast<u32>(std::strtoul(list.substr(pos, end - pos).c_str(), nullptr, 0));
++      if (addr)
++        Patch(system, addr, "UsbTestProbeHook");
++      pos = end + 1;
++    }
++  }
++
++  // Brawl's hooks below sit at fixed addresses in Brawl's main.dol (and its RELs): any other
++  // game has its own code there.
++  if (!Machine::IsBrawlGameId(SConfig::GetInstance().GetGameID()))
++    return;
++
++  // Brawlback frame handling hooks
++  Patch(system, 0x800171b4, "BrawlbackGekkoNetUnconditionalFrame"); // BRAWL_UNCONDITIONAL_HOOK_ADDR
++  Patch(system, 0x80017504, "BrawlbackGekkoNetFrameEnd");    // BRAWL_GAME_LOOP_HOOK_ADDR - loop entry (inside conditionals)
++  Patch(system, 0x80017508, "BrawlbackGekkoNetLoopEnd");     // BRAWL_LOOP_END_ADDR - controls outer game loop iteration (b 0x800171b4)
++  Patch(system, 0x801fb1a8, "BrawlbackDVDCancelSleepHook");  // `bl OSSleepThread` inside DVDCancel's wait loop (dvd.o)
++  Patch(system, 0x801cff38, "BrawlbackCancelTaskSleepHook"); // `bl OSSleepThread` inside TaskManager::CancelTask's wait loop
++  Patch(system, 0x801f68ec, "BrawlbackDVDReadPrioSleepHook"); // instruction before `bl OSSleepThread` inside DVDReadPrio's wait loop
++  Patch(system, 0x801e894c, "BrawlbackVIWaitForRetraceSleepHook"); // `bl OSSleepThread` inside VIWaitForRetrace's wait loop
++  Patch(system, 0x80029464, "BrawlbackSkipResimPadThreadReadHook"); // `bl updateLowGC` inside updateLow (gf_pad.o)
++  Patch(system, 0x80029468, "BrawlbackCapturePadThreadReadHook"); // return from updateLowGC inside updateLow (gf_pad.o)
++  Patch(system, 0x8002ba84, "GprbPadThreadLoopHook"); // pad thread loop, after updateLow and P+'s post-updateLow code
++  Patch(system, 0x800172d0, "GprbPacingElapsedHook"); // mainLoop: before consumeFrameCounter(r20 = VI fields elapsed)
++  Patch(system, 0x8001730c, "GprbPacingStepsHook");   // mainLoop: before the logic-step accumulator update
++  // mtRand::generate entry: the session keeps each recent frame's calls for its desync log;
++  // PPR_GPRB_RNG_LOG logs every call (diagnostics).
++  Patch(system, 0x8003fac4, "GprbRngTraceHook");
++  // PPR_GPRB_PROBE=addr[,addr...]: log registers whenever the CPU reaches these addresses during a
++  // gameplay session (diagnostics; also works for REL code once it is loaded there).
++  if (const char* probes = std::getenv("PPR_GPRB_PROBE"))
++  {
++    std::string list(probes);
++    size_t pos = 0;
++    while (pos < list.size())
++    {
++      const size_t end = std::min(list.find(',', pos), list.size());
++      const u32 addr = static_cast<u32>(std::strtoul(list.substr(pos, end - pos).c_str(), nullptr, 0));
++      if (addr)
++        Patch(system, addr, "GprbProbeHook");
++      pos = end + 1;
++    }
++  }
++  Patch(system, 0x801c9bfc, "BrawlbackSkipResimWaveSoundAllocHook"); // `bl detail_AllocWaveSound` in SoundArchivePlayer::detail_SetupSound
++  Patch(system, 0x801c9aac, "BrawlbackSkipResimSeqSoundAllocHook"); // `bl detail_AllocSeqSound` in SoundArchivePlayer::detail_SetupSound
++  Patch(system, 0x801c9b54, "BrawlbackSkipResimStrmSoundAllocHook"); // `bl detail_AllocStrmSound` in SoundArchivePlayer::detail_SetupSound
++  Patch(system, 0x801c9c70, "GprbSoundAttachHook"); // detail_SetupSound success path: handle r28 gets sound r24
++  Patch(system, 0x801bc684, "GprbSoundStopHook"); // nw4r::snd::detail::BasicSound::Stop(int fade_frames), every sound type
++  Patch(system, 0x809435f0, "GprbStageCreateHook"); // __ct__7stMelee (sora_melee .text+0x238BDC): match start before the stage is built
++  Patch(system, 0x80949c20, "GprbStageFileHook"); // stage file load in sora_melee, where P+'s stage file hook (its substage pick) branches off
++  Patch(system, 0x8003fb4c, "BrawlbackSyncCharSelectRandomSeedHook"); // srandi__mt_prng_o_ - intercept all global mtRand PRNG seed initialization
++  Patch(system, 0x803f8c5c, "BrawlbackSyncCharSelectRandomSeedHook"); // srand__rand_o_ - intercept all global C rand PRNG seed initialization
++  Patch(system, 0x80017404, "BrawlbackSkipResimRenderHook"); // render dispatch branch in gfApplication::mainLoopSub
++  Patch(system, 0x801f0ac0, "BrawlbackGXDrawDoneSleepHook"); // `bl OSSleepThread` inside GXDrawDone's wait loop (GXMisc.o)
++  Patch(system, 0x80023b1c, "BrawlbackFrameBufferSyncWaitHook"); // `bl VIWaitForRetrace` inside gfFrameBuffer::sync's busy-wait loop
++  Patch(system, 0x800e10b0, "BrawlTagRenderHook");  // name tag render (fn_800E10B0): no skipped draws
++  Patch(system, 0x80072888, "BrawlTagCopyTexHook"); // its copy into the tag's texture (GXCopyTex)
++  // The stage reverb (the SDK's AXFX reverb "HI", Brawl's AUX callback) in C++: HLE_BrawlReverb.cpp.
++  // Not in a whole-machine session (Other Games rooms, armed before the boot): its machines must run
++  // the guest code at the same emulated times as builds without these hooks, and a Replace hook
++  // changes that even when the guest's code then runs (the JIT ends the block at the hook and counts
++  // the block's cycles again), so a room of players with and without it desynced from its first frame.
++  if (!Machine::IsArmed())
++  {
++    Patch(system, HLE_BrawlReverb::FunctionAddress(), "BrawlReverbHiHook");
++    Patch(system, HLE_BrawlReverb::ReturnAddress(), "BrawlReverbHiReturnHook");
++  }
++}
++
++void PatchFunctions(Core::System& system)
++{
++  auto& power_pc = system.GetPowerPC();
++  auto& ppc_state = power_pc.GetPPCState();
++  auto& memory = system.GetMemory();
++  auto& jit_interface = system.GetJitInterface();
++  auto& ppc_symbol_db = power_pc.GetSymbolDB();
++
++  // Remove all hooks that aren't fixed address hooks
++  for (auto i = s_hooked_addresses.begin(); i != s_hooked_addresses.end();)
++  {
++    if (os_patches[i->second].flags != HookFlag::Fixed)
++    {
++      ppc_state.iCache.Invalidate(memory, jit_interface, i->first);
++      i = s_hooked_addresses.erase(i);
++    }
++    else
++    {
++      ++i;
++    }
++  }
++
++  for (u32 i = 1; i < os_patches.size(); ++i)
++  {
++    // Fixed hooks don't map to symbols
++    if (os_patches[i].flags == HookFlag::Fixed)
++      continue;
++
++    for (const auto& symbol : ppc_symbol_db.GetSymbolsFromName(os_patches[i].name))
++    {
++      for (u32 addr = symbol->address; addr < symbol->address + symbol->size; addr += 4)
++      {
++        s_hooked_addresses[addr] = i;
++        ppc_state.iCache.Invalidate(memory, jit_interface, addr);
++      }
++      INFO_LOG_FMT(OSHLE, "Patching {} {:08x}", os_patches[i].name, symbol->address);
++    }
++  }
++
++  Host_JitCacheInvalidation();
++}
++
++void Clear()
++{
++  s_hooked_addresses.clear();
++}
++
++void Reload(Core::System& system)
++{
++  Clear();
++  PatchFixedFunctions(system);
++  PatchFunctions(system);
++}
++
++void Execute(const Core::CPUThreadGuard& guard, u32 current_pc, u32 hook_index)
++{
++  hook_index &= 0xFFFFF;
++  if (hook_index > 0 && hook_index < os_patches.size())
++  {
++    os_patches[hook_index].function(guard);
++  }
++  else
++  {
++    PanicAlertFmt("HLE system tried to call an undefined HLE function {}.", hook_index);
++  }
++}
++
++void ExecuteFromJIT(u32 current_pc, u32 hook_index, Core::System& system)
++{
++  ASSERT(Core::IsCPUThread());
++  Core::CPUThreadGuard guard(system);
++  Execute(guard, current_pc, hook_index);
++}
++
++u32 GetHookByAddress(u32 address)
++{
++  auto iter = s_hooked_addresses.find(address);
++  return (iter != s_hooked_addresses.end()) ? iter->second : 0;
++}
++
++u32 GetHookByFunctionAddress(PPCSymbolDB& ppc_symbol_db, u32 address)
++{
++  const u32 index = GetHookByAddress(address);
++  // Fixed hooks use a fixed address and don't patch the whole function
++  if (index == 0 || os_patches[index].flags == HookFlag::Fixed)
++    return index;
++
++  const Common::Symbol* const symbol = ppc_symbol_db.GetSymbolFromAddr(address);
++  return (symbol && symbol->address == address) ? index : 0;
++}
++
++const char* GetHookNameByIndex(u32 index)
++{
++  return os_patches[index].name;
++}
++
++HookType GetHookTypeByIndex(u32 index)
++{
++  return os_patches[index].type;
++}
++
++HookFlag GetHookFlagsByIndex(u32 index)
++{
++  return os_patches[index].flags;
++}
++
++TryReplaceFunctionResult TryReplaceFunction(PPCSymbolDB& ppc_symbol_db, u32 address,
++                                            PowerPC::CoreMode mode)
++{
++  const u32 hook_index = GetHookByFunctionAddress(ppc_symbol_db, address);
++  if (hook_index == 0)
++    return {};
++
++  const HookType type = GetHookTypeByIndex(hook_index);
++  if (type != HookType::Start && type != HookType::Replace)
++    return {};
++
++  const HookFlag flags = GetHookFlagsByIndex(hook_index);
++  if (!IsEnabled(flags, mode))
++    return {};
++
++  return {type, hook_index};
++}
++
++bool IsEnabled(HookFlag flag, PowerPC::CoreMode mode)
++{
++  return flag != HLE::HookFlag::Debug || Config::IsDebuggingEnabled() ||
++         mode == PowerPC::CoreMode::Interpreter;
++}
++
++u32 UnPatch(Core::System& system, std::string_view patch_name)
++{
++  const auto patch = std::ranges::find(os_patches, patch_name, &Hook::name);
++  if (patch == std::end(os_patches))
++    return 0;
++
++  auto& power_pc = system.GetPowerPC();
++  auto& ppc_state = power_pc.GetPPCState();
++  auto& memory = system.GetMemory();
++  auto& jit_interface = system.GetJitInterface();
++
++  if (patch->flags == HookFlag::Fixed)
++  {
++    const u32 patch_idx = static_cast<u32>(std::distance(os_patches.begin(), patch));
++    u32 addr = 0;
++    // Reverse search by OSPatch key instead of address
++    for (auto i = s_hooked_addresses.begin(); i != s_hooked_addresses.end();)
++    {
++      if (i->second == patch_idx)
++      {
++        addr = i->first;
++        ppc_state.iCache.Invalidate(memory, jit_interface, i->first);
++        i = s_hooked_addresses.erase(i);
++      }
++      else
++      {
++        ++i;
++      }
++    }
++    Host_JitCacheInvalidation();
++    return addr;
++  }
++
++  const auto symbols = power_pc.GetSymbolDB().GetSymbolsFromName(patch_name);
++  if (!symbols.empty())
++  {
++    const Common::Symbol* const symbol = symbols.front();
++    for (u32 addr = symbol->address; addr < symbol->address + symbol->size; addr += 4)
++    {
++      s_hooked_addresses.erase(addr);
++      ppc_state.iCache.Invalidate(memory, jit_interface, addr);
++    }
++    Host_JitCacheInvalidation();
++    return symbol->address;
++  }
++
++  return 0;
++}
++
++u32 UnpatchRange(Core::System& system, u32 start_addr, u32 end_addr)
++{
++  auto& ppc_state = system.GetPPCState();
++  auto& memory = system.GetMemory();
++  auto& jit_interface = system.GetJitInterface();
++
++  u32 count = 0;
++
++  auto i = s_hooked_addresses.lower_bound(start_addr);
++  while (i != s_hooked_addresses.end() && i->first < end_addr)
++  {
++    INFO_LOG_FMT(OSHLE, "Unpatch HLE hooks [{:08x};{:08x}): {} at {:08x}", start_addr, end_addr,
++                 os_patches[i->second].name, i->first);
++    ppc_state.iCache.Invalidate(memory, jit_interface, i->first);
++    i = s_hooked_addresses.erase(i);
++    count += 1;
++  }
++  Host_JitCacheInvalidation();
++
++  return count;
++}
++}  // namespace HLE
+--- a/dolphin/Source/Core/Core/HLE/HLE_Misc.cpp
++++ b/dolphin/Source/Core/Core/HLE/HLE_Misc.cpp
+@@ -720,6 +720,15 @@
+   Gprb::Session::OnRngCall(self, callers, state);
+ }
+ 
++void UsbTestProbeHook(const Core::CPUThreadGuard& guard)
++{
++  const auto& ppc = guard.GetSystem().GetPPCState();
++  const u32 r31 = ppc.gpr[31];
++  const u32 h = (r31 & 0x80000000) ? PowerPC::MMU::HostRead<u16>(guard, r31 + 0x18ea) : 0xffff;
++  NOTICE_LOG_FMT(OSREPORT, "PROBE pc={:08x} r3={:08x} r4={:08x} r5={:08x} lr={:08x} r30={:08x} r31={:08x} [r31+18ea]={:04x}", ppc.pc,
++                 ppc.gpr[3], ppc.gpr[4], ppc.gpr[5], ppc.spr[SPR_LR], ppc.gpr[30], r31, h);
++}
++
+ void GprbProbeHook(const Core::CPUThreadGuard& guard)
+ {
+   const auto& ppc = guard.GetSystem().GetPPCState();
+--- a/dolphin/Source/Core/Core/HLE/HLE_Misc.h
++++ b/dolphin/Source/Core/Core/HLE/HLE_Misc.h
+@@ -43,6 +43,7 @@
+ void GprbPacingStepsHook(const Core::CPUThreadGuard& guard);
+ void GprbRngTraceHook(const Core::CPUThreadGuard& guard);
+ void GprbProbeHook(const Core::CPUThreadGuard& guard);
++void UsbTestProbeHook(const Core::CPUThreadGuard& guard);
+ void BrawlTagRenderHook(const Core::CPUThreadGuard& guard);
+ void BrawlTagCopyTexHook(const Core::CPUThreadGuard& guard);
+ }  // namespace HLE_Misc
+--- a/dolphin/Source/Core/Core/IOS/ES/ES.cpp
++++ b/dolphin/Source/Core/Core/IOS/ES/ES.cpp
+@@ -2,6 +2,7 @@
+ // SPDX-License-Identifier: GPL-2.0-or-later
+ 
+ #include "Core/IOS/ES/ES.h"
++#include "Core/IOS/USB/Emulated/MassStorage.h"
+ 
+ #include <algorithm>
+ #include <cstdio>
+@@ -836,6 +837,7 @@
+ 
+ ReturnCode ESDevice::DIVerify(const ES::TMDReader& tmd, const ES::TicketReader& ticket)
+ {
++  USB::UMS2Device::SetTitleRunning();
+   m_core.m_title_context.Clear();
+   INFO_LOG_FMT(IOS_ES, "ES_DIVerify: Title context changed: (none)");
+ 
+--- a/dolphin/Source/Core/Core/IOS/IOS.cpp
++++ b/dolphin/Source/Core/Core/IOS/IOS.cpp
+@@ -47,6 +47,7 @@
+ #include "Core/IOS/STM/STM.h"
+ #include "Core/IOS/USB/Bluetooth/BTEmu.h"
+ #include "Core/IOS/USB/Bluetooth/BTReal.h"
++#include "Core/IOS/USB/Emulated/MassStorage.h"
+ #include "Core/IOS/USB/OH0/OH0.h"
+ #include "Core/IOS/USB/OH0/OH0Device.h"
+ #include "Core/IOS/USB/USB_HID/HIDv4.h"
+@@ -599,6 +600,10 @@
+     AddDevice(std::make_unique<NetSSLDevice>(*this, "/dev/net/ssl"));
+   }
+ 
++  // Emulated USB mass storage, cIOS UMS interface (only with DOLPHIN_USB_STORAGE_IMAGE set).
++  if (USB::StorageImage::Get())
++    AddDevice(std::make_unique<USB::UMS2Device>(*this, "/dev/usb2"));
++
+   // USB modules
+   // OH0 is unconditionally added because this device path is registered in all cases.
+   AddDevice(std::make_unique<OH0>(*this, "/dev/usb/oh0"));
+--- a/dolphin/Source/Core/Core/IOS/USB/Emulated/MassStorage.cpp
++++ b/dolphin/Source/Core/Core/IOS/USB/Emulated/MassStorage.cpp
+@@ -0,0 +1,572 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++#include "Core/IOS/USB/Emulated/MassStorage.h"
++
++#include <algorithm>
++#include <atomic>
++#include <cstdlib>
++#include <cstring>
++
++#include "Common/FileUtil.h"
++#include "Common/Logging/Log.h"
++#include "Common/Swap.h"
++#include "Core/HW/Memmap.h"
++#include "Core/IOS/IOS.h"
++#include "Core/System.h"
++
++namespace IOS::HLE::USB
++{
++static std::atomic<bool> s_title_running{false};
++namespace
++{
++constexpr u16 MSC_VID = 0x0781;  // generic flash drive ids
++constexpr u16 MSC_PID = 0x5567;
++constexpr u8 EP_IN = 0x81;
++constexpr u8 EP_OUT = 0x02;
++constexpr u32 CBW_SIGNATURE = 0x43425355;  // "USBC" little endian
++constexpr u32 CSW_SIGNATURE = 0x53425355;  // "USBS"
++
++u32 RdLE32(const u8* p)
++{
++  return u32(p[0]) | u32(p[1]) << 8 | u32(p[2]) << 16 | u32(p[3]) << 24;
++}
++void WrLE32(u8* p, u32 v)
++{
++  p[0] = u8(v);
++  p[1] = u8(v >> 8);
++  p[2] = u8(v >> 16);
++  p[3] = u8(v >> 24);
++}
++u32 RdBE32(const u8* p)
++{
++  return u32(p[0]) << 24 | u32(p[1]) << 16 | u32(p[2]) << 8 | u32(p[3]);
++}
++void WrBE32(u8* p, u32 v)
++{
++  p[0] = u8(v >> 24);
++  p[1] = u8(v >> 16);
++  p[2] = u8(v >> 8);
++  p[3] = u8(v);
++}
++u32 TransferTimeUs(u32 bytes)
++{
++  // About 25 MB/s, like a real USB 2.0 flash drive on the Wii.
++  return 125 + bytes / 25;
++}
++}  // namespace
++
++// ---------------------------------------------------------------------------------------------
++// StorageImage
++
++std::string StorageImage::ConfiguredPath()
++{
++  const char* env = std::getenv("DOLPHIN_USB_STORAGE_IMAGE");
++  return env ? std::string(env) : std::string();
++}
++
++std::shared_ptr<StorageImage> StorageImage::Get()
++{
++  static std::mutex s_mutex;
++  static std::weak_ptr<StorageImage> s_image;
++  static std::string s_path;
++  std::lock_guard lk(s_mutex);
++  const std::string path = ConfiguredPath();
++  if (path.empty() || !File::Exists(path))
++    return nullptr;
++  if (auto existing = s_image.lock(); existing && s_path == path)
++    return existing;
++  std::shared_ptr<StorageImage> image(new StorageImage(path));
++  if (image->m_sectors == 0)
++    return nullptr;
++  s_image = image;
++  s_path = path;
++  return image;
++}
++
++StorageImage::StorageImage(const std::string& path)
++{
++  m_file.Open(path, "r+b");
++  m_writable = m_file.IsOpen();
++  if (!m_writable)
++    m_file.Open(path, "rb");
++  if (!m_file.IsOpen())
++  {
++    ERROR_LOG_FMT(IOS_USB, "USB storage: cannot open image {}", path);
++    return;
++  }
++  m_sectors = m_file.GetSize() / SECTOR_SIZE;
++  INFO_LOG_FMT(IOS_USB, "USB storage: image {} ({} sectors, {})", path, m_sectors,
++                 m_writable ? "read/write" : "read-only");
++}
++
++bool StorageImage::Read(u64 lba, u32 count, u8* out)
++{
++  std::lock_guard lk(m_mutex);
++  if (lba + count > m_sectors)
++    return false;
++  if (!m_file.Seek(static_cast<s64>(lba * SECTOR_SIZE), File::SeekOrigin::Begin))
++    return false;
++  return m_file.ReadBytes(out, size_t(count) * SECTOR_SIZE);
++}
++
++bool StorageImage::Write(u64 lba, u32 count, const u8* in)
++{
++  std::lock_guard lk(m_mutex);
++  if (!m_writable || lba + count > m_sectors)
++    return false;
++  if (!m_file.Seek(static_cast<s64>(lba * SECTOR_SIZE), File::SeekOrigin::Begin))
++    return false;
++  const bool ok = m_file.WriteBytes(in, size_t(count) * SECTOR_SIZE);
++  m_file.Flush();
++  return ok;
++}
++
++// ---------------------------------------------------------------------------------------------
++// MassStorageUSB: bulk-only transport, SCSI transparent command set
++
++MassStorageUSB::MassStorageUSB(std::shared_ptr<StorageImage> image) : m_image(std::move(image))
++{
++  m_id = (u64(MSC_VID) << 32 | u64(MSC_PID) << 16 | u64(8) << 8 | u64(1));
++  m_device_descriptor = DeviceDescriptor{0x12,    0x01,    0x0200, 0x00, 0x00, 0x00, 0x40,
++                                         MSC_VID, MSC_PID, 0x0100, 0x01, 0x02, 0x03, 0x01};
++  m_config_descriptor = ConfigDescriptor{0x09, 0x02, 0x0020, 0x01, 0x01, 0x00, 0x80, 0x32};
++  m_interface_descriptor = InterfaceDescriptor{0x09, 0x04, 0x00, 0x00, 0x02, 0x08, 0x06, 0x50, 0x00};
++  m_endpoints.push_back(EndpointDescriptor{0x07, 0x05, EP_IN, 0x02, 0x0200, 0x00});
++  m_endpoints.push_back(EndpointDescriptor{0x07, 0x05, EP_OUT, 0x02, 0x0200, 0x00});
++}
++
++MassStorageUSB::~MassStorageUSB() = default;
++
++DeviceDescriptor MassStorageUSB::GetDeviceDescriptor() const
++{
++  return m_device_descriptor;
++}
++std::vector<ConfigDescriptor> MassStorageUSB::GetConfigurations() const
++{
++  return {m_config_descriptor};
++}
++std::vector<InterfaceDescriptor> MassStorageUSB::GetInterfaces(u8) const
++{
++  return {m_interface_descriptor};
++}
++std::vector<EndpointDescriptor> MassStorageUSB::GetEndpoints(u8, u8, u8) const
++{
++  return m_endpoints;
++}
++bool MassStorageUSB::Attach()
++{
++  return true;
++}
++bool MassStorageUSB::AttachAndChangeInterface(u8)
++{
++  return true;
++}
++int MassStorageUSB::CancelTransfer(u8)
++{
++  return IPC_SUCCESS;
++}
++int MassStorageUSB::ChangeInterface(u8)
++{
++  return 0;
++}
++int MassStorageUSB::GetNumberOfAltSettings(u8)
++{
++  return 1;
++}
++int MassStorageUSB::SetAltSetting(u8)
++{
++  return 0;
++}
++
++int MassStorageUSB::SubmitTransfer(std::unique_ptr<CtrlMessage> cmd)
++{
++  INFO_LOG_FMT(IOS_USB, "USB storage: control type={:02x} req={:02x} value={:04x} index={:04x} len={}",
++                cmd->request_type, cmd->request, cmd->value, cmd->index, cmd->length);
++  std::vector<u8> reply;
++  const u16 type_req = u16(cmd->request_type) << 8 | cmd->request;
++  switch (type_req)
++  {
++  case 0xA1FE:  // GET MAX LUN
++    reply.push_back(0);
++    break;
++  case 0x21FF:  // Bulk-Only Mass Storage Reset
++  {
++    std::lock_guard lk(m_mutex);
++    m_phase = Phase::Command;
++    m_data.clear();
++    break;
++  }
++  case 0x8006:  // GET_DESCRIPTOR
++  {
++    const u8 desc_type = u8(cmd->value >> 8);
++    if (desc_type == 1)
++    {
++      // Wire format (little endian), emitted field by field.
++      const DeviceDescriptor& s = m_device_descriptor;
++      reply = {s.bLength, s.bDescriptorType, u8(s.bcdUSB), u8(s.bcdUSB >> 8), s.bDeviceClass,
++               s.bDeviceSubClass, s.bDeviceProtocol, s.bMaxPacketSize0, u8(s.idVendor),
++               u8(s.idVendor >> 8), u8(s.idProduct), u8(s.idProduct >> 8), u8(s.bcdDevice),
++               u8(s.bcdDevice >> 8), s.iManufacturer, s.iProduct, s.iSerialNumber,
++               s.bNumConfigurations};
++    }
++    else if (desc_type == 2)
++    {
++      const ConfigDescriptor& c = m_config_descriptor;
++      const InterfaceDescriptor& i = m_interface_descriptor;
++      reply = {c.bLength, c.bDescriptorType, u8(c.wTotalLength), u8(c.wTotalLength >> 8),
++               c.bNumInterfaces, c.bConfigurationValue, c.iConfiguration, c.bmAttributes,
++               c.MaxPower, i.bLength, i.bDescriptorType, i.bInterfaceNumber, i.bAlternateSetting,
++               i.bNumEndpoints, i.bInterfaceClass, i.bInterfaceSubClass, i.bInterfaceProtocol,
++               i.iInterface};
++      for (const auto& e : m_endpoints)
++      {
++        const u8 ep[] = {e.bLength, e.bDescriptorType, e.bEndpointAddress, e.bmAttributes,
++                         u8(e.wMaxPacketSize), u8(e.wMaxPacketSize >> 8), e.bInterval};
++        reply.insert(reply.end(), std::begin(ep), std::end(ep));
++      }
++    }
++    else if (desc_type == 3)
++    {
++      reply = {4, 3, 0x09, 0x04};  // language id list (string descriptors not needed)
++    }
++    break;
++  }
++  case 0x8008:  // GET_CONFIGURATION
++    reply.push_back(1);
++    break;
++  case 0x8000:  // GET_STATUS
++    reply = {0, 0};
++    break;
++  default:  // SET_CONFIGURATION, SET_INTERFACE, CLEAR_FEATURE (halt) and the rest: accept
++    break;
++  }
++  const u32 n = std::min<u32>(u32(reply.size()), cmd->length);
++  if (n)
++    cmd->FillBuffer(reply.data(), n);
++  cmd->ScheduleTransferCompletion(s32(n), 100);
++  return IPC_SUCCESS;
++}
++
++void MassStorageUSB::SetSense(u8 key, u8 asc, u8 ascq)
++{
++  m_sense = {key, asc, ascq};
++}
++
++void MassStorageUSB::ExecuteCommand()
++{
++  const u8 op = m_cdb[0];
++  if (op != 0x28 && op != 0x2A)
++    INFO_LOG_FMT(IOS_USB, "USB storage: SCSI {:02x} (expect {} bytes)", op, m_expected);
++  m_data.clear();
++  m_status = 0;
++  const u64 sectors = m_image->SectorCount();
++  switch (op)
++  {
++  case 0x00:  // TEST UNIT READY
++    SetSense(0, 0, 0);
++    m_phase = Phase::Status;
++    break;
++  case 0x03:  // REQUEST SENSE
++    m_data.assign(18, 0);
++    m_data[0] = 0x70;
++    m_data[2] = m_sense[0];
++    m_data[7] = 10;
++    m_data[12] = m_sense[1];
++    m_data[13] = m_sense[2];
++    SetSense(0, 0, 0);
++    m_phase = Phase::DataIn;
++    break;
++  case 0x12:  // INQUIRY
++  {
++    m_data.assign(36, 0);
++    m_data[0] = 0x00;  // direct access block device
++    m_data[1] = 0x80;  // removable
++    m_data[2] = 0x04;  // SPC-2
++    m_data[3] = 0x02;
++    m_data[4] = 31;
++    std::memcpy(&m_data[8], "Dolphin ", 8);
++    std::memcpy(&m_data[16], "USB Storage Img ", 16);
++    std::memcpy(&m_data[32], "1.00", 4);
++    m_phase = Phase::DataIn;
++    break;
++  }
++  case 0x1A:  // MODE SENSE(6)
++    m_data = {3, 0, 0, 0};  // no write protect, no block descriptors
++    m_phase = Phase::DataIn;
++    break;
++  case 0x5A:  // MODE SENSE(10)
++    m_data = {0, 6, 0, 0, 0, 0, 0, 0};
++    m_phase = Phase::DataIn;
++    break;
++  case 0x1B:  // START STOP UNIT
++  case 0x1E:  // PREVENT ALLOW MEDIUM REMOVAL
++  case 0x35:  // SYNCHRONIZE CACHE(10)
++  case 0x2F:  // VERIFY(10)
++    m_phase = Phase::Status;
++    break;
++  case 0x25:  // READ CAPACITY(10)
++  {
++    m_data.assign(8, 0);
++    const u64 last = sectors ? sectors - 1 : 0;
++    WrBE32(&m_data[0], last > 0xFFFFFFFFull ? 0xFFFFFFFFu : u32(last));
++    WrBE32(&m_data[4], StorageImage::SECTOR_SIZE);
++    m_phase = Phase::DataIn;
++    break;
++  }
++  case 0x23:  // READ FORMAT CAPACITIES
++  {
++    m_data.assign(12, 0);
++    m_data[3] = 8;
++    WrBE32(&m_data[4], u32(std::min<u64>(sectors, 0xFFFFFFFFull)));
++    m_data[8] = 0x02;  // formatted media
++    m_data[10] = 0x02;  // 512 bytes
++    m_phase = Phase::DataIn;
++    break;
++  }
++  case 0x28:  // READ(10)
++  {
++    const u32 lba = RdBE32(&m_cdb[2]);
++    const u32 count = u32(m_cdb[7]) << 8 | m_cdb[8];
++    m_data.resize(size_t(count) * StorageImage::SECTOR_SIZE);
++    if (count && !m_image->Read(lba, count, m_data.data()))
++    {
++      WARN_LOG_FMT(IOS_USB, "USB storage: READ(10) out of range lba={} count={}", lba, count);
++      m_data.clear();
++      m_status = 1;
++      SetSense(0x05, 0x21, 0x00);
++      m_phase = Phase::Status;
++      break;
++    }
++    INFO_LOG_FMT(IOS_USB, "USB storage: READ(10) lba={} count={}", lba, count);
++    m_phase = count ? Phase::DataIn : Phase::Status;
++    break;
++  }
++  case 0x2A:  // WRITE(10)
++  {
++    m_write_lba = RdBE32(&m_cdb[2]);
++    m_write_count = u32(m_cdb[7]) << 8 | m_cdb[8];
++    m_data.clear();
++    INFO_LOG_FMT(IOS_USB, "USB storage: WRITE(10) lba={} count={}", m_write_lba, m_write_count);
++    m_phase = m_write_count ? Phase::DataOut : Phase::Status;
++    break;
++  }
++  default:
++    WARN_LOG_FMT(IOS_USB, "USB storage: unsupported SCSI command {:02x}", op);
++    m_status = 1;
++    SetSense(0x05, 0x20, 0x00);
++    m_phase = Phase::Status;
++    break;
++  }
++  // The host asks for less data than we have: trim (residue is reported in the CSW).
++  if (m_phase == Phase::DataIn && m_data.size() > m_expected)
++    m_data.resize(m_expected);
++  if (m_phase == Phase::DataIn && m_data.empty())
++    m_phase = Phase::Status;
++}
++
++int MassStorageUSB::SubmitTransfer(std::unique_ptr<BulkMessage> cmd)
++{
++  std::lock_guard lk(m_mutex);
++  const bool in = (cmd->endpoint & 0x80) != 0;
++  if (m_phase != Phase::DataIn && m_phase != Phase::DataOut)
++    INFO_LOG_FMT(IOS_USB, "USB storage: bulk {} ep={:02x} len={} phase={}", in ? "IN" : "OUT",
++                 cmd->endpoint, cmd->length, static_cast<int>(m_phase));
++  if (!in)
++  {
++    auto buf = cmd->MakeBuffer(cmd->length);
++    if (m_phase == Phase::DataOut)
++    {
++      m_data.insert(m_data.end(), buf.get(), buf.get() + cmd->length);
++      m_transferred += cmd->length;
++      const size_t need = size_t(m_write_count) * StorageImage::SECTOR_SIZE;
++      if (m_data.size() >= need)
++      {
++        if (!m_image->Write(m_write_lba, m_write_count, m_data.data()))
++        {
++          m_status = 1;
++          SetSense(0x07, 0x27, 0x00);  // write protected
++        }
++        m_data.clear();
++        m_phase = Phase::Status;
++      }
++      cmd->ScheduleTransferCompletion(s32(cmd->length), TransferTimeUs(cmd->length));
++      return IPC_SUCCESS;
++    }
++    if (cmd->length >= 31 && RdLE32(buf.get()) == CBW_SIGNATURE)
++    {
++      m_tag = RdLE32(buf.get() + 4);
++      m_expected = RdLE32(buf.get() + 8);
++      m_transferred = 0;
++      const u8 cb_len = std::min<u8>(buf[14] & 0x1F, 16);
++      m_cdb.fill(0);
++      std::memcpy(m_cdb.data(), buf.get() + 15, cb_len);
++      ExecuteCommand();
++      cmd->ScheduleTransferCompletion(s32(cmd->length), 100);
++      return IPC_SUCCESS;
++    }
++    WARN_LOG_FMT(IOS_USB, "USB storage: unexpected OUT transfer of {} bytes", cmd->length);
++    cmd->ScheduleTransferCompletion(s32(cmd->length), 100);
++    return IPC_SUCCESS;
++  }
++
++  // IN
++  if (m_phase == Phase::DataIn)
++  {
++    const u32 n = std::min<u32>(cmd->length, u32(m_data.size()));
++    cmd->FillBuffer(m_data.data(), n);
++    m_data.erase(m_data.begin(), m_data.begin() + n);
++    m_transferred += n;
++    if (m_data.empty())
++      m_phase = Phase::Status;
++    cmd->ScheduleTransferCompletion(s32(n), TransferTimeUs(n));
++    return IPC_SUCCESS;
++  }
++  // Status (also answers an IN in the Command phase with the last CSW, harmless)
++  u8 csw[13] = {};
++  WrLE32(csw, CSW_SIGNATURE);
++  WrLE32(csw + 4, m_tag);
++  WrLE32(csw + 8, m_expected > m_transferred ? m_expected - m_transferred : 0);
++  csw[12] = m_status;
++  const u32 n = std::min<u32>(cmd->length, 13);
++  cmd->FillBuffer(csw, n);
++  m_phase = Phase::Command;
++  cmd->ScheduleTransferCompletion(s32(n), 100);
++  return IPC_SUCCESS;
++}
++
++int MassStorageUSB::SubmitTransfer(std::unique_ptr<IntrMessage> cmd)
++{
++  cmd->ScheduleTransferCompletion(0, 100);
++  return IPC_SUCCESS;
++}
++
++int MassStorageUSB::SubmitTransfer(std::unique_ptr<IsoMessage> cmd)
++{
++  cmd->ScheduleTransferCompletion(0, 100);
++  return IPC_SUCCESS;
++}
++
++// ---------------------------------------------------------------------------------------------
++// /dev/usb2 (cIOS ehcmodule UMS interface)
++
++namespace
++{
++constexpr u32 UMS_BASE = ('U' << 24) | ('M' << 16) | ('S' << 8);
++constexpr u32 UMS_INIT = UMS_BASE + 0x1;
++constexpr u32 UMS_GET_CAPACITY = UMS_BASE + 0x2;
++constexpr u32 UMS_READ_SECTORS = UMS_BASE + 0x3;
++constexpr u32 UMS_WRITE_SECTORS = UMS_BASE + 0x4;
++constexpr u32 UMS_READ_STRESS = UMS_BASE + 0x5;
++constexpr u32 UMS_SET_VERBOSE = UMS_BASE + 0x6;
++constexpr u32 UMS_IS_INSERTED = UMS_BASE + 0x7;
++constexpr u32 UMS_UMOUNT = UMS_BASE + 0x10;
++constexpr u32 UMS_START = UMS_BASE + 0x11;
++constexpr u32 UMS_STOP = UMS_BASE + 0x12;
++constexpr u32 UMS_EXIT = UMS_BASE + 0x16;
++constexpr u32 UMS_WATCHDOG = UMS_BASE + 0x80;
++constexpr u32 UMS_TESTMODE = UMS_BASE + 0x81;
++constexpr u32 UMS_SET_PORT = UMS_BASE + 0x83;
++constexpr u32 UMS_GET_PORT = UMS_BASE + 0x84;
++}  // namespace
++
++UMS2Device::UMS2Device(EmulationKernel& ios, const std::string& device_name)
++    : EmulationDevice(ios, device_name), m_image(StorageImage::Get())
++{
++  s_title_running = false;  // a fresh IOS
++}
++
++// d2x cIOS "stealth": once a title runs (set by ES_DIVerify, cleared only by an IOS reload),
++// IOS_Open("/dev/usb2") returns IPC_ENOENT. Ioctls on fds opened before keep working.
++void UMS2Device::SetTitleRunning()
++{
++  s_title_running = true;
++}
++
++std::optional<IPCReply> UMS2Device::Open(const OpenRequest& request)
++{
++  if (s_title_running)
++  {
++    NOTICE_LOG_FMT(IOS_USB, "{}: open refused, a title is running (cIOS stealth)", GetDeviceName());
++    return IPCReply(IPC_ENOENT);
++  }
++  NOTICE_LOG_FMT(IOS_USB, "{}: opened", GetDeviceName());
++  return EmulationDevice::Open(request);
++}
++
++std::optional<IPCReply> UMS2Device::IOCtl(const IOCtlRequest& request)
++{
++  WARN_LOG_FMT(IOS_USB, "{}: unhandled ioctl {:08x}", GetDeviceName(), request.request);
++  return IPCReply(IPC_EINVAL);
++}
++
++std::optional<IPCReply> UMS2Device::IOCtlV(const IOCtlVRequest& request)
++{
++  auto& memory = GetSystem().GetMemory();
++  if (!m_image)
++    return IPCReply(IPC_ENOENT);
++  const u64 sectors = m_image->SectorCount();
++  switch (request.request)
++  {
++  case UMS_INIT:
++  case UMS_START:
++    INFO_LOG_FMT(IOS_USB, "{}: UMS init", GetDeviceName());
++    return IPCReply(0);
++  case UMS_GET_CAPACITY:
++    if (!request.io_vectors.empty() && request.io_vectors[0].size >= 4)
++      memory.Write_U32(StorageImage::SECTOR_SIZE, request.io_vectors[0].address);
++    INFO_LOG_FMT(IOS_USB, "{}: UMS capacity {} sectors", GetDeviceName(), sectors);
++    return IPCReply(s32(std::min<u64>(sectors, 0x7FFFFFFF)));
++  case UMS_READ_SECTORS:
++  case UMS_WRITE_SECTORS:
++  {
++    const bool write = request.request == UMS_WRITE_SECTORS;
++    if (request.in_vectors.size() < 2)
++      return IPCReply(IPC_EINVAL);
++    const u32 lba = memory.Read_U32(request.in_vectors[0].address);
++    const u32 count = memory.Read_U32(request.in_vectors[1].address);
++    const IOCtlVRequest::IOVector* data =
++        write ? (request.in_vectors.size() > 2 ? &request.in_vectors[2] : nullptr) :
++                (request.io_vectors.empty() ? nullptr : &request.io_vectors[0]);
++    const u32 bytes = count * StorageImage::SECTOR_SIZE;
++    if (!data || data->size < bytes)
++      return IPCReply(IPC_EINVAL);
++    if ((data->address & 0x1F) || data->address < 0x10000000)
++      WARN_LOG_FMT(IOS_USB, "{}: buffer {:08x} is not 32-byte aligned MEM2 (real cIOS DMAs into it)",
++                   GetDeviceName(), data->address);
++    std::vector<u8> buf(bytes);
++    bool ok;
++    if (write)
++    {
++      memory.CopyFromEmu(buf.data(), data->address, bytes);
++      ok = m_image->Write(lba, count, buf.data());
++    }
++    else
++    {
++      ok = m_image->Read(lba, count, buf.data());
++      if (ok)
++        memory.CopyToEmu(data->address, buf.data(), bytes);
++    }
++    INFO_LOG_FMT(IOS_USB, "{}: UMS {} lba={} count={} buf={:08x} -> {}", GetDeviceName(),
++                 write ? "write" : "read", lba, count, data->address, ok ? "ok" : "FAIL");
++    return IPCReply(ok ? 0 : -1, 2000 + u64(bytes) / 20);
++  }
++  case UMS_IS_INSERTED:
++    return IPCReply(1);
++  case UMS_READ_STRESS:
++  case UMS_SET_VERBOSE:
++  case UMS_UMOUNT:
++  case UMS_STOP:
++  case UMS_EXIT:
++  case UMS_WATCHDOG:
++  case UMS_TESTMODE:
++  case UMS_SET_PORT:
++    return IPCReply(0);
++  case UMS_GET_PORT:
++    return IPCReply(0);
++  default:
++    WARN_LOG_FMT(IOS_USB, "{}: unhandled ioctlv {:08x}", GetDeviceName(), request.request);
++    return IPCReply(IPC_EINVAL);
++  }
++}
++}  // namespace IOS::HLE::USB
+--- a/dolphin/Source/Core/Core/IOS/USB/Emulated/MassStorage.h
++++ b/dolphin/Source/Core/Core/IOS/USB/Emulated/MassStorage.h
+@@ -0,0 +1,113 @@
++// Copyright 2026 Dolphin Emulator Project
++// SPDX-License-Identifier: GPL-2.0-or-later
++
++// Emulated USB mass-storage drive backed by a raw disk image (MBR or superfloppy FAT32 image).
++// Enabled by the environment variable DOLPHIN_USB_STORAGE_IMAGE=<path to raw image>.
++//
++// Two ways in:
++//  * MassStorageUSB: a class 8 / SCSI / bulk-only USB device that /dev/usb/ven (IOS 57/58/59)
++//    and /dev/usb/oh0 list, as libogc's usbstorage expects.
++//  * UMS2Device: "/dev/usb2", the cIOS (d2x/Hermes ehcmodule) UMS ioctl interface
++//    (UMS_INIT, GET_CAPACITY, READ_SECTORS, WRITE_SECTORS) that USB loaders and in-game code use.
++
++#pragma once
++
++#include <array>
++#include <memory>
++#include <mutex>
++#include <optional>
++#include <string>
++#include <vector>
++
++#include "Common/CommonTypes.h"
++#include "Common/IOFile.h"
++#include "Core/IOS/Device.h"
++#include "Core/IOS/USB/Common.h"
++
++namespace IOS::HLE::USB
++{
++// Shared backing image (one file, used by both interfaces).
++class StorageImage
++{
++public:
++  static std::shared_ptr<StorageImage> Get();  // nullptr when not configured
++  static std::string ConfiguredPath();
++
++  u64 SectorCount() const { return m_sectors; }
++  static constexpr u32 SECTOR_SIZE = 512;
++  bool Read(u64 lba, u32 count, u8* out);
++  bool Write(u64 lba, u32 count, const u8* in);
++
++private:
++  explicit StorageImage(const std::string& path);
++  std::mutex m_mutex;
++  File::IOFile m_file;
++  u64 m_sectors = 0;
++  bool m_writable = false;
++};
++
++class MassStorageUSB final : public Device
++{
++public:
++  explicit MassStorageUSB(std::shared_ptr<StorageImage> image);
++  ~MassStorageUSB() override;
++  DeviceDescriptor GetDeviceDescriptor() const override;
++  std::vector<ConfigDescriptor> GetConfigurations() const override;
++  std::vector<InterfaceDescriptor> GetInterfaces(u8 config) const override;
++  std::vector<EndpointDescriptor> GetEndpoints(u8 config, u8 iface, u8 alt) const override;
++  bool Attach() override;
++  bool AttachAndChangeInterface(u8 iface) override;
++  int CancelTransfer(u8 endpoint) override;
++  int ChangeInterface(u8 iface) override;
++  int GetNumberOfAltSettings(u8 iface) override;
++  int SetAltSetting(u8 alt_setting) override;
++  int SubmitTransfer(std::unique_ptr<CtrlMessage> message) override;
++  int SubmitTransfer(std::unique_ptr<BulkMessage> message) override;
++  int SubmitTransfer(std::unique_ptr<IntrMessage> message) override;
++  int SubmitTransfer(std::unique_ptr<IsoMessage> message) override;
++
++private:
++  enum class Phase
++  {
++    Command,
++    DataIn,
++    DataOut,
++    Status,
++  };
++  void ExecuteCommand();
++  void SetSense(u8 key, u8 asc, u8 ascq);
++  void FinishData();
++
++  std::shared_ptr<StorageImage> m_image;
++  DeviceDescriptor m_device_descriptor;
++  ConfigDescriptor m_config_descriptor;
++  InterfaceDescriptor m_interface_descriptor;
++  std::vector<EndpointDescriptor> m_endpoints;
++
++  std::mutex m_mutex;
++  Phase m_phase = Phase::Command;
++  u32 m_tag = 0;
++  u32 m_expected = 0;   // dCBWDataTransferLength
++  u32 m_transferred = 0;
++  u8 m_status = 0;      // CSW status
++  std::array<u8, 16> m_cdb{};
++  std::vector<u8> m_data;  // data-in buffer or data-out accumulator
++  u64 m_write_lba = 0;
++  u32 m_write_count = 0;
++  std::array<u8, 3> m_sense{};  // key, asc, ascq
++};
++
++// "/dev/usb2": cIOS UMS interface.
++class UMS2Device final : public IOS::HLE::EmulationDevice
++{
++public:
++  UMS2Device(EmulationKernel& ios, const std::string& device_name);
++  std::optional<IPCReply> Open(const OpenRequest& request) override;
++  std::optional<IPCReply> IOCtl(const IOCtlRequest& request) override;
++  std::optional<IPCReply> IOCtlV(const IOCtlVRequest& request) override;
++  static void SetTitleRunning();
++
++private:
++  std::shared_ptr<StorageImage> m_image;
++};
++}  // namespace IOS::HLE::USB
+--- a/dolphin/Source/Core/Core/IOS/USB/USBScanner.cpp
++++ b/dolphin/Source/Core/Core/IOS/USB/USBScanner.cpp
+@@ -23,6 +23,7 @@
+ #include "Core/IOS/USB/Common.h"
+ #include "Core/IOS/USB/Emulated/Infinity.h"
+ #include "Core/IOS/USB/Emulated/LogitechMic.h"
++#include "Core/IOS/USB/Emulated/MassStorage.h"
+ #include "Core/IOS/USB/Emulated/Skylanders/Skylander.h"
+ #include "Core/IOS/USB/Emulated/WiiSpeak.h"
+ #include "Core/IOS/USB/Host.h"
+@@ -175,6 +176,11 @@
+ 
+ void USBScanner::AddEmulatedDevices(DeviceMap* new_devices)
+ {
++  if (auto image = USB::StorageImage::Get(); image && !NetPlay::IsNetPlayRunning())
++  {
++    auto storage = std::make_unique<USB::MassStorageUSB>(std::move(image));
++    AddDevice(std::move(storage), new_devices);
++  }
+   if (Config::Get(Config::MAIN_EMULATE_SKYLANDER_PORTAL) && !NetPlay::IsNetPlayRunning())
+   {
+     auto skylanderportal = std::make_unique<USB::SkylanderUSB>();
+--- a/dolphin/Source/Core/Core/IOS/USB/USBV5.cpp
++++ b/dolphin/Source/Core/Core/IOS/USB/USBV5.cpp
+@@ -173,6 +173,9 @@
+     GetEmulationKernel().EnqueueIPCReply(*m_devicechange_hook_request, IPC_SUCCESS);
+     m_devicechange_hook_request.reset();
+   }
++  // The next client (e.g. the next homebrew after an in-place IOS reload) gets the current
++  // device list from its first GETDEVICECHANGE, as on a freshly started IOS.
++  m_has_pending_changes = true;
+   return IPCReply(IPC_SUCCESS);
+ }
+ 
+--- a/dolphin/Source/Core/Core/IOS/USB/USBV5.h
++++ b/dolphin/Source/Core/Core/IOS/USB/USBV5.h
+@@ -72,6 +72,19 @@
+ 
+   void DoState(PointerWrap& p) override;
+ 
++  // A new client's first GETDEVICECHANGE returns the current list at once (as after IOS starts),
++  // also when the previous homebrew left without SHUTDOWN and IOS was not reloaded.
++  std::optional<IPCReply> Open(const OpenRequest& request) override
++  {
++    {
++      // A hook left by a client that exited without SHUTDOWN is dropped (its fd is gone).
++      std::lock_guard lk{m_devicechange_hook_address_mutex};
++      m_devicechange_hook_request.reset();
++      m_has_pending_changes = true;
++    }
++    return USBHost::Open(request);
++  }
++
+ protected:
+   struct USBV5Device;
+   USBV5Device* GetUSBV5Device(u32 in_buffer);
+--- a/dolphin/Source/Core/Core/Rollback/MachineSession.cpp
++++ b/dolphin/Source/Core/Core/Rollback/MachineSession.cpp
+@@ -11390,6 +11390,10 @@
+ 
+ bool IsBrawlGameId(std::string_view game_id)
+ {
++  // USB-storage test build: DOLPHIN_STOCK_LAUNCHER=1 keeps launcher DOLs (libogc homebrew such as
++  // the Brawl Mod Launcher) free of Brawl's fixed-address hooks, which would land in their code.
++  if (std::getenv("DOLPHIN_STOCK_LAUNCHER"))
++    return false;
+   // A launcher (.dol/.elf) gets "ID-<file name>"; "00000000" is no game yet.
+   return game_id.starts_with("RSB") || game_id.starts_with("ID-") || game_id == "00000000" ||
+          game_id.empty();
