@@ -13,7 +13,8 @@ wbfs\ (for example wbfs\Super Smash Bros. Brawl [RSBE01]\RSBE01.wbfs).
    Result:  USB:\apps\project+\boot.dol
             USB:\Project+\RSBE01.GCT
             USB:\wbfs\...   (your game, unchanged)
-3. If an old USB:\apps\project+\boot.elf exists, delete it.
+3. Make sure USB:\apps\project+\boot.elf and boot.dol are the ones from this folder
+   (the Homebrew Channel starts boot.elf first).
 4. Plug the drive into the same Wii USB port you use for your USB loader,
    open Homebrew Channel > Project+ Launcher > Play.
    Load method "Auto" or "USB" both work.
@@ -33,7 +34,8 @@ wbfs\ (por ejemplo wbfs\Super Smash Bros. Brawl [RSBE01]\RSBE01.wbfs).
    Resultado: USB:\apps\project+\boot.dol
               USB:\Project+\RSBE01.GCT
               USB:\wbfs\...   (tu juego, sin cambios)
-3. Si existe un USB:\apps\project+\boot.elf antiguo, borralo.
+3. Asegurate de que USB:\apps\project+\boot.elf y boot.dol son los de esta carpeta
+   (el Homebrew Channel abre boot.elf primero).
 4. Conecta el USB al mismo puerto de la Wii que usas con tu USB loader,
    abre Homebrew Channel > Project+ Launcher > Play.
    El metodo de carga "Auto" o "USB" funcionan los dos.

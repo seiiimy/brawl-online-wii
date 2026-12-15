@@ -32,8 +32,8 @@ flag:
   lwz 5,blobB-flag(31)
   cmpw 4,5
   bne 5f
-  lwz 4,(0x803EE9A0+blobB_end-blobB-4)-0x803F0000(3)
-  lwz 5,blobB_end-flag-4(31)
+  lwz 4,-0x165C(3)          # 0x803EE9A4 (blob B starts with code; its tail is live data)
+  lwz 5,blobB-flag+4(31)
   cmpw 4,5
   beq 2f
 5:

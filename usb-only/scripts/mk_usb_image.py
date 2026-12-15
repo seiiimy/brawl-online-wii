@@ -24,6 +24,17 @@ def gct_with_usbfs(gct: bytes, code: bytes) -> bytes:
     term = bytes.fromhex('E000000080008000F000000000000000')
     assert gct[:8] == GCT_HEADER and gct.endswith(term), 'not a P+ GCT'
     assert code not in gct, 'already patched'
+    # P+'s SDHC fixes patch the original SD driver inside the area the USB driver now uses
+    # (FilePatchCode.asm: op bl @ 803EEA20/803EEC1C/803EEB6C/803EED68, HOOK @ 803EEE18). They only
+    # matter for the replaced SD driver: point the four writes at a scratch word (0x80002FF8) and
+    # move the hook to unused space after the driver blob (0x803EE8D0, never executed).
+    g = bytearray(gct)
+    for off, old, new in [(0x6960, 'C23EEE18', 'C23EE8D0'),
+                          (0x6A80, '043EEA20', '04002FF8'), (0x6A88, '043EEC1C', '04002FF8'),
+                          (0x6AC0, '043EEB6C', '04002FF8'), (0x6AC8, '043EED68', '04002FF8')]:
+        assert g[off:off + 4] == bytes.fromhex(old), hex(off)
+        g[off:off + 4] = bytes.fromhex(new)
+    gct = bytes(g)
     # keep an E0 (end all if-blocks) in front: the last P+ code is a conditional (MultiGCT)
     return gct[:-8] + code
 

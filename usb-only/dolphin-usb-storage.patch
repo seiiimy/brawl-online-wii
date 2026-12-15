@@ -874,7 +874,7 @@
 +}  // namespace HLE
 --- a/dolphin/Source/Core/Core/HLE/HLE_Misc.cpp
 +++ b/dolphin/Source/Core/Core/HLE/HLE_Misc.cpp
-@@ -720,6 +720,15 @@
+@@ -720,6 +720,24 @@
    Gprb::Session::OnRngCall(self, callers, state);
  }
  
@@ -883,6 +883,15 @@
 +  const auto& ppc = guard.GetSystem().GetPPCState();
 +  const u32 r31 = ppc.gpr[31];
 +  const u32 h = (r31 & 0x80000000) ? PowerPC::MMU::HostRead<u16>(guard, r31 + 0x18ea) : 0xffff;
++  if (const char* m = std::getenv("DOLPHIN_PROBE_MEM"))
++  {
++    const u32 a = static_cast<u32>(std::strtoul(m, nullptr, 0));
++    NOTICE_LOG_FMT(OSREPORT, "PROBEMEM {:08x}: {:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x} {:08x}", a,
++                   PowerPC::MMU::HostRead<u32>(guard, a), PowerPC::MMU::HostRead<u32>(guard, a + 4),
++                   PowerPC::MMU::HostRead<u32>(guard, a + 8), PowerPC::MMU::HostRead<u32>(guard, a + 12),
++                   PowerPC::MMU::HostRead<u32>(guard, a + 16), PowerPC::MMU::HostRead<u32>(guard, a + 20),
++                   PowerPC::MMU::HostRead<u32>(guard, a + 24), PowerPC::MMU::HostRead<u32>(guard, a + 28));
++  }
 +  NOTICE_LOG_FMT(OSREPORT, "PROBE pc={:08x} r3={:08x} r4={:08x} r5={:08x} lr={:08x} r30={:08x} r31={:08x} [r31+18ea]={:04x}", ppc.pc,
 +                 ppc.gpr[3], ppc.gpr[4], ppc.gpr[5], ppc.spr[SPR_LR], ppc.gpr[30], r31, h);
 +}

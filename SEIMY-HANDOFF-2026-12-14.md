@@ -12,14 +12,14 @@ This is the single handoff for the whole project. **Part A (Spanish)** is for yo
 | Brawl Online Wii Check | **20** | Publicado, descarga verificada |
 | Juego online | **Game 4** | Publicado con Check 20 |
 | Instalador Windows | `windows-setup-abacd0f` | En español, elige USB o disco, oculta el USB del juego |
-| Solo USB sin SD | En desarrollo | Todavía no funciona; te llega cuando pase la prueba |
+| Solo USB sin SD | `usb-only-test-1` | Funciona en Dolphin sin SD, falta tu Wii |
 | Canal de Wii (BOWP) | WAD | Funciona en Dolphin, falta Wii real |
 
 ### Arreglado hoy
 1. **Pantalla negra al pulsar Play con USB.** Causa probable: el launcher "Z" (+ / Z en Wii Check). Ya no se ofrece desde Check 19. Si lo instalaste: Wii Check → Game info (1 / X) → "A: Review original launcher restore" → A.
 2. **Revancha contra PC.** La Wii dejaba de entender al PC después del primer combate. Arreglado en Game 4.
 3. **Instalador.** En español, tres pasos, y el USB del juego ya no aparece como SD.
-4. **Solo USB.** El launcher y el loader ya arrancan desde el USB sin SD. Falta el driver dentro del juego: te lo mando cuando funcione.
+4. **Solo USB.** Project+, los plugins y el online cargan todo desde el USB, sin SD (probado en Dolphin). Necesita cIOS 249 (d2x).
 
 ### Funciona (probado en Dolphin contra el PC normal 0.2.48)
 - **Cuentas:** registro, email, inicio de sesión desde el companion, amigos y códigos Direct.
@@ -36,10 +36,16 @@ This is the single handoff for the whole project. **Part A (Spanish)** is for yo
   - con USB, Wii Check todavía necesita SD para actualizar: por ahora no lo uses;
   - el ZIP ya trae Game 4.
 
-### Solo USB
-Todavía no. Cuando pase la prueba en Dolphin te llega un ZIP con 4 pasos.
+### Solo USB, 4 pasos
+1. Descarga `BrawlOnlineWii-USB.zip`: <https://github.com/seiiimy/brawl-online-wii/releases/tag/usb-only-test-1>
+2. Copia TODO (apps, Project+, private) a la raíz del USB, junto a `wbfs`. Acepta reemplazar.
+3. Saca la SD de la Wii.
+4. Homebrew Channel → Project+ Launcher → Play. Si pregunta "Create save file", elige Yes.
+
+No uses Wii Check sin SD: el paquete ya trae Game 4.
 
 ### Qué probar y reportar
+1. Solo USB: ¿llegas al menú de Project+?
 2. Direct por código contra alguien en PC, y la revancha.
 3. Unranked contra alguien en PC.
 4. Si falla: en qué pantalla, cuánto tiempo, y foto.
@@ -90,7 +96,7 @@ Stock Dolphin 2609b runs the Wii side. The **unmodified Brawl Online 0.2.48** PC
 
 ## E. Open work, in priority order, with how to finish each
 
-1. **USB-only.** Not working yet: the in-game driver's read buffer bug stops the mount (see `usb-only/README.md`). When fixed and proven in the emulated-USB Dolphin, Seimy tests on hardware.
+1. **USB-only.** Passes in the emulated-USB Dolphin (see `usb-only/README.md`, release `usb-only-test-1`). Seimy tests on hardware. If it stops: black right after Play = launcher/loader; no P+ menus = GCT/driver; no online = Syringe/PPOnline. **Next:** make Wii Check USB-aware (it writes to `sd:/`) so USB-only players get updates.
    - Design: HBC runs BML from `usb:/apps/project+` (`boot.dol` and `boot.elf` = BML; HBC prefers `boot.elf`). `meta.xml` sets `codespath=usb:/project+`.
    - Patched `loader.dol` (Ocarina-search hook):
      - mounts USB and finds `RSBE01.GCT` on `usb1:`;
