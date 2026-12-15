@@ -132,8 +132,14 @@ let size=1728;
 for(const [i,name] of ['banner.bin','icon.bin','sound.bin'].entries()) {
   let v=bins[name];
   if(i<2) {
-    const a=unpack(v);
-    for(const [n,d] of Object.entries(files(a))) if(n.endsWith('.tpl')) paint(n,d);
+    // Animated banner/icon built by make_animated.py (custom/banner.u8, custom/icon.u8).
+    const custom='custom/'+name.replace('.bin','.u8');
+    let a;
+    if(fs.existsSync(custom)) a=fs.readFileSync(custom);
+    else {
+      a=unpack(v);
+      for(const [n,d] of Object.entries(files(a))) if(n.endsWith('.tpl')) paint(n,d);
+    }
     v=pack(a);
     check(unpack(v).equals(a));
   }

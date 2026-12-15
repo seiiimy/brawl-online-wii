@@ -689,11 +689,13 @@ int main() {
     PAD_Init(); WPAD_Init();
     bool mounted=fatInitDefault();
     {
+        // fatInitDefault() can report failure when only the USB drive mounted.
         struct statvfs v;
-        if(mounted && statvfs("sd:/",&v)!=0 && statvfs("usb:/",&v)==0) {
+        if(statvfs("sd:/",&v)!=0) {
             fatUnmount("usb:");
             usbAsSd=fatMountSimple("sd",&__io_usbstorage);
             if(!usbAsSd) fatMountSimple("usb",&__io_usbstorage);
+            mounted=mounted || usbAsSd;
         }
     }
     bool sd=mounted && chdir(root)==0;
