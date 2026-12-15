@@ -298,6 +298,8 @@ static const char *discPresence() {
 static playcheck::Result play;
 static bool offerSd=false,offerUsb=false;
 static const char* sdHint=nullptr;
+// A USB-only setup (no SD card) serves its USB drive as "sd:" so every Wii Check path works.
+static bool usbAsSd=false;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
     auto method=loadmethod::scan();
@@ -306,7 +308,7 @@ static void findMedia() {
     media::Scan sdInfo,usbInfo;
     auto card=media::scan("sd:/",sdBudget,sdInfo);
     ui::draw("Reading USB headers and part sizes...");
-    auto drive=media::scan("usb:/",usbBudget,usbInfo);
+    auto drive=media::scan(usbAsSd?"sd:/":"usb:/",usbBudget,usbInfo);
     ui::usbAutoMiss=loadmethod::suggestUsb(method,usbInfo.copies,usbInfo.sizesOk,
                                           usbInfo.partial,usbInfo.anyName);
     ui::sdInfo=sdInfo.summary(card);
@@ -686,6 +688,14 @@ int main() {
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();
     PAD_Init(); WPAD_Init();
     bool mounted=fatInitDefault();
+    {
+        struct statvfs v;
+        if(mounted && statvfs("sd:/",&v)!=0 && statvfs("usb:/",&v)==0) {
+            fatUnmount("usb:");
+            usbAsSd=fatMountSimple("sd",&__io_usbstorage);
+            if(!usbAsSd) fatMountSimple("usb",&__io_usbstorage);
+        }
+    }
     bool sd=mounted && chdir(root)==0;
     if(sd) {
         // Older releases only replaced boot.dol. Repair their Homebrew listing
