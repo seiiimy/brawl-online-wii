@@ -1,13 +1,35 @@
 # Seimy → Hero88go · Wii Check 21 USB review · 2026-12-14
 
+## Correction from Seimy — SD and USB were both connected
+
+**Hardware status: mixed SD + USB failed. USB with the SD physically removed is still untested on this Wii.** Seimy keeps the SD inserted for saves. Ordinary Brawl and Seimy's copy of Project M work. Project+ Launcher accepts Play, then the photographed exception appears after a short delay. The exact elapsed time and the SD contents were not measured. Do not treat the SD as empty or expendable. Preserve all saves.
+
+### Storage selection — reproduced in Dolphin
+
+Check 21 at 797de4e uses a fixed root `sd:/apps/brawl-wii-check` (console/main.cpp:20). Lines 690–699 only try the USB alias if the SD probe fails. A readable SD with no checker directory therefore prevents the fallback. The generic message at line 393 also covers a failed mount or chdir. The inherited WIP 82309f0 still gates remounting on SD probe failure. It does not address a readable SD that lacks the app folder.
+
+| Offline Check 21 test | USB WRITE(10) | Files observed |
+|---|---:|---|
+| Earlier USB-only control, checker folder present | 10 | USB meta.xml and icon.png |
+| USB with checker folder, SD without it | 0 | Both images unchanged, USB opened read/write and read |
+| Checker folder on both | 0 | SD meta.xml version 21 and bo-icon.tmp, USB boot.dol only |
+
+Two new 30-second trials used the previously compiled offline control, separate 128 MiB FAT32 images, patched Dolphin, isolated profiles, disabled folder sync and no physical devices. For reproduction use the existing control USB image setup plus a separate SD made with image.cjs in missing or control mode. Enable WiiSDCard and WiiSDCardAllowWrites and set WiiSDCardPath to the disposable SD image. Keep DOLPHIN_USB_STORAGE_IMAGE on the separate USB image. The last trial failed the complete icon check because the temporary file remained after termination. It demonstrates destination selection only. This is strong evidence for the reported checker symptom, not proof of the physical SD contents.
+
+### Play exception — not reproduced
+
+The package passes `codespath=usb:/project+`. The loader translates that path to usb1: (usb-only/scripts/patch_loader.py). The in-game code replaces the SD driver table and checks SD insertion state (usb-only/usbdrv/usbdrv.c, usbfs_install). This is separate from the checker's mount logic. Card presence is a variable to isolate, not a proven crash cause. Normal Brawl and Project M working do not verify this loader or the USB handoff. No changes to software, media or cIOS in this investigation.
+
+**Future diagnostic comparison, with Seimy's agreement:** power off, remove the SD without modifying it, keep the same USB and port, and record Check and Play independently. Do not create or overwrite saves for this comparison. Record the last visible screen and full register dump if it recurs. No general release until hardware validation.
+
 ## BLOCKED — first physical Wii test failed · Seimy, 2026-12-14
 
-**Do not roll out the USB-only add-on or promote the WIP.** This hardware report supersedes the earlier pending status. Two failures were photographed during the same USB-only test. A common cause has not been established.
+**Do not roll out the USB-only add-on or promote the WIP.** This hardware report supersedes the earlier pending status. Two failures were photographed with both SD and USB connected. A common cause has not been established.
 
 1. **Wii Check launches, then reports offline.** Screen text: “No Wii Check folder on the SD card.” / “Offline only.” / “Check SD and reopen Wii Check.” The right edge cuts off the full version number. Check 21 was installed and the five files were verified on the stick before removal. The generic message is shown when `mounted && chdir(root)==0` is false. It does not prove the directory is missing or that an SD card is mandatory. On 797de4e the USB fallback requires successful fatInitDefault, a failed SD statvfs and a successful USB statvfs. 82309f0 changes these conditions but has not been verified on this console.
 2. **Project+ Launcher → Play → exception before confirmed title screen.** SRR0 `0x800264ec`, DAR `0x00000020`. LR Save column in display order: `00000000 80027288 8057f2b0 8002e618 80017788 8001735c`. Stack addresses: `805b4dc0 805b4df0 805b4e70 805b4ea0 805b4ed0 805b4ef0`. Last back chain: `805b4fb0`. The fault PC falls outside the on-disk text ranges of the tested boot.dol and loader.dol. Runtime relocation and injected code remain possible. No module attribution without symbols and runtime evidence. Direct, rematch and Unranked were not reached.
 
-**Next diagnostic work:** Use a separate lab build. Show IOS version, fatInitDefault result, SD/USB probes, remount result and chdir errno on screen before any network or write. Compare 797de4e and 82309f0 with the same stick and port, no SD. For Play, collect the complete exception header, GPRs and LR, identify the game revision, verify the selected load method and existing cIOS version, then map SRR0 and saved return addresses. Check WBFS file streaming and the loader-to-driver USB handoff separately. Preserve the player's setup. Do not format, reinstall cIOS, replace the launcher or publish a test binary on this evidence.
+**Earlier proposed work, deferred:** Use a separate lab build. Show IOS version, fatInitDefault result, SD/USB probes, remount result and chdir errno on screen before any network or write. Compare 797de4e and 82309f0 with the same stick and port, no SD. For Play, collect the complete exception header, GPRs and LR, identify the game revision, verify the selected load method and existing cIOS version, then map SRR0 and saved return addresses. Check WBFS file streaming and the loader-to-driver USB handoff separately. Preserve the player's setup. Do not format, reinstall cIOS, replace the launcher or publish a test binary on this evidence.
 
 ## Review notes for Hero88go and the next agent
 
