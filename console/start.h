@@ -77,11 +77,19 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         bool usb=pass==1;
         const char *mount=mountFor(usb,usbAsSd,cardMoved);
         if(!mount) continue;
-        char loader[48];
-        snprintf(loader,sizeof loader,"%s:/apps/project+/loader.dol",mount);
-        if(!isFile(loader)) continue;
+        // One app: Project+'s loader.dol inside this app's folder (no Project+ launcher
+        // installed), else the one next to an existing Project+ launcher.
+        char loader[48],app[24]="brawl-wii-check";
+        snprintf(loader,sizeof loader,"%s:/apps/%s/loader.dol",mount,app);
+        bool own=isFile(loader);
+        if(!own) {
+            snprintf(app,sizeof app,"project+");
+            snprintf(loader,sizeof loader,"%s:/apps/%s/loader.dol",mount,app);
+            if(!isFile(loader)) continue;
+        }
         char codes[112],local[128],gct[160];
-        codesPath(mount,usb,codes,sizeof codes);
+        if(own) snprintf(codes,sizeof codes,"%s:/Project+",usb?"usb":"sd");
+        else codesPath(mount,usb,codes,sizeof codes);
         if(!localCodes(codes,usbAsSd,cardMoved,local,sizeof local)) {
             if(!plan.loader[0]) plan.issue="No SD card. Put Project+ on the SD card.";
             continue;
@@ -103,7 +111,7 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
             continue;
         }
         snprintf(plan.loader,sizeof plan.loader,"%s",loader);
-        snprintf(plan.argv0,sizeof plan.argv0,"%s:/apps/project+/boot.dol",usb?"usb":"sd");
+        snprintf(plan.argv0,sizeof plan.argv0,"%s:/apps/%s/boot.dol",usb?"usb":"sd",app);
         snprintf(plan.codes,sizeof plan.codes,"-codespath=%s",codes);
         snprintf(plan.where,sizeof plan.where,"%s",usb?"Project+ on USB":"Project+ on SD");
         bool fromUsb=method==Usb || (method==Auto && usbGame) || (method==Auto && !disc && !usbGame);

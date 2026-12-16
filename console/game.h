@@ -25,9 +25,14 @@ static bool matches(const char* file,const Byte* expected) {
 static bool compatible() {
     static const Byte boot[]={204,244,43,153,220,45,37,183,177,136,134,195,132,52,65,196,168,254,210,39,36,76,192,226,134,12,205,208,135,77,78,8}, code[]={189,62,207,243,31,110,68,233,77,25,29,216,214,228,234,140,21,115,98,52,240,56,135,43,96,189,247,200,29,191,229,37};
     static const Byte usbBoot[]={35,126,135,237,47,183,123,195,115,116,128,209,159,135,116,67,32,10,213,69,189,156,45,147,24,199,84,247,88,223,93,60}, usbCode[]={62,102,220,189,134,104,240,24,57,7,61,50,137,12,33,187,129,242,155,144,132,7,123,177,134,41,202,212,249,165,32,52};
+    // Project+ 3.2.1 loader.dol (sdlaunch::loaderHash).
+    static const Byte loader321[]={0x2e,0x03,0xaf,0xac,0x0c,0x83,0x28,0x96,0x60,0xf6,0xd3,0xc2,0x5b,0xa3,0x2b,0x1f,
+        0xc0,0xc1,0xc8,0x3a,0xad,0xaf,0x37,0x8e,0x3b,0x88,0xa1,0x82,0xd7,0x4e,0x9e,0xdd};
     return !exists("sd:/Project+/NETPLAY.GCT") &&
         !exists("sd:/Project+/pf/plugins/bo-test.bin") &&
-        (((matches("sd:/apps/project+/boot.dol",boot) || matches("sd:/apps/project+/boot.dol",guard::fixed)) &&
+        // One app (v25): Project+ 3.2.1's own loader.dol in this app's folder, no launcher.
+        (((matches("sd:/apps/project+/boot.dol",boot) || matches("sd:/apps/project+/boot.dol",guard::fixed) ||
+           matches("sd:/apps/brawl-wii-check/loader.dol",loader321)) &&
           matches("sd:/Project+/RSBE01.GCT",code)) ||
          // USB-only package (usb-only-test-1): BML as boot.dol and the GCT with the USB driver.
          (matches("sd:/apps/project+/boot.dol",usbBoot) && matches("sd:/Project+/RSBE01.GCT",usbCode)));

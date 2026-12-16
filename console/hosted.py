@@ -78,7 +78,7 @@ def main():
         if len(key)!=32: raise SystemExit("Provisioning failed")
         (out/"channel.h").write_text("static const unsigned char channel[]={"+",".join(map(str,key))+"};\n")
         (out/"number").write_text(str(v))
-        print(f"Building Wii Check {v}")
+        print(f"Building Brawl Online for Wii v{v}")
         return
     v=int((out/"number").read_text())
     dol=(out/"boot.dol").read_bytes()
@@ -109,9 +109,9 @@ def main():
         raise SystemExit("Wii delivery mismatch")
     (out/"checker.bwc").write_bytes(pack)
     (out/"game.bwg").write_bytes(game)
-    print(f"Confirmed live Wii Check {v}, Game {g}. SHA256 {sha(pack)}, {sha(game)}")
+    print(f"Confirmed live Brawl Online for Wii v{v}, Game {g}. SHA256 {sha(pack)}, {sha(game)}")
     description="Menu test only." if g==3 else "Gameplay preview."
     subprocess.run(["gh","release","create",f"wii-321-g{g}-c{v}","--target",latest,"--prerelease",
-        "--title",f"Wii Check {v} / Game {g}","--notes",f"Open Brawl Online Wii Check online. Reopen if prompted. Minus or GameCube L checks again. Game {g}. {description} Source {latest}. Checker SHA256 {sha(pack)}. Game SHA256 {sha(game)}",out/"checker.bwc",out/"game.bwg"],check=True)
+        "--title",f"Brawl Online for Wii v{v} / Game {g}","--notes",f"Open Brawl Online for Wii online. Reopen if prompted, then press A on Start. Minus or GameCube L checks again. Game {g}. {description} Source {latest}. Checker SHA256 {sha(pack)}. Game SHA256 {sha(game)}",out/"checker.bwc",out/"game.bwg"],check=True)
 
 if __name__=="__main__":main()

@@ -82,7 +82,7 @@ static bool apply(unsigned n,const Byte* key) {
     }
     if(!verified(stage) || !missing(saved)) return false;
     ui::installScreen();
-    updateIssue="Cannot back up Brawl Online Wii.";
+    updateIssue="Cannot back up Brawl Online for Wii.";
     if(rename("boot.dol",saved)) return false;
     updateIssue="Check SD backup before retry.";
     if(!missing("boot.dol") || rename(stage,"boot.dol")) {
@@ -104,7 +104,7 @@ static bool apply(unsigned n,const Byte* key) {
     if(ui::homebrewWarning && !updateIssue) updateIssue="Updated. Homebrew label pending.";
     return true;
 }
-static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=false,const char *item="Brawl Online Wii") {
+static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=false,const char *item="Brawl Online for Wii") {
     const unsigned total=n; unsigned last=0;
     if(payload && total>32) ui::progress(0,total,last,item);
     auto start=gettime();
@@ -199,7 +199,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
     addr.sin_port=htons(43281);
     memcpy(&addr.sin_addr.s_addr,cfg+4,4);
     int fd=net_socket(AF_INET,SOCK_STREAM,0);
-    if(fd<0) { ui::note(false,"Network busy. Reopen Brawl Online Wii."); return; }
+    if(fd<0) { ui::note(false,"Network busy. Reopen Brawl Online for Wii."); return; }
     timeval timeout={4,0};
     net_setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
     net_setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
@@ -207,7 +207,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         transfer(fd,request,64,true) && transfer(fd,reply,20,false);
     unsigned n=ok?wire::load(reply+16):0;
     ok=ok && n<=wire::Max && !memcmp(reply,"BWR1",4) &&
-       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true,game?"Game update":"Brawl Online Wii") &&
+       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true,game?"Game update":"Brawl Online for Wii") &&
        wire::valid(cfg+8,reply,n+20);
     net_close(fd);
     if(!ok) { ui::note(false,"PC unavailable. Check app and Wi-Fi."); return; }
@@ -224,7 +224,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         ui::note(false,"App update rejected. Check the SD card.");
     else {
         ui::restart=apply(n,cfg+8);
-        ui::note(false,updateIssue?updateIssue:"Brawl Online Wii updated. Reopen it once.");
+        ui::note(false,updateIssue?updateIssue:"Brawl Online for Wii updated. Reopen it once.");
     }
 }
 static void linkError(bool plugin) {
@@ -242,15 +242,15 @@ static bool cloudCheck(const bench::Metrics& m) {
         ui::note(true,"Offline. Installed files kept.");
         return false;
     }
-    ui::note(false,"Checking Brawl Online Wii and plugin...");
+    ui::note(false,"Checking Brawl Online for Wii and plugin...");
     unsigned n=wire::load(reply+16);
     if(n) {
         ui::restart=apply(n,channel);
-        ui::note(false,updateIssue?updateIssue:"Brawl Online Wii updated. Reopen it once.");
-        ui::note(true,ui::restart?"Reopen Brawl Online Wii to finish.":"Plugin check skipped.");
+        ui::note(false,updateIssue?updateIssue:"Brawl Online for Wii updated. Reopen it once.");
+        ui::note(true,ui::restart?"Reopen Brawl Online for Wii to finish.":"Plugin check skipped.");
         return true;
     }
-    snprintf(ui::pc,sizeof ui::pc,"Brawl Online Wii %u: no newer app.",Build);
+    snprintf(ui::pc,sizeof ui::pc,"Brawl Online for Wii %u: no newer app.",Build);
     if(!compatible()) {ui::note(true,"Check your Project+ Wii 3.2.1 files.");return true;}
     if(menuIssue) return true;
     unsigned v=gameVersion();
@@ -261,7 +261,7 @@ static bool cloudCheck(const bench::Metrics& m) {
     }
     n=wire::load(reply+16);
     unsigned offered=wire::load(reply+4);
-    if(!n && v && offered==v) snprintf(ui::pc,sizeof ui::pc,"Brawl Online Wii %u + Game %u current.",Build,v);
+    if(!n && v && offered==v) snprintf(ui::pc,sizeof ui::pc,"Brawl Online for Wii %u + Game %u current.",Build,v);
     else if(!n) ui::note(false,"No matching plugin update offered.");
     else if(installGame(n,v)) snprintf(ui::pc,sizeof ui::pc,"Game %u update received.",offered);
     else ui::note(false,"Plugin update failed. Check SD.");
@@ -385,14 +385,14 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         if(!m.failures && !cloudCheck(m) && first && exists("pair.bin")) {
 #endif
             syncLab(m);
-            if(ui::restart) ui::note(true,"Reopen Brawl Online Wii to finish.");
+            if(ui::restart) ui::note(true,"Reopen Brawl Online for Wii to finish.");
             else if(!updateIssue) syncLab(m,true);
         }
 #ifndef START_TEST
         if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
 #endif
     } else {
-        ui::note(false,"No Brawl Online Wii folder on the SD card.");
+        ui::note(false,"No Brawl Online for Wii folder on the SD card.");
         ui::note(true,"Offline only.");
     }
     // A network status string is not evidence of a working installation.
@@ -465,20 +465,20 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.enabled[ui::Menus]=canScan;
         ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
         if(ui::nav.visible && !ui::nav.enabled[ui::nav.focus]) ui::nav.move(1);
-        ui::draw(ui::restart?"Exit and open Brawl Online Wii again.":
-            restored?"Reopen Brawl Online Wii to finish.":
+        ui::draw(ui::restart?"Exit and open Brawl Online for Wii again.":
+            restored?"Reopen Brawl Online for Wii to finish.":
             canRepair && extra?"A: Restore extra menu files":
             canRepair?"A: Restore missing menu files online":
-            playFinished?"Reopen Brawl Online Wii before Play.":
+            playFinished?"Reopen Brawl Online for Wii before Play.":
             play.issue && ui::allowDetails?"Check Project+ before Play. Open Game info.":
             ui::verified && sdHint && !offerSd?sdHint:
-            guardFailed?"Reopen Brawl Online Wii before Play.":
+            guardFailed?"Reopen Brawl Online for Wii before Play.":
             launcherMissing?"Check Project+ on SD before Play.":
             updateIssue?"Review the update error before Play.":
             play.action==playcheck::RestoreOriginal && ui::allowDetails?"Open Game info to review the launcher backup.":
             ui::verified && start::plan.issue?start::plan.issue:
             ui::verified?"Press A on Start to play Brawl Online.":
-            !sd?"Check SD and reopen Brawl Online Wii.":
+            !sd?"Check SD and reopen Brawl Online for Wii.":
             m.failures?"Restart Wii and run the check again.":
             "Check the messages above before Play.",true);
         ui::nav.visible=false;
@@ -646,7 +646,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 guardFailed=!ok;
                 launcherMissing=guard::absent(guard::app);
                 ui::report[0]=0;
-                ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Brawl Online Wii.";
+                ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Brawl Online for Wii.";
                 finish();
             }
         } else if(canGuard && !options && !canRepair && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))) {
@@ -683,7 +683,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             const char *error=compatible()?repair::run(proposal):"Base changed";
             restored=!error;
             ui::verified=false;
-            if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Brawl Online Wii.",error);
+            if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Brawl Online for Wii.",error);
             else ui::note(true,"Menu verified. Exit and reopen.");
             finish();
         } else if(canReport && cancel) {
@@ -716,7 +716,7 @@ int main() {
     ui::target=static_cast<unsigned int*>(fb);
     ui::stride=mode->fbWidth;
     ui::height=mode->xfbHeight;
-    ui::draw("Starting Brawl Online Wii...");
+    ui::draw("Starting Brawl Online for Wii...");
     VIDEO_Configure(mode); VIDEO_SetNextFramebuffer(MEM_K0_TO_K1(fb)); VIDEO_SetBlack(false);
     VIDEO_Flush(); VIDEO_WaitVSync();
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();

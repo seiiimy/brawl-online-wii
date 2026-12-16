@@ -49,7 +49,7 @@ static bool sync(unsigned build) {
            rename("bo-meta.prev","meta.xml")) return false;
     }
     static char text[4096];
-    const char *name="<name>Brawl Online Wii</name>";
+    const char *name="<name>Brawl Online for Wii</name>";
     if(missing("meta.xml")) {
         snprintf(text,sizeof text,
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<app version=\"1\">%s"
@@ -74,6 +74,7 @@ static bool sync(unsigned build) {
             memcpy(at,to,b);
         };
         swap(text,"<name>Brawl Online Wii Check</name>",name);
+        swap(text,"<name>Brawl Online Wii</name>",name);
         swap(text,"<short_description>Project+ checks and updates</short_description>",
              "<short_description>Play and update Brawl Online</short_description>");
         char* begin=strstr(text,"<version>");

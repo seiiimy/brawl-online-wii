@@ -137,7 +137,7 @@ static void draw(const char* action,bool done=false) {
     initPalette();
     memset(gray,Page,sizeof gray);
     char version[40];
-    snprintf(version,sizeof version,"Wii %u",Build);
+    snprintf(version,sizeof version,"v%u",Build);
     line(102,20,"Brawl Online",252,true,425);
     line(103,52,"Project+   /   Wii",197,false,410);
     int vx=600-widthOf(version,false);
@@ -167,7 +167,7 @@ static void draw(const char* action,bool done=false) {
         int fill=472*percent/100;
         if(fill) rounded(84,229,fill,20,Mint+14);
         centre(262,download?size:game);
-        centre(315,installing?"Installing verified Brawl Online Wii...":complete?"Verifying download...":"Downloading...",244,true);
+        centre(315,installing?"Installing verified Brawl Online for Wii...":complete?"Verifying download...":"Downloading...",244,true);
         if(!installing) centre(357,"Files are checked before installation.",192);
     } else if(!done) {
         centre(207,action,250,true);
@@ -221,7 +221,7 @@ static void draw(const char* action,bool done=false) {
         centre(405,"Brawl Online by sarahkittyy    /    Wii port by Hero88go and Seimy",188);
         footer="B   Back       HOME / START   Exit";
     } else {
-        centre(111,restart?"Update installed":context?context:"Brawl Online Wii",245,true);
+        centre(111,restart?"Update installed":context?context:"Brawl Online for Wii",245,true);
         row(162,"Updates",pc[0]?pc:"Not checked",false);
         row(218,"Game files",game[0]?game:"Not checked",false);
         rounded(40,294,560,52,Mint);
@@ -246,7 +246,7 @@ static void draw(const char* action,bool done=false) {
     DCFlushRange(target,stride*height*2);
 }
 // Limit redraws on slower consoles. Count bytes received, including the envelope.
-static void progress(unsigned received,unsigned total,unsigned &last,const char *item="Brawl Online Wii") {
+static void progress(unsigned received,unsigned total,unsigned &last,const char *item="Brawl Online for Wii") {
     if(!total || received>total) return;
     unsigned value=unsigned(100ull*received/total);
     if(received && value<100 && value<last+5) return;
@@ -262,7 +262,7 @@ static void progress(unsigned received,unsigned total,unsigned &last,const char 
 static inline void installScreen() {
     installing=true;
     percent=100;
-    download="Brawl Online Wii";
+    download="Brawl Online for Wii";
     draw("Installing...");
     download=nullptr;
     percent=-1;
