@@ -82,17 +82,24 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         if(!isFile(loader)) continue;
         char codes[112],local[128],gct[160];
         codesPath(mount,usb,codes,sizeof codes);
-        if(!localCodes(codes,usbAsSd,cardMoved,local,sizeof local)) continue;
+        if(!localCodes(codes,usbAsSd,cardMoved,local,sizeof local)) {
+            if(!plan.loader[0]) plan.issue="No SD card. Put Project+ on the SD card.";
+            continue;
+        }
         const char *region="RSBE01";
         for(const char *id:{"RSBP01","RSBJ01","RSBK01"}) {
             snprintf(gct,sizeof gct,"%s/%s.gct",local,id);
             if(isFile(gct)) {region=id;break;}
         }
         snprintf(gct,sizeof gct,"%s/%s.gct",local,region);
-        char pf[140];
-        snprintf(pf,sizeof pf,"%s/pf",local);
-        if(!isFile(gct) || !isDir(pf)) {
-            if(!plan.loader[0]) plan.issue="Project+ files missing next to loader";
+        // Project+ reads its own common2.pac first. When it cannot (Project+ on another drive,
+        // a missing pf folder), Brawl falls back to the disc's copy, Syringe never loads and the
+        // game stops at SRR0 800264ec DAR 20 (seen on two Wiis, reproduced in Dolphin).
+        char pac[160];
+        snprintf(pac,sizeof pac,"%s/pf/system/common2.pac",local);
+        if(!isFile(gct) || !isFile(pac)) {
+            if(!plan.loader[0]) plan.issue=!isFile(gct)?"Project+ RSBE01.GCT missing on that drive.":
+                "Project+ pf/system/common2.pac missing.";
             continue;
         }
         snprintf(plan.loader,sizeof plan.loader,"%s",loader);
@@ -108,6 +115,16 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         return;
     }
     if(!plan.loader[0] && !strcmp(plan.issue,"Not checked")) plan.issue="Project+ loader.dol not found on SD or USB";
+    // The usual cause of that crash: Project+ copied to the USB drive while the stock loader
+    // (codespath sd:/project+) reads the SD card.
+    const char *usbMount=mountFor(true,usbAsSd,cardMoved);
+    const char *sdMount=mountFor(false,usbAsSd,cardMoved);
+    char here[64];
+    snprintf(here,sizeof here,"%s:/Project+/pf/system/common2.pac",usbMount);
+    if(plan.issue && isFile(here)) {
+        snprintf(here,sizeof here,"%s:/Project+/pf/system/common2.pac",sdMount?sdMount:"none");
+        if(!sdMount || !isFile(here)) plan.issue="Project+ is on USB. Copy the Project+ folder to the SD card on a PC.";
+    }
 }
 // Libogc's __argv layout (gctypes/ogc/system.h): magic, commandLine, length, argc, argv, endARGV.
 static void boot() {
