@@ -45,16 +45,16 @@ static Yuv sample(int x,int y) {
     }
     return pixel;
 }
-static char sources[96],diag[96],pc[100],game[100];
+static char sources[96],diag[96],pc[100],game[100],startInfo[100];
 static bool restart=false,refresh=false,usbAutoMiss=false;
 static bool verified=false,homebrewWarning=false;
 static bool consent=false,details=false,allowDetails=false;
 static const char *boot="Launcher / loader";
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
-enum PageId { Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
+enum PageId { Play, Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
 struct Navigation {
-    int focus=Summary;
-    bool enabled[PageCount]={true};
+    int focus=Play;
+    bool enabled[PageCount]={false,true};
     bool visible=false,reports=false;
     int reportRow=0;
     void move(int direction) {
@@ -137,7 +137,7 @@ static void draw(const char* action,bool done=false) {
     initPalette();
     memset(gray,Page,sizeof gray);
     char version[40];
-    snprintf(version,sizeof version,"Wii Check %u",Build);
+    snprintf(version,sizeof version,"Wii %u",Build);
     line(102,20,"Brawl Online",252,true,425);
     line(103,52,"Project+   /   Wii",197,false,410);
     int vx=600-widthOf(version,false);
@@ -167,13 +167,13 @@ static void draw(const char* action,bool done=false) {
         int fill=472*percent/100;
         if(fill) rounded(84,229,fill,20,Mint+14);
         centre(262,download?size:game);
-        centre(315,installing?"Installing verified Wii Check...":complete?"Verifying download...":"Downloading...",244,true);
+        centre(315,installing?"Installing verified Brawl Online Wii...":complete?"Verifying download...":"Downloading...",244,true);
         if(!installing) centre(357,"Files are checked before installation.",192);
     } else if(!done) {
         centre(207,action,250,true);
     } else if(nav.visible) {
-        const char *titles[]={"Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
-        const char *hints[]={"A   View launcher and drive details","A   Check for updates now",
+        const char *titles[]={"Start","Updates","Reports","Menu files","SD test","USB Play","Exit"};
+        const char *hints[]={"A   Start Brawl Online","A   View launcher and drive details","A   Check for updates now",
             "A   Choose what to share","A   Check for missing menu files",
             "A   Add a separate SD test app","A   Review USB Play setup","A   Return to Homebrew Channel"};
         box(0,90,183,330,Paper);
@@ -194,7 +194,8 @@ static void draw(const char* action,bool done=false) {
         };
         card(103,savedMethod,sources[0]?sources:"Drive information unavailable");
         card(181,"Wii updates",pc[0]?pc:"Not checked");
-        if(!verified || nav.focus==Menus) card(259,"Game files",game[0]?game:"Not checked");
+        if(nav.focus==Play) card(259,"Brawl Online",startInfo);
+        else if(!verified || nav.focus==Menus) card(259,"Game files",game[0]?game:"Not checked");
         else card(259,boot,loader[0]?loader:game);
         box(197,339,403,38,Mint);
         line(211,347,hints[nav.focus],252,false,587);
@@ -220,7 +221,7 @@ static void draw(const char* action,bool done=false) {
         centre(405,"Brawl Online by sarahkittyy    /    Wii port by Hero88go and Seimy",188);
         footer="B   Back       HOME / START   Exit";
     } else {
-        centre(111,restart?"Update installed":context?context:"Wii Check",245,true);
+        centre(111,restart?"Update installed":context?context:"Brawl Online Wii",245,true);
         row(162,"Updates",pc[0]?pc:"Not checked",false);
         row(218,"Game files",game[0]?game:"Not checked",false);
         rounded(40,294,560,52,Mint);
@@ -245,7 +246,7 @@ static void draw(const char* action,bool done=false) {
     DCFlushRange(target,stride*height*2);
 }
 // Limit redraws on slower consoles. Count bytes received, including the envelope.
-static void progress(unsigned received,unsigned total,unsigned &last,const char *item="Wii Check") {
+static void progress(unsigned received,unsigned total,unsigned &last,const char *item="Brawl Online Wii") {
     if(!total || received>total) return;
     unsigned value=unsigned(100ull*received/total);
     if(received && value<100 && value<last+5) return;
@@ -261,7 +262,7 @@ static void progress(unsigned received,unsigned total,unsigned &last,const char 
 static inline void installScreen() {
     installing=true;
     percent=100;
-    download="Wii Check";
+    download="Brawl Online Wii";
     draw("Installing...");
     download=nullptr;
     percent=-1;

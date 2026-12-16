@@ -23,7 +23,7 @@ namespace ui {
     Path(__file__).with_name("ui.h").read_text(encoding="utf8")) + r"""
 
 bool details,allowDetails,verified,usbAutoMiss,refresh,restart,consent=true;
-char game[100],pc[100],sources[96],report[96];
+char game[100],pc[100],sources[96],report[96],startInfo[100];
 const char *boot,*loader,*savedMethod,*context,*controls,*guardHint,*autoInfo="Auto";
 const char *action;
 void draw(const char* text,bool=false){action=text;}
@@ -64,11 +64,17 @@ int restores=0;
 bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return true;}
 }
 playcheck::Result play;
+namespace start {
+struct Plan {const char *issue="Not checked"; char loader[48]="sd:/apps/project+/loader.dol",game[16]="-sdmode=1";};
+Plan plan; int boots=0;
+void boot(){assert(mode==14 && !plan.issue);++boots;}
+}
 void findMedia(){
     ui::sources[0]=1; offerSd=mode==7; offerUsb=mode==13;
     if(mode==10 || mode==11) play.issue="loader.dol missing";
     if(mode==11) play.action=playcheck::RestoreLoader;
     if(mode==12) play.action=playcheck::RestoreOriginal;
+    start::plan.issue=mode==14?nullptr:"Project+ loader.dol not found on SD or USB";
 }
 const char *checkMenus(){return nullptr;}
 void syncLab(const bench::Metrics&,bool=false){++lan;}
@@ -144,7 +150,13 @@ int main(){
     assert(!run(0,16<<8,1<<17,8<<8) && reports==before+2);
     assert(!run(0,16,128,8) && reports==before+3);
     assert(!run(0,(1<<16)|8,1) && !ui::details);
-    assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
+    assert(!run(0,1) && !updateIssue && strstr(ui::action,"loader.dol")); // Check 23: Start says why it is not offered
+    // Check 23: Start is the first row when Project+ is ready; A runs it directly.
+    assert(!run(14,1) && ui::nav.focus==ui::Play && strstr(ui::action,"Start"));
+    assert(!run(14,1<<16,1) && ui::nav.focus==ui::Summary && !start::boots);
+    assert(!run(14,8,1) && start::boots==1 && strstr(ui::action,"Start failed"));
+    assert(!run(14,8<<8,1) && start::boots==2);
+    assert(!run(14,128,16,1) && ui::nav.focus==ui::Play && !ui::nav.reports);
 }
 """
 parser=argparse.ArgumentParser(description=__doc__)

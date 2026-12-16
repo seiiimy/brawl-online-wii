@@ -82,7 +82,7 @@ static bool apply(unsigned n,const Byte* key) {
     }
     if(!verified(stage) || !missing(saved)) return false;
     ui::installScreen();
-    updateIssue="Cannot back up Wii Check.";
+    updateIssue="Cannot back up Brawl Online Wii.";
     if(rename("boot.dol",saved)) return false;
     updateIssue="Check SD backup before retry.";
     if(!missing("boot.dol") || rename(stage,"boot.dol")) {
@@ -104,7 +104,7 @@ static bool apply(unsigned n,const Byte* key) {
     if(ui::homebrewWarning && !updateIssue) updateIssue="Updated. Homebrew label pending.";
     return true;
 }
-static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=false,const char *item="Wii Check") {
+static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=false,const char *item="Brawl Online Wii") {
     const unsigned total=n; unsigned last=0;
     if(payload && total>32) ui::progress(0,total,last,item);
     auto start=gettime();
@@ -199,7 +199,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
     addr.sin_port=htons(43281);
     memcpy(&addr.sin_addr.s_addr,cfg+4,4);
     int fd=net_socket(AF_INET,SOCK_STREAM,0);
-    if(fd<0) { ui::note(false,"Network busy. Reopen Wii Check."); return; }
+    if(fd<0) { ui::note(false,"Network busy. Reopen Brawl Online Wii."); return; }
     timeval timeout={4,0};
     net_setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
     net_setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
@@ -207,7 +207,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         transfer(fd,request,64,true) && transfer(fd,reply,20,false);
     unsigned n=ok?wire::load(reply+16):0;
     ok=ok && n<=wire::Max && !memcmp(reply,"BWR1",4) &&
-       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true,game?"Game update":"Wii Check") &&
+       !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true,game?"Game update":"Brawl Online Wii") &&
        wire::valid(cfg+8,reply,n+20);
     net_close(fd);
     if(!ok) { ui::note(false,"PC unavailable. Check app and Wi-Fi."); return; }
@@ -224,7 +224,7 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
         ui::note(false,"App update rejected. Check the SD card.");
     else {
         ui::restart=apply(n,cfg+8);
-        ui::note(false,updateIssue?updateIssue:"Wii Check updated. Reopen it once.");
+        ui::note(false,updateIssue?updateIssue:"Brawl Online Wii updated. Reopen it once.");
     }
 }
 static void linkError(bool plugin) {
@@ -242,15 +242,15 @@ static bool cloudCheck(const bench::Metrics& m) {
         ui::note(true,"Offline. Installed files kept.");
         return false;
     }
-    ui::note(false,"Checking Wii Check and plugin...");
+    ui::note(false,"Checking Brawl Online Wii and plugin...");
     unsigned n=wire::load(reply+16);
     if(n) {
         ui::restart=apply(n,channel);
-        ui::note(false,updateIssue?updateIssue:"Wii Check updated. Reopen it once.");
-        ui::note(true,ui::restart?"Reopen Wii Check to finish.":"Plugin check skipped.");
+        ui::note(false,updateIssue?updateIssue:"Brawl Online Wii updated. Reopen it once.");
+        ui::note(true,ui::restart?"Reopen Brawl Online Wii to finish.":"Plugin check skipped.");
         return true;
     }
-    snprintf(ui::pc,sizeof ui::pc,"Wii Check %u: no newer app.",Build);
+    snprintf(ui::pc,sizeof ui::pc,"Brawl Online Wii %u: no newer app.",Build);
     if(!compatible()) {ui::note(true,"Check your Project+ Wii 3.2.1 files.");return true;}
     if(menuIssue) return true;
     unsigned v=gameVersion();
@@ -261,7 +261,7 @@ static bool cloudCheck(const bench::Metrics& m) {
     }
     n=wire::load(reply+16);
     unsigned offered=wire::load(reply+4);
-    if(!n && v && offered==v) snprintf(ui::pc,sizeof ui::pc,"Wii Check %u + Game %u current.",Build,v);
+    if(!n && v && offered==v) snprintf(ui::pc,sizeof ui::pc,"Brawl Online Wii %u + Game %u current.",Build,v);
     else if(!n) ui::note(false,"No matching plugin update offered.");
     else if(installGame(n,v)) snprintf(ui::pc,sizeof ui::pc,"Game %u update received.",offered);
     else ui::note(false,"Plugin update failed. Check SD.");
@@ -296,6 +296,7 @@ static const char *discPresence() {
     return (out[0]&2)?"in":"-";
 }
 #include "play_check.h"
+#include "start.h"
 static playcheck::Result play;
 static bool offerSd=false,offerUsb=false;
 static const char* sdHint=nullptr;
@@ -317,7 +318,6 @@ static void findMedia() {
     ui::sdInfo=sdInfo.summary(card);
     ui::usbInfo=usbInfo.summary(drive);
     play=playcheck::inspect();
-    bool loaderOk=play.loaderOk;
     ui::boot=play.boot;
     ui::loader=play.loader;
     if(play.issue) ui::usbAutoMiss=false;
@@ -326,28 +326,19 @@ static void findMedia() {
     const char *disc=discPresence();
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
-    if(!ui::verified || play.issue) return;
-    // Use the existing 3.2.1 loader directly from Homebrew. This leaves
-    // Project+ settings, the original app and reporting preferences alone.
-    if(loaderOk && drive==media::US && usbInfo.copies==1 && usbInfo.sizesOk==1 &&
-       !usbInfo.partial && !usbInfo.unavailable && !strcmp(disc,"-")) {
-        if(exists(sdlaunch::usbFolder)) {
-            sdHint=sdlaunch::entry(sdlaunch::usbFolder,sdlaunch::usbMeta)?
-                "Homebrew Channel > Brawl USB Play":"Existing USB app kept. Check files.";
-        } else if(!spaceIssue(2461000,3)) offerUsb=true;
-        else sdHint="USB Play needs 3 MB free on SD.";
-    }
+    start::Method how=method==loadmethod::USB?start::Usb:method==loadmethod::Disc?start::Disc:start::Auto;
+    start::resolve(usbAsSd,cardMoved,usbInfo.copies>=1 && usbInfo.sizesOk>=1 && !usbInfo.unavailable,
+                   strcmp(disc,"-")!=0,how);   // "?" (drive state unknown): let the loader try the disc
+    if(start::plan.issue) snprintf(ui::startInfo,sizeof ui::startInfo,"%s",start::plan.issue);
+    else snprintf(ui::startInfo,sizeof ui::startInfo,"%s   /   Brawl from %s",start::plan.where,
+                  strcmp(start::plan.game,"-sdmode=1")?"USB":"disc");
+    // Start replaces the separate Homebrew test entries (Brawl SD Test, Brawl USB Play),
+    // so they are no longer offered. Existing ones are left alone.
+    if(!ui::verified) return;
     if(sdInfo.partial) { sdHint="SD scan incomplete. Check SD."; return; }
     if(sdInfo.copies>1) { sdHint="Multiple SD copies. No selection."; return; }
     switch(media::sdState) {
     case media::Ready:
-        if(!strcmp(disc,"in")) sdHint="Eject disc. Reopen for SD test.";
-        else if(exists(sdlaunch::folder))
-            sdHint=sdlaunch::entry(sdlaunch::folder)?"Homebrew Channel > Brawl SD Test":"Custom SD app kept. Check files.";
-        else if(!loaderOk)
-            sdHint="SD test needs original 3.2.1 loader.";
-        else if(spaceIssue(2461000,3)) sdHint="SD test needs 3 MB free.";
-        else {offerSd=true;sdHint="A: Add Brawl SD Test (experimental)";}
         break;
     case media::WrongPath: sdHint="Use wbfs/RSBE01/RSBE01.iso or .wbfs"; break;
     case media::Iso: sdHint="ISO incomplete. Check .is1 / .is2."; break;
@@ -371,6 +362,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     ui::pc[0]=ui::game[0]=ui::sources[0]=0;
     ui::guardHint=sdHint=menuIssue=nullptr;
     play={};
+    start::plan=start::Plan{};
+    snprintf(ui::startInfo,sizeof ui::startInfo,"Not checked");
     offerSd=offerUsb=false;
     media::sdState=media::None;
     if(sd) {
@@ -386,14 +379,20 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             ui::guardHint="Launcher missing. Check boot.dol on SD.";
         menuIssue=checkMenus();
         if(m.failures) ui::note(false,"Timing test failed. Restart Wii.");
+#ifdef START_TEST
+        if(false) {   // lab build: no network (its update key is a placeholder)
+#else
         if(!m.failures && !cloudCheck(m) && first && exists("pair.bin")) {
+#endif
             syncLab(m);
-            if(ui::restart) ui::note(true,"Reopen Wii Check to finish.");
+            if(ui::restart) ui::note(true,"Reopen Brawl Online Wii to finish.");
             else if(!updateIssue) syncLab(m,true);
         }
+#ifndef START_TEST
         if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
+#endif
     } else {
-        ui::note(false,"No Wii Check folder on the SD card.");
+        ui::note(false,"No Brawl Online Wii folder on the SD card.");
         ui::note(true,"Offline only.");
     }
     // A network status string is not evidence of a working installation.
@@ -446,6 +445,17 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             "B   Reports      HOME / START   Exit";
         ui::allowDetails=ui::sources[0] && !canRepair && !confirmGuard && !attemptedWrite;
         ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
+        bool canStart=ui::verified && !start::plan.issue && !updateIssue && !attemptedWrite;
+#ifdef START_TEST
+        if(FILE* f=fopen("start-test.txt","a")) {
+            fprintf(f,"finish verified=%d issue=%s update=%s written=%d restart=%d info=%s game=%s pc=%s src=%s\n",
+                ui::verified,start::plan.issue?start::plan.issue:"-",updateIssue?updateIssue:"-",attemptedWrite,
+                ui::restart,ui::startInfo,ui::game,ui::pc,ui::sources);
+            fprintf(f,"  args %s | %s | %s | %s\n",start::plan.loader,start::plan.argv0,start::plan.game,start::plan.codes);
+            fclose(f);
+        }
+#endif
+        ui::nav.enabled[ui::Play]=canStart;
         ui::nav.enabled[ui::Summary]=ui::allowDetails;
         ui::nav.enabled[ui::SdTest]=offerSd && !play.issue && ui::verified;
         ui::nav.enabled[ui::UsbTest]=offerUsb && !play.issue && !updateIssue && ui::verified;
@@ -455,19 +465,20 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.enabled[ui::Menus]=canScan;
         ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
         if(ui::nav.visible && !ui::nav.enabled[ui::nav.focus]) ui::nav.move(1);
-        ui::draw(ui::restart?"Exit and open Wii Check again.":
-            restored?"Reopen Wii Check to finish.":
+        ui::draw(ui::restart?"Exit and open Brawl Online Wii again.":
+            restored?"Reopen Brawl Online Wii to finish.":
             canRepair && extra?"A: Restore extra menu files":
             canRepair?"A: Restore missing menu files online":
-            playFinished?"Reopen Wii Check before Play.":
+            playFinished?"Reopen Brawl Online Wii before Play.":
             play.issue && ui::allowDetails?"Check Project+ before Play. Open Game info.":
             ui::verified && sdHint && !offerSd?sdHint:
-            guardFailed?"Reopen Wii Check before Play.":
+            guardFailed?"Reopen Brawl Online Wii before Play.":
             launcherMissing?"Check Project+ on SD before Play.":
             updateIssue?"Review the update error before Play.":
             play.action==playcheck::RestoreOriginal && ui::allowDetails?"Open Game info to review the launcher backup.":
-            ui::verified?"To play, open Project+ Launcher in Homebrew.":
-            !sd?"Check SD and reopen Wii Check.":
+            ui::verified && start::plan.issue?start::plan.issue:
+            ui::verified?"Press A on Start to play Brawl Online.":
+            !sd?"Check SD and reopen Brawl Online Wii.":
             m.failures?"Restart Wii and run the check again.":
             "Check the messages above before Play.",true);
         ui::nav.visible=false;
@@ -482,6 +493,11 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     for(;;) {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
+#ifdef START_TEST
+        // Lab build only: press Start once it is offered (Dolphin runs have no controller input).
+        static unsigned startWait=0;
+        if(ui::nav.enabled[ui::Play] && ui::nav.focus==ui::Play && ++startWait==120) w=WPAD_BUTTON_A;
+#endif
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
         if(playFinished) { VIDEO_WaitVSync(); continue; }
         // A simultaneous cancel must never confirm a write or enable reports.
@@ -523,14 +539,29 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             bool up=(w&WPAD_BUTTON_UP)||(p&PAD_BUTTON_UP);
             bool down=(w&WPAD_BUTTON_DOWN)||(p&PAD_BUTTON_DOWN);
             bool accept=(w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A);
-            if((cancel && ui::nav.focus!=ui::Summary) || up || down) {
-                if(cancel) ui::nav.focus=ui::Summary;
+            const int home=ui::nav.enabled[ui::Play]?ui::Play:ui::Summary;
+            if((cancel && ui::nav.focus!=home) || up || down) {
+                if(cancel) ui::nav.focus=home;
                 else if(up!=down) ui::nav.move(up?-1:1);
                 finish();
                 VIDEO_WaitVSync();
                 continue;
             }
             if(accept) {
+                if(ui::nav.focus==ui::Play) {
+                    ui::nav.visible=false;
+                    ui::context=ui::controls=nullptr;
+                    ui::report[0]=0;
+                    ui::draw("Starting Brawl Online...");
+                    start::boot();
+                    // boot() returns only if loader.dol could not be read.
+                    attemptedWrite=true;
+                    snprintf(ui::startInfo,sizeof ui::startInfo,"Could not read %s",start::plan.loader);
+                    start::plan.issue="Start failed. Check the Project+ loader.dol.";
+                    finish();
+                    VIDEO_WaitVSync();
+                    continue;
+                }
                 if(ui::nav.focus==ui::UsbTest) {
                     confirmUsb=true;
                     ui::context="Add Brawl USB Play to Homebrew?";
@@ -543,7 +574,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 if(ui::nav.focus==ui::Exit) return false;
                 static const unsigned keys[]={WPAD_BUTTON_1,WPAD_BUTTON_MINUS,
                     WPAD_BUTTON_B,WPAD_BUTTON_2,WPAD_BUTTON_A};
-                w=keys[ui::nav.focus]; p=0;
+                w=keys[ui::nav.focus-ui::Summary]; p=0;
                 cancel=w==WPAD_BUTTON_B;
             }
             // Keep the highlighted row and A in sync when an unused key is pressed.
@@ -551,7 +582,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                (ui::allowDetails && ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) ||
                (canScan && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) ||
                (canGuard && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))))
-                ui::nav.focus=ui::Summary;
+                ui::nav.focus=home;
         }
         if(confirmPlay) {
             if(cancel) {
@@ -615,7 +646,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 guardFailed=!ok;
                 launcherMissing=guard::absent(guard::app);
                 ui::report[0]=0;
-                ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Wii Check.";
+                ui::guardHint=ok?"Update protected. Original backed up.":"Fix failed. Reopen Brawl Online Wii.";
                 finish();
             }
         } else if(canGuard && !options && !canRepair && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))) {
@@ -652,7 +683,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             const char *error=compatible()?repair::run(proposal):"Base changed";
             restored=!error;
             ui::verified=false;
-            if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Wii Check.",error);
+            if(error) snprintf(ui::game,sizeof ui::game,"%s. Reopen Brawl Online Wii.",error);
             else ui::note(true,"Menu verified. Exit and reopen.");
             finish();
         } else if(canReport && cancel) {
@@ -685,7 +716,7 @@ int main() {
     ui::target=static_cast<unsigned int*>(fb);
     ui::stride=mode->fbWidth;
     ui::height=mode->xfbHeight;
-    ui::draw("Starting Wii Check...");
+    ui::draw("Starting Brawl Online Wii...");
     VIDEO_Configure(mode); VIDEO_SetNextFramebuffer(MEM_K0_TO_K1(fb)); VIDEO_SetBlack(false);
     VIDEO_Flush(); VIDEO_WaitVSync();
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();

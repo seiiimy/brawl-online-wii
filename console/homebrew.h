@@ -49,12 +49,12 @@ static bool sync(unsigned build) {
            rename("bo-meta.prev","meta.xml")) return false;
     }
     static char text[4096];
-    const char *name="<name>Brawl Online Wii Check</name>";
+    const char *name="<name>Brawl Online Wii</name>";
     if(missing("meta.xml")) {
         snprintf(text,sizeof text,
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<app version=\"1\">%s"
             "<coder>Brawl Online by sarahkittyy / Wii port by Hero88go and Seimy</coder>"
-            "<version>%u</version><short_description>Project+ checks and updates</short_description></app>\n",
+            "<version>%u</version><short_description>Play and update Brawl Online</short_description></app>\n",
             name,build);
     } else {
         FILE* f=fopen("meta.xml","rb");
@@ -64,6 +64,18 @@ static bool sync(unsigned build) {
         fclose(f);
         if(!ok || memchr(text,0,len)) return false;
         text[len]=0;
+        // Check 23 renamed the app. Accept the old name and write the new one.
+        auto swap=[](char* text,const char* from,const char* to) {
+            char* at=strstr(text,from);
+            if(!at) return;
+            size_t a=strlen(from),b=strlen(to);
+            if(strlen(text)-a+b>=4000) return;
+            memmove(at+b,at+a,strlen(at+a)+1);
+            memcpy(at,to,b);
+        };
+        swap(text,"<name>Brawl Online Wii Check</name>",name);
+        swap(text,"<short_description>Project+ checks and updates</short_description>",
+             "<short_description>Play and update Brawl Online</short_description>");
         char* begin=strstr(text,"<version>");
         if(!begin || !strstr(text,name) || !strstr(text,"</app>")) return false;
         begin+=9;

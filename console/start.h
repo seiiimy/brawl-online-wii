@@ -1,0 +1,165 @@
+#pragma once
+// Start Brawl Online: run Project+'s own loader.dol directly, with the arguments the
+// Project+ launcher (Brawl Mod Loader) gives it on Play, so no second launcher or menu runs:
+//   argv[0]   <device>:/apps/project+/boot.dol   (the launcher's own path; loader.dol sits beside it)
+//   game      RSBE01 (or the region of the GCT) to boot from USB, or -sdmode=1 for the disc
+//   codes     -codespath=<the codespath argument from apps/project+/meta.xml>
+// then the Homebrew Channel app booter, after an IOS reload (the launcher's order, see BootHomebrew).
+#include <initializer_list>
+#include <ogc/machine/processor.h>
+#include <sdcard/wiisd_io.h>
+#include "app_booter.h"
+extern "C" void __exception_closeall(void) __attribute__((weak));
+namespace start {
+struct Plan {
+    const char *issue="Not checked";
+    char argv0[48]={},game[16]={},codes[112]={},loader[48]={},where[24]={};
+};
+static Plan plan;
+// This app mounts the physical SD as "sd:" (or "card:" when USB holds the app), and the
+// physical USB as "usb:" (or "sd:" on a USB-only setup).
+static const char *mountFor(bool usb,bool usbAsSd,bool cardMoved) {
+    if(usb) return usbAsSd?"sd":"usb";
+    if(usbAsSd) return cardMoved?"card":nullptr;
+    return "sd";
+}
+static bool isDir(const char *path) {
+    struct stat st;
+    return stat(path,&st)==0 && S_ISDIR(st.st_mode);
+}
+static bool isFile(const char *path) {
+    struct stat st;
+    return stat(path,&st)==0 && S_ISREG(st.st_mode) && st.st_size>256;
+}
+// The codespath argument as HBC would pass it from meta.xml, or the stock default.
+static void codesPath(const char *mount,bool usb,char *out,size_t n) {
+    snprintf(out,n,"%s:/Project+",usb?"usb":"sd");
+    char path[64];
+    snprintf(path,sizeof path,"%s:/apps/project+/meta.xml",mount);
+    static char xml[4097];
+    FILE *f=fopen(path,"rb");
+    if(!f) return;
+    size_t len=fread(xml,1,sizeof xml-1,f);
+    fclose(f);
+    xml[len]=0;
+    for(char *p=xml;(p=strstr(p,"<arg>"));) {
+        p+=5;
+        char *end=strstr(p,"</arg>");
+        if(!end) return;
+        if(*p=='-') ++p;
+        if(!strncasecmp(p,"codespath=",10) && end-p-10>0 && size_t(end-p-10)<n) {
+            memcpy(out,p+10,end-p-10);
+            out[end-p-10]=0;
+            size_t l=strlen(out);
+            if(l>1 && out[l-1]=='/') out[l-1]=0;
+            return;
+        }
+        p=end;
+    }
+}
+// Where this app can read a codespath ("sd:/Project+", "usb:/project+", "usb1:/...").
+static bool localCodes(const char *codes,bool usbAsSd,bool cardMoved,char *out,size_t n) {
+    const char *colon=strchr(codes,':');
+    if(!colon) return false;
+    bool usb=!strncasecmp(codes,"usb",3);
+    if(!usb && strncasecmp(codes,"sd",2)) return false;
+    const char *mount=mountFor(usb,usbAsSd,cardMoved);
+    if(!mount) return false;
+    snprintf(out,n,"%s:%s",mount,colon+1);
+    return true;
+}
+enum Method { Auto, Usb, Disc };
+// usbGame: a US Brawl image the loader can find on USB. disc: a disc is inserted.
+static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method method) {
+    plan=Plan{};
+    // The SD copy first (stock Project+), then the USB copy (USB-only package).
+    for(int pass=0;pass<2;++pass) {
+        bool usb=pass==1;
+        const char *mount=mountFor(usb,usbAsSd,cardMoved);
+        if(!mount) continue;
+        char loader[48];
+        snprintf(loader,sizeof loader,"%s:/apps/project+/loader.dol",mount);
+        if(!isFile(loader)) continue;
+        char codes[112],local[128],gct[160];
+        codesPath(mount,usb,codes,sizeof codes);
+        if(!localCodes(codes,usbAsSd,cardMoved,local,sizeof local)) continue;
+        const char *region="RSBE01";
+        for(const char *id:{"RSBP01","RSBJ01","RSBK01"}) {
+            snprintf(gct,sizeof gct,"%s/%s.gct",local,id);
+            if(isFile(gct)) {region=id;break;}
+        }
+        snprintf(gct,sizeof gct,"%s/%s.gct",local,region);
+        char pf[140];
+        snprintf(pf,sizeof pf,"%s/pf",local);
+        if(!isFile(gct) || !isDir(pf)) {
+            if(!plan.loader[0]) plan.issue="Project+ files missing next to loader";
+            continue;
+        }
+        snprintf(plan.loader,sizeof plan.loader,"%s",loader);
+        snprintf(plan.argv0,sizeof plan.argv0,"%s:/apps/project+/boot.dol",usb?"usb":"sd");
+        snprintf(plan.codes,sizeof plan.codes,"-codespath=%s",codes);
+        snprintf(plan.where,sizeof plan.where,"%s",usb?"Project+ on USB":"Project+ on SD");
+        bool fromUsb=method==Usb || (method==Auto && usbGame) || (method==Auto && !disc && !usbGame);
+        if(method==Disc && !disc) {plan.issue="Disc load selected. Insert the Brawl disc.";return;}
+        if(fromUsb && !usbGame && !disc) {plan.issue="Connect the USB drive with Brawl or insert the disc.";return;}
+        if(fromUsb && !usbGame) fromUsb=false;
+        snprintf(plan.game,sizeof plan.game,"%s",fromUsb?region:"-sdmode=1");
+        plan.issue=nullptr;
+        return;
+    }
+    if(!plan.loader[0] && !strcmp(plan.issue,"Not checked")) plan.issue="Project+ loader.dol not found on SD or USB";
+}
+// Libogc's __argv layout (gctypes/ogc/system.h): magic, commandLine, length, argc, argv, endARGV.
+static void boot() {
+    static u8 *const execute=(u8*)0x92000000,*const booter=(u8*)0x93000000,*const args=(u8*)0x93200000;
+    FILE *f=fopen(plan.loader,"rb");
+    if(!f) return;
+    fseek(f,0,SEEK_END);
+    long size=ftell(f);
+    fseek(f,0,SEEK_SET);
+    if(size<=256 || size>0x1000000 || fread(execute,1,size,f)!=size_t(size)) {fclose(f);return;}
+    fclose(f);
+    DCFlushRange(execute,size);
+    struct __argv *a=(struct __argv*)args;
+    memset(a,0,sizeof *a);
+    char *cmd=(char*)args+sizeof *a;
+    int length=0,argc=0;
+    for(const char *s:{(const char*)plan.argv0,(const char*)plan.game,(const char*)plan.codes}) {
+        size_t n=strlen(s);
+        memcpy(cmd+length,s,n+1);
+        length+=n+1;
+        ++argc;
+    }
+    cmd[length++]=0;
+    a->argvMagic=ARGV_MAGIC;
+    a->commandLine=cmd;
+    a->length=length;
+    a->argc=argc;
+    DCFlushRange(args,sizeof *a+length);
+    memcpy(booter,appBooter,sizeof appBooter);
+    DCFlushRange(booter,sizeof appBooter);
+    ICInvalidateRange(booter,sizeof appBooter);
+    net_deinit();
+    chdir("/");
+    fatUnmount("usb:");
+    fatUnmount("sd:");
+    fatUnmount("card:");
+    __io_wiisd.shutdown();
+    __io_usbstorage.shutdown();
+    WPAD_Flush(0);
+    WPAD_Disconnect(0);
+    WPAD_Shutdown();
+    VIDEO_SetBlack(true);
+    VIDEO_Flush();
+    VIDEO_WaitVSync();
+    // libogc's USB storage keeps IOS handles that its shutdown does not close; without the
+    // reload loader.dol cannot mount the drive (the launcher's comment on libogc issue #109).
+    IOS_ReloadIOS(IOS_GetVersion());
+    SYS_ResetSystem(SYS_SHUTDOWN,0,0);
+    u32 level;
+    _CPU_ISR_Disable(level);
+    if(__exception_closeall) __exception_closeall();
+    ((void(*)())booter)();
+    _CPU_ISR_Restore(level);
+}
+}
