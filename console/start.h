@@ -92,8 +92,10 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
     // A USB selection must never silently become a disc launch.
     const bool fromUsb=method==Usb || (method==Auto && usbGame);
     // Keep the candidate checks first so missing files remain visible.
+    // Prefer the integrated loader on the active volume. Preserve legacy SD meta.xml order.
+    const bool integratedUsb=usbAsSd && isFile("sd:/apps/brawl-wii-check/loader.dol");
     for(int pass=0;pass<2;++pass) {
-        bool usb=usbAsSd ? pass==0 : pass==1;
+        bool usb=integratedUsb ? pass==0 : pass==1;
         const char *mount=mountFor(usb,usbAsSd,cardMoved);
         if(!mount) continue;
         // One app: Project+'s loader.dol inside this app's folder (no Project+ launcher
