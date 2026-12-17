@@ -1,0 +1,115 @@
+"""Host regression for v25 Start. Uses synthetic media and stops before IOS."""
+from pathlib import Path
+import os, shlex, subprocess, tempfile
+
+source = Path(__file__).with_name("start.h").read_text(encoding="utf8")
+logic = source[source.index("namespace start {"):source.index("    static u8 *const execute")]
+stub = r"""
+#include <cstdio>
+#include <cstring>
+#include <cassert>
+#include <initializer_list>
+#ifdef _WIN32
+#define strncasecmp _strnicmp
+#else
+#include <strings.h>
+#endif
+// Bits 1, 2 and 4 represent the local sd, usb and card mounts.
+static int files, own, bad, absent, tiny, transfers, empty;
+static const char *broken;
+static const char *meta;
+static int device(const char *p) {
+    return !strncmp(p,"sd:",3)?1:!strncmp(p,"usb:",4)?2:!strncmp(p,"card:",5)?4:0;
+}
+struct FakeStat { int st_mode,st_size; };
+static int lookup(const char *p, FakeStat *st) {
+    int d=device(p);
+    if(!(files&d) || (strstr(p,"brawl-wii-check") && !(own&d))) return -1;
+    if(strstr(p,".gct") && !strstr(p,"RSBE01")) return -1;
+    if((absent&d) && strstr(p,"common2.pac")) return -1;
+    st->st_mode=1;
+    st->st_size=(tiny&d) && strstr(p,"common2.pac")?128:1024;
+    return 0;
+}
+static FILE *openFake(const char *p,const char *mode) {
+    assert(!strcmp(mode,"rb"));
+    if((bad&device(p)) && strstr(p,broken)) return nullptr;
+    bool xml=strstr(p,"meta.xml")!=nullptr;
+    if(xml && !meta) return nullptr;
+    FILE *f=fopen("fixture.bin","w+b");
+    assert(f);
+    if(!(empty&device(p)) || !strstr(p,broken)) fputs(xml?meta:"x",f);
+    rewind(f);
+    return f;
+}
+#define stat FakeStat
+#define FakeStat(p,st) lookup(p,st)
+#define S_ISDIR(m) false
+#define S_ISREG(m) true
+#define fopen openFake
+"""
+tests = r"""
+    ++transfers;
+}
+}
+using namespace start;
+int main() {
+    files=own=1;
+    resolve(false,false,false,true,Auto);
+    assert(!plan.issue && !strcmp(plan.game,"-sdmode=1") && !strcmp(plan.codes,"-codespath=sd:/Project+"));
+    boot();
+    assert(transfers==1);
+    for(bool blank:{false,true}) {
+        resolve(true,blank,true,false,Auto);
+        assert(!plan.issue && !strcmp(plan.game,"RSBE01") && !strcmp(plan.codes,"-codespath=usb:/Project+"));
+        assert(!strcmp(plan.pac,"sd:/Project+/pf/system/common2.pac"));
+        assert(!strcmp(plan.argv0,"usb:/apps/brawl-wii-check/boot.dol"));
+    }
+    for(const char *name:{"loader.dol","RSBE01.gct","common2.pac"}) {
+        broken=name;
+        bad=1;
+        resolve(true,true,true,false,Auto);
+        const char *label=strstr(name,"gct")?"GCT":name;
+        assert(plan.issue && strstr(plan.issue,label));
+        bad=0;
+        empty=1;
+        resolve(true,true,true,false,Auto);
+        assert(plan.issue && strstr(plan.issue,label));
+        empty=0;
+        resolve(true,false,true,false,Auto);
+        assert(!plan.issue);
+        bad=1;
+        boot();
+        assert(plan.issue && strstr(plan.issue,label) && transfers==1);
+    }
+    files=own=3;
+    resolve(false,false,true,false,Auto);
+    assert(!plan.issue && !strcmp(plan.where,"Project+ on USB"));
+    bad=0;
+    files=1;
+    absent=1;
+    resolve(true,false,true,false,Auto);
+    assert(plan.issue && strstr(plan.issue,"missing"));
+    absent=0;
+    tiny=1;
+    resolve(false,false,true,false,Auto);
+    assert(plan.issue);
+    tiny=0;
+    resolve(false,false,false,false,Auto);
+    assert(plan.issue && strstr(plan.issue,"Connect"));
+    own=0;
+    files=5;
+    meta="<arg>-codespath=usb:/custom/</arg>";
+    resolve(true,true,true,false,Auto);
+    assert(!plan.issue && !strcmp(plan.loader,"card:/apps/project+/loader.dol"));
+    assert(!strcmp(plan.gct,"sd:/custom/RSBE01.gct"));
+    puts("PASS: SD, USB, blank SD, legacy paths, fallback, missing/tiny files, read failures and pre-transfer recheck");
+}
+"""
+with tempfile.TemporaryDirectory() as folder:
+    path = Path(folder)
+    (path / "test.cpp").write_text(stub + logic + tests, encoding="utf8")
+    binary = path / ("test.exe" if os.name == "nt" else "test")
+    compiler = shlex.split(os.getenv("CXX", "c++"))
+    subprocess.run(compiler + ["-std=c++17", str(path / "test.cpp"), "-o", str(binary)], check=True)
+    subprocess.run([str(binary)], check=True, cwd=folder)
