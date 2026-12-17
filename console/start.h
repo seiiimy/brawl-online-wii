@@ -14,7 +14,7 @@ namespace start {
 struct Plan {
     const char *issue="Not checked";
     char gct[160]={},pac[160]={};
-    char argv0[48]={},game[16]={},codes[112]={},loader[48]={},where[24]={};
+    char argv0[48]={},game[16]={},codes[128]={},loader[48]={},where[24]={};
 };
 static Plan plan;
 // This app mounts the physical SD as "sd:" (or "card:" when USB holds the app), and the
@@ -89,9 +89,13 @@ enum Method { Auto, Usb, Disc };
 static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method method) {
     plan=Plan{};
     const char *failedRead=nullptr;
-    // The SD copy first (stock Project+), then the USB copy (USB-only package).
+    // A USB selection must never silently become a disc launch.
+    const bool fromUsb=method==Usb || (method==Auto && usbGame);
+    // Keep the candidate checks first so missing files remain visible.
+    // Prefer the integrated loader on the active volume. Preserve legacy SD meta.xml order.
+    const bool integratedUsb=usbAsSd && isFile("sd:/apps/brawl-wii-check/loader.dol");
     for(int pass=0;pass<2;++pass) {
-        bool usb=pass==1;
+        bool usb=integratedUsb ? pass==0 : pass==1;
         const char *mount=mountFor(usb,usbAsSd,cardMoved);
         if(!mount) continue;
         // One app: Project+'s loader.dol inside this app's folder (no Project+ launcher
@@ -112,7 +116,7 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
             continue;
         }
         const char *region="RSBE01";
-        for(const char *id:{"RSBP01","RSBJ01","RSBK01"}) {
+        if(!fromUsb) for(const char *id:{"RSBP01","RSBJ01","RSBK01"}) {
             snprintf(gct,sizeof gct,"%s/%s.gct",local,id);
             if(isFile(gct)) {region=id;break;}
         }
@@ -137,10 +141,11 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         snprintf(plan.argv0,sizeof plan.argv0,"%s:/apps/%s/boot.dol",usb?"usb":"sd",app);
         snprintf(plan.codes,sizeof plan.codes,"-codespath=%s",codes);
         snprintf(plan.where,sizeof plan.where,"%s",usb?"Project+ on USB":"Project+ on SD");
-        bool fromUsb=method==Usb || (method==Auto && usbGame) || (method==Auto && !disc && !usbGame);
-        if(method==Disc && !disc) {plan.issue="Disc load selected. Insert the Brawl disc.";return;}
-        if(fromUsb && !usbGame && !disc) {plan.issue="Connect the USB drive with Brawl or insert the disc.";return;}
-        if(fromUsb && !usbGame) fromUsb=false;
+        if(method==Usb && !usbGame) {plan.issue="USB selected. Check WBFS and split files.";return;}
+        if(!fromUsb && !disc) {
+            plan.issue=method==Disc?"Disc selected. Insert the Brawl disc.":"Connect the USB drive with Brawl or insert the disc.";
+            return;
+        }
         snprintf(plan.game,sizeof plan.game,"%s",fromUsb?region:"-sdmode=1");
         plan.issue=nullptr;
         return;

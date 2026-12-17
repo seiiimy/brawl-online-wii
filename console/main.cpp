@@ -118,6 +118,7 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=fals
     }
     return true;
 }
+static bool usbAsSd=false;
 #include "game.h"
 #include "sd_launch.h"
 #include "menus.h"
@@ -301,23 +302,31 @@ static playcheck::Result play;
 static bool offerSd=false,offerUsb=false;
 static const char* sdHint=nullptr;
 // A USB-only setup (no SD card) serves its USB drive as "sd:" so every Wii Check path works.
-static bool usbAsSd=false;
+
 // When USB takes "sd:" while a card is inserted, the card stays readable as "card:".
 static bool cardMoved=false;
+static media::Scan usbInfo;
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
     auto method=loadmethod::scan();
     ui::savedMethod=loadmethod::heading;
     int sdBudget=512,usbBudget=512;
-    media::Scan sdInfo,usbInfo;
-    auto card=media::scan(cardMoved?"card:/":"sd:/",sdBudget,sdInfo);
+    media::Scan sdInfo;
+    usbInfo=media::Scan{};
+    sdInfo.unavailable=usbAsSd && !cardMoved;
+    auto card=sdInfo.unavailable?media::Missing:media::scan(cardMoved?"card:/":"sd:/",sdBudget,sdInfo);
     ui::draw("Reading USB headers and part sizes...");
     auto drive=media::scan(usbAsSd?"sd:/":"usb:/",usbBudget,usbInfo);
     ui::usbAutoMiss=loadmethod::suggestUsb(method,usbInfo.copies,usbInfo.sizesOk,
                                           usbInfo.partial,usbInfo.anyName);
     ui::sdInfo=sdInfo.summary(card);
     ui::usbInfo=usbInfo.summary(drive);
-    play=playcheck::inspect();
+    if(ui::verified && exists("sd:/apps/brawl-wii-check/loader.dol")) {
+        play=playcheck::Result{};
+        play.boot="Brawl Online for Wii";
+        play.loader=usbAsSd?"USB loader verified":"SD loader verified";
+        play.loaderOk=true;
+    } else play=playcheck::inspect();
     ui::boot=play.boot;
     ui::loader=play.loader;
     if(play.issue) ui::usbAutoMiss=false;
@@ -327,8 +336,11 @@ static void findMedia() {
     snprintf(ui::sources,sizeof ui::sources,"SD %s    USB %s    Disc %s",
              media::label(card),media::label(drive),disc);
     start::Method how=method==loadmethod::USB?start::Usb:method==loadmethod::Disc?start::Disc:start::Auto;
-    start::resolve(usbAsSd,cardMoved,usbInfo.copies>=1 && usbInfo.sizesOk>=1 && !usbInfo.unavailable,
-                   strcmp(disc,"-")!=0,how);   // "?" (drive state unknown): let the loader try the disc
+    bool usbOk=usbInfo.copies==1 && usbInfo.sizesOk==1 && !usbInfo.unavailable;
+    bool wantsUsb=how==start::Usb || (how==start::Auto && usbInfo.copies);
+    start::resolve(usbAsSd,cardMoved,usbOk,!strcmp(disc,"in") || (how==start::Disc && !strcmp(disc,"?")),how);
+    if(wantsUsb && usbInfo.copies>1) start::plan.issue="Multiple Brawl copies on USB. Keep one.";
+    else if(wantsUsb && usbInfo.copies && !usbOk) start::plan.issue="Check Brawl USB split files. Retry with - / L.";
     if(start::plan.issue) snprintf(ui::startInfo,sizeof ui::startInfo,"%s",start::plan.issue);
     else snprintf(ui::startInfo,sizeof ui::startInfo,"%s   /   Brawl from %s",start::plan.where,
                   strcmp(start::plan.game,"-sdmode=1")?"USB":"disc");
@@ -493,7 +505,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     for(;;) {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
-#ifdef START_TEST
+#if defined(START_TEST) && !defined(MANUAL_START)
         // Lab build only: press Start once it is offered (Dolphin runs have no controller input).
         static unsigned startWait=0;
         if(ui::nav.enabled[ui::Play] && ui::nav.focus==ui::Play && ++startWait==120) w=WPAD_BUTTON_A;
@@ -553,9 +565,11 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                     ui::context=ui::controls=nullptr;
                     ui::report[0]=0;
                     ui::draw("Starting Brawl Online...");
-                    start::boot();
-                    // No transfer took place. Keep the file-specific error.
-                    attemptedWrite=true;
+                    // Recheck only the selected image, never rescan the whole drive on A.
+                    if(start::plan.game[0]!='-' && !usbInfo.stillReadable())
+                        start::plan.issue="USB game unreadable. Reconnect and retry.";
+                    else start::boot();
+                    // No transfer or write took place. Leave the normal retry action enabled.
                     if(!start::plan.issue) start::plan.issue="Start failed. Check the Project+ loader.dol.";
                     snprintf(ui::startInfo,sizeof ui::startInfo,"%s",start::plan.issue);
                     finish();
