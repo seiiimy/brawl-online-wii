@@ -1,0 +1,532 @@
+diff --git a/console/main.cpp b/console/main.cpp
+index 5228296..695988f 100644
+--- a/console/main.cpp
++++ b/console/main.cpp
+@@ -18,7 +18,12 @@ using wire::Byte;
+ #define CHECK_BUILD 10
+ #endif
+ static constexpr unsigned Build=CHECK_BUILD;
+-static const char* root="sd:/apps/brawl-wii-check";
++#ifdef CHECK_PLAY_LAB
++static constexpr bool playLab=true;
++#else
++static constexpr bool playLab=false;
++#endif
++static const char* root=playLab?"sd:/apps/brawl-play-lab":"sd:/apps/brawl-wii-check";
+ alignas(32) static Byte reply[wire::Max+52];
+ #include "ui.h"
+ static bool readExact(const char* path,Byte* out,unsigned n) {
+@@ -296,6 +301,7 @@ static const char *discPresence() {
+     return (out[0]&2)?"in":"-";
+ }
+ #include "play_check.h"
++#include "project_launch.h"
+ static playcheck::Result play;
+ static bool offerSd=false,offerUsb=false;
+ static const char* sdHint=nullptr;
+@@ -389,7 +395,11 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+     play={};
+     offerSd=offerUsb=false;
+     media::sdState=media::None;
+-    if(sd) {
++    if(sd && playLab) {
++        ui::note(false,"Offline launch test");
++        ui::note(true,"Checking local files...");
++        menuIssue=checkMenus();
++    } else if(sd) {
+         FILE* f=first && exists("pair.bin")?fopen("last.txt","w"):nullptr;
+         if(f) {
+             fprintf(f,"check=%u count=%u saveTicks=%u restoreTicks=%u failures=%u\n",
+@@ -417,6 +427,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+     bool knownPackage=sd && !ui::restart && !m.failures && compatible(&usbPackage);
+     if(sd && !ui::restart && menuIssue) {
+         snprintf(ui::game,sizeof ui::game,"%s file missing or changed. Kept.",menuIssue);
++    } else if(playLab && sd) {
++        ui::note(true,knownPackage?"Launcher and GCT matched":"Check launcher and GCT");
+     } else if(knownPackage) {
+         unsigned installed=gameVersion();
+         if(installed && installed!=~0u) {
+@@ -437,7 +449,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+             snprintf(ui::game,sizeof ui::game,"%u missing. %u KB to download.",proposal.missing,(proposal.bytes+1023)/1024);
+         else ui::note(true,"Extra menus verified. No changes.");
+     };
+-    if(menuIssue && knownPackage) {
++    if(!playLab && menuIssue && knownPackage) {
+         ui::draw("Checking files and SD space...");
+         proposal=repair::inspect(false);
+         describePlan();
+@@ -454,14 +466,15 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+     if(play.issue) {ui::guardHint=play.issue; canGuard=false;}
+     else if(ui::guardHint) canGuard=false;
+     else ui::guardHint=canGuard?"Launcher OK. + / Z fixes Update only.":canScan && matches(guard::app,guard::fixed)?"Restore original launcher in Game info.":nullptr;
+-    const bool canReport=sd && !ui::restart;
++    if(playLab) play.action=playcheck::None;
++    const bool canReport=!playLab && sd && !ui::restart;
+     auto finish=[&](){
+         ui::context=canRepair?"Only missing files will be restored.":nullptr;
+         ui::controls=canRepair && extra?"B   Cancel      HOME / START   Exit":"HOME / START   Exit";
+         ui::allowDetails=ui::sources[0] && !canRepair && !confirmGuard && !attemptedWrite;
+-        ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
++        ui::refresh=!playLab && sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
+         ui::nav.enabled[ui::Play]=ui::allowDetails && !m.failures && !restored;
+-        ui::nav.enabled[ui::More]=ui::nav.enabled[ui::Back]=true;
++        ui::nav.enabled[ui::More]=ui::nav.enabled[ui::Back]=!playLab;
+         ui::nav.enabled[ui::Summary]=ui::allowDetails;
+         ui::nav.enabled[ui::SdTest]=offerSd && !play.issue && ui::verified;
+         ui::nav.enabled[ui::UsbTest]=offerUsb && !play.issue && !updateIssue && ui::verified;
+@@ -482,7 +495,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+             launcherMissing?"Check Project+ on SD before Play.":
+             updateIssue?"Review the update error before Play.":
+             play.action==playcheck::RestoreOriginal && ui::allowDetails?"Open Game info to review the launcher backup.":
+-            ui::verified?"To play, open Project+ Launcher in Homebrew.":
++            ui::verified || (playLab && knownPackage)?"Play opens Project+ Launcher.":
+             !sd?"Check SD and reopen Wii Check.":
+             m.failures?"Restart Wii and run the check again.":
+             "Check the messages above before Play.",true);
+@@ -507,8 +520,6 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+             if(cancel) {
+                 ui::nav.guide=false;
+                 finish();
+-            } else if(!ui::nav.problem && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+-                return false; // Phase 1: normal Homebrew exit, never jump into an unchecked DOL.
+             }
+             VIDEO_WaitVSync();
+             continue;
+@@ -569,10 +580,13 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+                     ui::nav.problem=updateIssue?"Review the update error":
+                         !compatible(&usb)?"Check launcher and RSBE01.GCT":
+                         usb!=usbAsSd?"Check SD / USB package":
+-                        !readablePlayFile(sdlaunch::source)?"Cannot read loader.dol":
+-                        !readablePlayFile("sd:/apps/project+/boot.elf")?"Cannot read boot.elf":
+                         !readablePlayFile("sd:/Project+/pf/system/common2.pac")?"Cannot read common2.pac":
+-                        !usb && play.issue?play.issue:menuIssue?"Check menu files":nullptr;
++                        !usb && play.issue?play.issue:menuIssue?"Check menu files":
++                        projectlaunch::stage(usb);
++                    if(!ui::nav.problem) {
++                        ui::draw("Starting Project+ Launcher...");
++                        return false;
++                    }
+                     ui::nav.guide=true;
+                     ui::draw("Play Project+",true);
+                     VIDEO_WaitVSync();
+@@ -750,7 +764,7 @@ int main() {
+         struct statvfs v;
+         struct stat st;
+         bool onSd=mounted && stat(root,&st)==0 && S_ISDIR(st.st_mode);
+-        bool onUsb=mounted && stat("usb:/apps/brawl-wii-check",&st)==0 && S_ISDIR(st.st_mode);
++        bool onUsb=mounted && stat(playLab?"usb:/apps/brawl-play-lab":"usb:/apps/brawl-wii-check",&st)==0 && S_ISDIR(st.st_mode);
+         bool noSd=mounted && statvfs("sd:/",&v)!=0 && statvfs("usb:/",&v)==0;
+         if(!onSd && (onUsb || noSd)) {
+             fatUnmount("usb:");
+@@ -764,7 +778,7 @@ int main() {
+         }
+     }
+     bool sd=mounted && chdir(root)==0;
+-    if(sd) {
++    if(sd && !playLab) {
+         // Older releases only replaced boot.dol. Repair their Homebrew listing
+         // on first launch without waiting for another download.
+         Byte installed[4];
+@@ -785,15 +799,18 @@ int main() {
+         m.count,m.failures,unsigned(ticks_to_microsecs(m.loadPeak)));
+     bool first=true;
+     while(checkScreen(sd,m,first)) first=false;
++    if(projectlaunch::staged && !playLab) net_deinit();
+     // Release both volumes scanned by fatInitDefault before returning to Homebrew.
+     if(mounted) {
+         chdir("sd:/");
+         fatUnmount("usb:");
++        if(cardMoved) fatUnmount("card:");
+         fatUnmount("sd:");
+     }
+     WPAD_Shutdown();
+     VIDEO_SetBlack(true);
+     VIDEO_Flush();
+     VIDEO_WaitVSync();
++    if(projectlaunch::staged) projectlaunch::enter();
+     return 0;
+ }
+diff --git a/console/project_entry.h b/console/project_entry.h
+new file mode 100644
+index 0000000..b85ec60
+--- /dev/null
++++ b/console/project_entry.h
+@@ -0,0 +1,53 @@
++#pragma once
++// Only the pinned Project+ 3.2.1 Lite BML ELF is supported. No generic ELF loader.
++namespace projectentry {
++constexpr unsigned size=1749372, offset=0x10000, entry=0x80a00000;
++constexpr unsigned initialized=0x199400, total=0x25b8e0;
++constexpr unsigned argsOffset=0x1000;
++static_assert(offset+initialized<=size && argsOffset+128<offset);
++static unsigned word(const unsigned char* p) {
++    return (unsigned(p[0])<<24)|(unsigned(p[1])<<16)|(unsigned(p[2])<<8)|p[3];
++}
++static void put(unsigned char* p,unsigned v) {
++    p[0]=v>>24; p[1]=v>>16; p[2]=v>>8; p[3]=v;
++}
++static bool layout(const unsigned char* elf,unsigned n) {
++    if(n!=size || word(elf)!=0x7f454c46 || elf[4]!=1 || elf[5]!=2 ||
++       word(elf+16)!=0x00020014 || word(elf+24)!=entry ||
++       word(elf+28)!=52 || word(elf+42)!=0x00200005 ||
++       word(elf+offset)!=0x48000020 || word(elf+offset+4)!=0x5f617267 ||
++       word(elf+offset+0x199234)!=entry+8) return false;
++    // Four adjacent PT_LOAD ranges following an empty segment.
++    const unsigned parts[][4]={{0xd4,0,0,0},{offset,entry,0x114fc0,0x114fc0},
++        {0x124fc0,0x80b14fc0,0x84440,0x84440},{0x9400,0x80b99400,0,0x3a0},
++        {0x97a0,0x80b997a0,0,0xc2140}};
++    for(unsigned i=0;i<5;i++) {
++        auto p=elf+52+32*i;
++        if(word(p)!=1 || word(p+4)!=parts[i][0] || word(p+8)!=parts[i][1] ||
++           word(p+12)!=parts[i][1] || word(p+16)!=parts[i][2] || word(p+20)!=parts[i][3])
++            return false;
++    }
++    return true;
++}
++static bool separate(unsigned address,unsigned bytes) {
++    return (address>=0x80004000 && address<=0x81800000-bytes &&
++            (address+bytes<=entry || address>=entry+total)) ||
++           (address>=0x90000000 && address<=0x94000000-bytes);
++}
++// Called only after hashing the complete image. libogc copies the argument
++// string out of this unused, resident part of the staging buffer on entry.
++static bool prepare(unsigned char* elf,unsigned n,unsigned address,bool usb) {
++    if(!separate(address,size) || !layout(elf,n)) return false;
++    static const char sdArgs[]="sd:/apps/project+/boot.elf\0codespath=sd:/project+\0";
++    static const char usbArgs[]="usb:/apps/project+/boot.elf\0codespath=usb:/project+\0";
++    unsigned len=usb?sizeof usbArgs:sizeof sdArgs;
++    static_assert(sizeof usbArgs<128 && sizeof sdArgs<128);
++    memcpy(elf+argsOffset,usb?usbArgs:sdArgs,len);
++    unsigned char* argv=elf+offset+8;
++    memset(argv,0,24);
++    put(argv,0x5f617267);
++    put(argv+4,address+argsOffset);
++    put(argv+8,len);
++    return true;
++}
++}
+diff --git a/console/project_launch.h b/console/project_launch.h
+new file mode 100644
+index 0000000..36b6160
+--- /dev/null
++++ b/console/project_launch.h
+@@ -0,0 +1,47 @@
++#pragma once
++#include "project_entry.h"
++#include "project_transfer.h"
++#include <ogc/irq.h>
++extern "C" void __exception_closeall(void) __attribute__((weak));
++namespace projectlaunch {
++static Byte* staged=nullptr;
++static bool authentic(const Byte* bytes) {
++    Byte digest[32];
++    mbedtls_sha256_context ctx;
++    mbedtls_sha256_init(&ctx);
++    bool ok=!mbedtls_sha256_starts_ret(&ctx,0) &&
++        !mbedtls_sha256_update_ret(&ctx,bytes,projectentry::size) &&
++        !mbedtls_sha256_finish_ret(&ctx,digest);
++    mbedtls_sha256_free(&ctx);
++    return ok && !memcmp(digest,guard::elfHash,32);
++}
++static const char* stage(bool usb) {
++    // SHA256 of the official Lite loader after usb-only/scripts/patch_loader.py.
++    static constexpr Byte usbLoader[]={0x3f,0x14,0xeb,0x50,0x7e,0x0b,0x23,0x65,
++        0x47,0xa4,0xd2,0x61,0xce,0x63,0x3c,0x7d,0x61,0xac,0x35,0x8b,0xec,0x48,0x6c,0x5b,
++        0x4c,0x20,0x3d,0x37,0x16,0xfa,0x3c,0xc4};
++    if(staged) return "Already prepared. Restart.";
++    if(!matches(sdlaunch::source,usb?usbLoader:sdlaunch::loaderHash))
++        return "Unrecognized loader.dol";
++    if(!projectentry::separate((unsigned)(uintptr_t)&check_project_transfer,256))
++        return "Launch memory conflict";
++    Byte* data=(Byte*)memalign(32,projectentry::size);
++    if(!data) return "Not enough memory";
++    const char* error=nullptr;
++    if(!readExact(guard::elf,data,projectentry::size) || !authentic(data))
++        error="Unrecognized boot.elf";
++    else if(!projectentry::prepare(data,projectentry::size,(unsigned)(uintptr_t)data,usb))
++        error="Cannot stage this launcher";
++    if(error) free(data);
++    else staged=data;
++    return error;
++}
++static void enter() {
++    using namespace projectentry;
++    DCFlushRange(staged,size);
++    SYS_ResetSystem(SYS_SHUTDOWN,0,0);
++    IRQ_Disable();
++    if(__exception_closeall) __exception_closeall();
++    check_project_transfer(staged+offset,entry,initialized,total);
++}
++}
+diff --git a/console/project_transfer.h b/console/project_transfer.h
+new file mode 100644
+index 0000000..b49bd35
+--- /dev/null
++++ b/console/project_transfer.h
+@@ -0,0 +1,41 @@
++#pragma once
++// Keep this small leaf in the checker's low text section. It must never use
++// the old stack or call into libogc while replacing the launcher destination.
++extern "C" void check_project_transfer(const void*,unsigned,unsigned,unsigned) __attribute__((noreturn));
++asm(R"(
++    .text
++    .balign 32
++    .global check_project_transfer
++check_project_transfer:
++    mr 7,4
++    srwi 8,5,2
++    mtctr 8
++1:  lwz 9,0(3)
++    stw 9,0(4)
++    addi 3,3,4
++    addi 4,4,4
++    bdnz 1b
++    subf 8,5,6
++    srwi 8,8,2
++    mtctr 8
++    li 9,0
++2:  stw 9,0(4)
++    addi 4,4,4
++    bdnz 2b
++    srwi 8,6,5
++    mtctr 8
++    mr 4,7
++3:  dcbf 0,4
++    addi 4,4,32
++    bdnz 3b
++    sync
++    mtctr 8
++    mr 4,7
++4:  icbi 0,4
++    addi 4,4,32
++    bdnz 4b
++    sync
++    isync
++    mtctr 7
++    bctr
++)");
+diff --git a/console/run_project_entry.py b/console/run_project_entry.py
+new file mode 100644
+index 0000000..bdede60
+--- /dev/null
++++ b/console/run_project_entry.py
+@@ -0,0 +1,90 @@
++"""Check the real Project+ ELF locally. No game, ROM, service or console required."""
++from pathlib import Path
++import argparse, hashlib, subprocess, tempfile
++
++root = Path(__file__).resolve().parent
++parser = argparse.ArgumentParser(description=__doc__)
++parser.add_argument("elf", type=Path)
++parser.add_argument("--compiler", default="g++")
++parser.add_argument("--stub", type=Path, help="Optional raw .text from project_transfer.h, for Unicorn PPC validation")
++args = parser.parse_args()
++elf = args.elf.read_bytes()
++if hashlib.sha256(elf).hexdigest() != "5b5e321ab0b854ada0627d823edb778fb1adc52361fde7fae2c09af1cc8cb996":
++    raise SystemExit("Expected the unmodified Wii Lite 3.2.1 apps/project+/boot.elf")
++
++host = r"""
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++#include "project_entry.h"
++int main(int argc,char** argv) {
++    namespace p=projectentry;
++    static unsigned char data[p::size];
++    FILE* f=fopen(argv[1],"rb"); assert(f);
++    assert(fread(data,1,sizeof data,f)==sizeof data);
++    fclose(f);
++    assert(!p::layout(data,p::size-1));
++    assert(!p::prepare(data,p::size,p::entry,false));
++    assert(!p::prepare(data,p::size,p::entry-32,true));
++    assert(!p::prepare(data,p::size,0xfffffff0,true));
++    for(unsigned i:{0u,24u,52u+32+8,p::offset+4,p::offset+0x199234}) {
++        data[i]^=1; assert(!p::layout(data,p::size)); data[i]^=1;
++    }
++    for(unsigned usb=0;usb<2;usb++) {
++        assert(p::prepare(data,p::size,0x90400000,usb));
++        auto a=data+p::offset+8;
++        assert(p::word(a)==0x5f617267 && p::word(a+4)==0x90401000);
++        auto cmd=(const char*)data+p::argsOffset;
++        assert(!strcmp(cmd,usb?"usb:/apps/project+/boot.elf":"sd:/apps/project+/boot.elf"));
++        auto second=cmd+strlen(cmd)+1;
++        assert(!strcmp(second,usb?"codespath=usb:/project+":"codespath=sd:/project+"));
++        assert(p::word(a+8)==strlen(cmd)+strlen(second)+3);
++        f=fopen(usb?"usb.bin":"sd.bin","wb"); assert(f);
++        assert(fwrite(data,1,sizeof data,f)==sizeof data); fclose(f);
++    }
++}
++"""
++
++def exercise(stub, data, device):
++    from unicorn import Uc, UC_ARCH_PPC, UC_MODE_PPC32, UC_MODE_BIG_ENDIAN
++    from unicorn.ppc_const import (UC_PPC_REG_1, UC_PPC_REG_3, UC_PPC_REG_4,
++        UC_PPC_REG_5, UC_PPC_REG_6, UC_PPC_REG_13, UC_PPC_REG_LR, UC_PPC_REG_PC)
++    cpu = Uc(UC_ARCH_PPC, UC_MODE_PPC32 | UC_MODE_BIG_ENDIAN)
++    entry, src, code = 0x80a00000, 0x90400000, 0x80008000
++    cpu.mem_map(0x80000000,0x1800000)
++    cpu.mem_map(src,0x200000)
++    cpu.mem_write(code,stub)
++    cpu.mem_write(src,data)
++    cpu.mem_write(entry-4,b'\xa5'*(0x25b8e0+8))
++    for reg,val in [(UC_PPC_REG_3,src+0x10000),(UC_PPC_REG_4,entry),
++                    (UC_PPC_REG_5,0x199400),(UC_PPC_REG_6,0x25b8e0)]:
++        cpu.reg_write(reg,val)
++    cpu.emu_start(code,entry,count=5000000)
++    assert cpu.reg_read(UC_PPC_REG_PC)==entry
++    assert cpu.mem_read(entry,0x199400)==data[0x10000:0x1a9400]
++    assert cpu.mem_read(entry+0x199400,0xc24e0)==bytes(0xc24e0)
++    for guard in [entry-4,entry+0x25b8e0]:
++        assert cpu.mem_read(guard,4)==b'\xa5'*4
++    # Run the pinned ELF's actual argv copy and parser, skipping hardware init.
++    cpu.reg_write(UC_PPC_REG_1,0x80b9ed0c)
++    cpu.reg_write(UC_PPC_REG_13,0x80b99220)
++    cpu.reg_write(UC_PPC_REG_LR,entry+0x34)
++    cpu.emu_start(0x80ad0040,entry+0x34,count=100000)
++    assert cpu.reg_read(UC_PPC_REG_PC)==entry+0x34
++    def read32(a): return int.from_bytes(cpu.mem_read(a,4),"big")
++    assert read32(entry+20)==2
++    argv=read32(entry+24)
++    for i,s in enumerate([device+":/apps/project+/boot.elf","codespath="+device+":/project+"]):
++        assert cpu.mem_read(read32(argv+4*i),len(s)+1)==s.encode()+b'\0'
++    print(device, "PPC transfer, bounds, BSS and real launcher argv passed")
++
++with tempfile.TemporaryDirectory() as tmp:
++    work=Path(tmp)
++    (work/"entry.cpp").write_text("#include <initializer_list>\n"+host,encoding="utf8")
++    exe=work/"entry.exe"
++    subprocess.run([args.compiler,"-std=c++17","-I",str(root),"entry.cpp","-o",str(exe)],cwd=work,check=True)
++    subprocess.run([str(exe),str(args.elf.resolve())],cwd=work,check=True)
++    print("Launcher layout, overlap rejection and arguments passed")
++    if args.stub:
++        for drive in ("sd","usb"):
++            exercise(args.stub.read_bytes(),(work/(drive+".bin")).read_bytes(),drive)
+diff --git a/console/run_update_screen.py b/console/run_update_screen.py
+index 065bb16..2c5b8b3 100644
+--- a/console/run_update_screen.py
++++ b/console/run_update_screen.py
+@@ -14,7 +14,18 @@ stubs=r"""
+ using Byte=unsigned char;
+ #include <initializer_list>
+ unsigned Build=10,mode=0,buttons[16],indexKey=0,reports=0,lan=0;
+-bool usbAsSd=false;
++bool usbAsSd=false,playLab=false;
++namespace projectlaunch {
++unsigned starts=0;
++const char* stage(bool usb){
++    assert(usb==usbAsSd);
++    if(mode==16) return "Unrecognized boot.elf";
++    if(mode==18) return "Unrecognized loader.dol";
++    if(mode==19) return "Not enough memory";
++    ++starts;
++    return nullptr;
++}
++}
+ const char *menuIssue=nullptr,*sdHint=nullptr;
+ bool offerSd=false,offerUsb=false;
+ Byte reply[64]={},channel[32]={};
+@@ -128,18 +139,23 @@ int main(){
+     assert(reports==1 && lan==0);
+     assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
+     assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
+-    assert(!run(8,4,8,1) && !strstr(ui::action,"Back up")); // guard::install is never reached
++    assert(!projectlaunch::starts);
++    assert(!run(8,4,8,1) && !strstr(ui::action,"Back up")); // + ignored, then A opens Play
++    assert(projectlaunch::starts==1);
++    projectlaunch::starts=0;
+     assert(!run(9,1) && strstr(ui::action,"update error"));
+     assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Game info"));
+     assert(!run(10,32,8,1) && ui::details);
+     assert(!run(11,32,8,8|16) && !playcheck::restores);
+     assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
+     assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
+-    assert(!run(0,a,1) && ui::nav.guide && !ui::nav.problem);
+-    assert(!run(0,a,a) && indexKey==2);
+-    assert(!run(1,a<<8,a<<8) && indexKey==2 && !ui::nav.problem);
+-    assert(run(0,a,b,2) && !ui::nav.guide);
+-    assert(run(0,a,a|(b<<8),2) && !ui::nav.guide);
++    assert(!projectlaunch::starts);
++    assert(!run(0,a,1) && !ui::nav.guide && indexKey==1 && projectlaunch::starts==1);
++    assert(!run(1,a<<8,a<<8) && indexKey==1 && projectlaunch::starts==2);
++    assert(run(18,a,b,2) && !ui::nav.guide);
++    assert(run(19,a,a|(b<<8),2) && !ui::nav.guide);
++    assert(!run(0,a|(b<<8),1) && indexKey==2);
++    assert(!run(0,a|1,1) && indexKey==1);
+     assert(!run(2,a,a) && !ui::nav.guide && ui::restart);
+     assert(!run(9,a,a) && ui::nav.problem && indexKey==3);
+     assert(!run(10,a,a) && strstr(ui::nav.problem,"loader.dol"));
+@@ -148,7 +164,8 @@ int main(){
+     assert(!run(17,a,a) && strstr(ui::nav.problem,"RSBE01"));
+     assert(!run(14,a,a) && strstr(ui::nav.problem,"package"));
+     usbAsSd=true;
+-    assert(!run(14,a,a) && indexKey==2 && ui::nav.usb && strstr(ui::game,"USB"));
++    assert(projectlaunch::starts==2);
++    assert(!run(14,a,a) && indexKey==1 && ui::nav.usb && strstr(ui::game,"USB") && projectlaunch::starts==3);
+     usbAsSd=false;
+     assert(!sequence(0,{down,down,a}) && ui::details);
+     assert(run(0,1<<16,8,1));
+@@ -156,11 +173,11 @@ int main(){
+     assert(!run(0,128,1<<18,8) && indexKey==3);
+     assert(!run(0,128,8,1) && indexKey==2);
+     assert(!sdlaunch::writes);
+-    assert(!run(7,a,1) && ui::nav.guide && !sdlaunch::writes);
++    assert(!run(7,a,1) && indexKey==1 && !sdlaunch::writes);
+     assert(!sequence(7,{up,up,a,up,up,a}) && !sdlaunch::writes);
+     assert(!sequence(7,{up,up,a,up,up,a,a|(b<<8)}) && !sdlaunch::writes);
+     assert(!sequence(7,{up,up,a,up,up,a,a}) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
+-    assert(!run(7,8,1) && ui::nav.guide && sdlaunch::writes==1);
++    assert(!run(7,8,1) && indexKey==1 && sdlaunch::writes==1);
+     assert(!run(0,128<<8,8<<8) && indexKey==2);
+     assert(!run(0,32,4) && ui::details); // Check 19: + / Z ignored in Game info
+     assert(!run(0,128,16,1) && ui::nav.focus==ui::Play);
+@@ -176,6 +193,14 @@ int main(){
+     assert(!sequence(0,{up,up,a,a,up,a}) && reports==before+3);
+     assert(!run(0,(1<<16)|8,1) && !ui::details);
+     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
++    playLab=true;
++    usbAsSd=true;
++    unsigned launches=projectlaunch::starts, sent=reports;
++    assert(!run(14,2,a,1,true) && projectlaunch::starts==launches+1);
++    assert(!ui::nav.enabled[ui::More] && !ui::nav.enabled[ui::Retry]);
++    assert(!run(14,down,a,1) && ui::details);
++    assert(!run(14,up,a,1) && indexKey==2);
++    assert(reports==sent && !lan && !ui::verified);
+ }
+ """
+ parser=argparse.ArgumentParser(description=__doc__)
+diff --git a/console/ui.h b/console/ui.h
+index 1afa9c4..564ac09 100644
+--- a/console/ui.h
++++ b/console/ui.h
+@@ -140,7 +140,11 @@ static void draw(const char* action,bool done=false) {
+     initPalette();
+     memset(gray,Page,sizeof gray);
+     char version[40];
++#ifdef CHECK_PLAY_LAB
++    snprintf(version,sizeof version,"Play LAB");
++#else
+     snprintf(version,sizeof version,"Wii Check %u",Build);
++#endif
+     line(102,20,"Brawl Online",252,true,425);
+     line(103,52,"Project+   /   Wii",197,false,410);
+     int vx=600-widthOf(version,false);
+@@ -177,14 +181,14 @@ static void draw(const char* action,bool done=false) {
+     } else if(nav.guide) {
+         centre(104,"Play Project+",248,true);
+         row(140,"Wii Check",nav.usb?"USB drive":"SD card",false);
+-        row(196,"Project+ files",nav.problem?nav.problem:"Launcher files found",false);
++        row(196,"Project+ files",nav.problem?nav.problem:"Launch cancelled",false);
+         row(252,"Brawl media",sources[0]?sources:"Not checked",false);
+-        centre(322,nav.problem?"Review Game info before playing.":"Homebrew Channel > Project+ Launcher",248);
+-        centre(360,nav.problem?"No files changed by Play.":"Choose Play. Skip Project+ Update.",205);
+-        footer=nav.problem?"B   Back       HOME / START   Exit":"A   Return to Homebrew       B   Back";
++        centre(322,"Review Game info before playing.",248);
++        centre(360,"No files changed by Play.",205);
++        footer="B   Back       HOME / START   Exit";
+     } else if(nav.visible) {
+         const char *titles[]={"Play","Updates","Game info","Options","Exit","Reports","Menu files","SD test","USB test","Back"};
+-        const char *hints[]={"A   Check launch files","A   Check for updates now",
++        const char *hints[]={"A   Open Project+ Launcher","A   Check for updates now",
+             "A   View launcher and drive details","A   Reports and tools","A   Return to Homebrew Channel",
+             "A   Choose what to share","A   Check for missing menu files",
+             "A   Review SD test setup","A   Review USB Play setup","A   Back to main menu"};

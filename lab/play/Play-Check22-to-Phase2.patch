@@ -1,0 +1,977 @@
+diff --git a/console/game.h b/console/game.h
+index 38a2345..869b59a 100644
+--- a/console/game.h
++++ b/console/game.h
+@@ -22,15 +22,17 @@ static bool matches(const char* file,const Byte* expected) {
+     return ok && !memcmp(digest,expected,32);
+ }
+ #include "launcher_pins.h"
+-static bool compatible() {
++static bool compatible(bool* usbPackage=nullptr) {
+     static const Byte boot[]={204,244,43,153,220,45,37,183,177,136,134,195,132,52,65,196,168,254,210,39,36,76,192,226,134,12,205,208,135,77,78,8}, code[]={189,62,207,243,31,110,68,233,77,25,29,216,214,228,234,140,21,115,98,52,240,56,135,43,96,189,247,200,29,191,229,37};
+     static const Byte usbBoot[]={35,126,135,237,47,183,123,195,115,116,128,209,159,135,116,67,32,10,213,69,189,156,45,147,24,199,84,247,88,223,93,60}, usbCode[]={62,102,220,189,134,104,240,24,57,7,61,50,137,12,33,187,129,242,155,144,132,7,123,177,134,41,202,212,249,165,32,52};
+-    return !exists("sd:/Project+/NETPLAY.GCT") &&
+-        !exists("sd:/Project+/pf/plugins/bo-test.bin") &&
+-        (((matches("sd:/apps/project+/boot.dol",boot) || matches("sd:/apps/project+/boot.dol",guard::fixed)) &&
+-          matches("sd:/Project+/RSBE01.GCT",code)) ||
+-         // USB-only package (usb-only-test-1): BML as boot.dol and the GCT with the USB driver.
+-         (matches("sd:/apps/project+/boot.dol",usbBoot) && matches("sd:/Project+/RSBE01.GCT",usbCode)));
++    if(usbPackage) *usbPackage=false;
++    if(exists("sd:/Project+/NETPLAY.GCT") || exists("sd:/Project+/pf/plugins/bo-test.bin")) return false;
++    if((matches("sd:/apps/project+/boot.dol",boot) || matches("sd:/apps/project+/boot.dol",guard::fixed)) &&
++       matches("sd:/Project+/RSBE01.GCT",code)) return true;
++    // USB-only-test-1 has its own matched BML + GCT pair. This does not verify loader.dol.
++    bool usb=matches("sd:/apps/project+/boot.dol",usbBoot) && matches("sd:/Project+/RSBE01.GCT",usbCode);
++    if(usbPackage) *usbPackage=usb;
++    return usb;
+ }
+ // Only a signed receipt whose payload matches the installed REL proves ownership.
+ static unsigned receipt(const char* name,const char* compare) {
+diff --git a/console/main.cpp b/console/main.cpp
+index 7756b5b..695988f 100644
+--- a/console/main.cpp
++++ b/console/main.cpp
+@@ -18,7 +18,12 @@ using wire::Byte;
+ #define CHECK_BUILD 10
+ #endif
+ static constexpr unsigned Build=CHECK_BUILD;
+-static const char* root="sd:/apps/brawl-wii-check";
++#ifdef CHECK_PLAY_LAB
++static constexpr bool playLab=true;
++#else
++static constexpr bool playLab=false;
++#endif
++static const char* root=playLab?"sd:/apps/brawl-play-lab":"sd:/apps/brawl-wii-check";
+ alignas(32) static Byte reply[wire::Max+52];
+ #include "ui.h"
+ static bool readExact(const char* path,Byte* out,unsigned n) {
+@@ -296,6 +301,7 @@ static const char *discPresence() {
+     return (out[0]&2)?"in":"-";
+ }
+ #include "play_check.h"
++#include "project_launch.h"
+ static playcheck::Result play;
+ static bool offerSd=false,offerUsb=false;
+ static const char* sdHint=nullptr;
+@@ -303,7 +309,7 @@ static const char* sdHint=nullptr;
+ static bool usbAsSd=false;
+ // When USB takes "sd:" while a card is inserted, the card stays readable as "card:".
+ static bool cardMoved=false;
+-static void findMedia() {
++static void findMedia(bool usbPackage) {
+     ui::draw("Checking SD, USB and disc...");
+     auto method=loadmethod::scan();
+     ui::savedMethod=loadmethod::heading;
+@@ -316,6 +322,13 @@ static void findMedia() {
+                                           usbInfo.partial,usbInfo.anyName);
+     ui::sdInfo=sdInfo.summary(card);
+     ui::usbInfo=usbInfo.summary(drive);
++    if(usbPackage) {
++        // Stock SD repair targets do not apply to the USB loader.
++        ui::boot="USB Project+";
++        ui::loader=exists(sdlaunch::source)?"USB loader present (untested)":"loader.dol missing";
++        ui::autoInfo="USB package. Use Project+ Launcher.";
++        return;
++    }
+     play=playcheck::inspect();
+     bool loaderOk=play.loaderOk;
+     ui::boot=play.boot;
+@@ -356,11 +369,20 @@ static void findMedia() {
+     default: break;
+     }
+ }
++// A readable prefix does not establish that the Wii game can read the same file after IOS reload.
++static bool readablePlayFile(const char* path) {
++    FILE* f=fopen(path,"rb");
++    if(!f) return false;
++    bool ok=fgetc(f)!=EOF && !ferror(f);
++    return fclose(f)==0 && ok;
++}
+ // A manual retry reuses the timing result. Do not resend launch telemetry,
+ // rewrite last.txt or repeat the paired PC fallback on button presses.
+ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+     updateIssue=nullptr;
+     ui::nav={};
++    ui::nav.usb=usbAsSd;
++    bool usbPackage=false;
+     ui::boot="Game files";
+     ui::loader="";
+     ui::savedMethod="Load Method: Unknown";
+@@ -373,7 +395,11 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+     play={};
+     offerSd=offerUsb=false;
+     media::sdState=media::None;
+-    if(sd) {
++    if(sd && playLab) {
++        ui::note(false,"Offline launch test");
++        ui::note(true,"Checking local files...");
++        menuIssue=checkMenus();
++    } else if(sd) {
+         FILE* f=first && exists("pair.bin")?fopen("last.txt","w"):nullptr;
+         if(f) {
+             fprintf(f,"check=%u count=%u saveTicks=%u restoreTicks=%u failures=%u\n",
+@@ -398,18 +424,21 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+     }
+     // A network status string is not evidence of a working installation.
+     // Recheck the signed receipt against the live SD file after all transfers.
++    bool knownPackage=sd && !ui::restart && !m.failures && compatible(&usbPackage);
+     if(sd && !ui::restart && menuIssue) {
+         snprintf(ui::game,sizeof ui::game,"%s file missing or changed. Kept.",menuIssue);
+-    } else if(sd && !ui::restart && !m.failures && compatible()) {
++    } else if(playLab && sd) {
++        ui::note(true,knownPackage?"Launcher and GCT matched":"Check launcher and GCT");
++    } else if(knownPackage) {
+         unsigned installed=gameVersion();
+         if(installed && installed!=~0u) {
+             ui::verified=true;
+-            snprintf(ui::game,sizeof ui::game,"Plugin %u verified on SD.",installed);
++            snprintf(ui::game,sizeof ui::game,"Plugin %u verified on %s.",installed,usbAsSd?"USB":"SD");
+         } else if(!installed) {
+             ui::note(true,"Plugin missing. Check internet and retry.");
+         } else ui::note(true,"Plugin unverified. Files kept.");
+     }
+-    if(sd && !ui::restart && !m.failures) findMedia();
++    if(sd && !ui::restart && !m.failures) findMedia(usbPackage);
+     bool extra=false;
+     repair::Plan proposal;
+     auto describePlan=[&](){
+@@ -420,7 +449,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+             snprintf(ui::game,sizeof ui::game,"%u missing. %u KB to download.",proposal.missing,(proposal.bytes+1023)/1024);
+         else ui::note(true,"Extra menus verified. No changes.");
+     };
+-    if(sd && !ui::restart && !m.failures && menuIssue && compatible()) {
++    if(!playLab && menuIssue && knownPackage) {
+         ui::draw("Checking files and SD space...");
+         proposal=repair::inspect(false);
+         describePlan();
+@@ -437,15 +466,15 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+     if(play.issue) {ui::guardHint=play.issue; canGuard=false;}
+     else if(ui::guardHint) canGuard=false;
+     else ui::guardHint=canGuard?"Launcher OK. + / Z fixes Update only.":canScan && matches(guard::app,guard::fixed)?"Restore original launcher in Game info.":nullptr;
+-    const bool canReport=sd && !ui::restart;
++    if(playLab) play.action=playcheck::None;
++    const bool canReport=!playLab && sd && !ui::restart;
+     auto finish=[&](){
+         ui::context=canRepair?"Only missing files will be restored.":nullptr;
+-        ui::controls=playFinished || !canReport?"HOME / START   Exit":
+-            canRepair && extra?"B   Cancel      HOME / START   Exit":
+-            canScan && !canRepair?"B   Reports     2/Y   Menus     HOME/START   Exit":
+-            "B   Reports      HOME / START   Exit";
++        ui::controls=canRepair && extra?"B   Cancel      HOME / START   Exit":"HOME / START   Exit";
+         ui::allowDetails=ui::sources[0] && !canRepair && !confirmGuard && !attemptedWrite;
+-        ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
++        ui::refresh=!playLab && sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
++        ui::nav.enabled[ui::Play]=ui::allowDetails && !m.failures && !restored;
++        ui::nav.enabled[ui::More]=ui::nav.enabled[ui::Back]=!playLab;
+         ui::nav.enabled[ui::Summary]=ui::allowDetails;
+         ui::nav.enabled[ui::SdTest]=offerSd && !play.issue && ui::verified;
+         ui::nav.enabled[ui::UsbTest]=offerUsb && !play.issue && !updateIssue && ui::verified;
+@@ -453,8 +482,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+         ui::nav.enabled[ui::Retry]=ui::refresh;
+         ui::nav.enabled[ui::Reports]=canReport;
+         ui::nav.enabled[ui::Menus]=canScan;
+-        ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
+-        if(ui::nav.visible && !ui::nav.enabled[ui::nav.focus]) ui::nav.move(1);
++        ui::nav.visible=sd && !canRepair && !attemptedWrite && !ui::restart;
++        if(ui::nav.visible && !ui::nav.shown(ui::nav.focus)) ui::nav.move(1);
+         ui::draw(ui::restart?"Exit and open Wii Check again.":
+             restored?"Reopen Wii Check to finish.":
+             canRepair && extra?"A: Restore extra menu files":
+@@ -466,14 +495,14 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+             launcherMissing?"Check Project+ on SD before Play.":
+             updateIssue?"Review the update error before Play.":
+             play.action==playcheck::RestoreOriginal && ui::allowDetails?"Open Game info to review the launcher backup.":
+-            ui::verified?"To play, open Project+ Launcher in Homebrew.":
++            ui::verified || (playLab && knownPackage)?"Play opens Project+ Launcher.":
+             !sd?"Check SD and reopen Wii Check.":
+             m.failures?"Restart Wii and run the check again.":
+             "Check the messages above before Play.",true);
+         ui::nav.visible=false;
+     };
+     finish();
+-    bool options=false,confirmUsb=false;
++    bool options=false,confirmUsb=false,confirmSd=false;
+     auto reportPage=[&](){
+         ui::nav.reports=true;
+         ui::draw(ui::consent?"Stop automatic reports":"Enable reports",true);
+@@ -487,16 +516,26 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+         // A simultaneous cancel must never confirm a write or enable reports.
+         bool cancel=(w&WPAD_BUTTON_B) || (p&PAD_BUTTON_B);
+         if(cancel) {w=WPAD_BUTTON_B;p=0;}
+-        if(confirmUsb) {
++        if(ui::nav.guide) {
+             if(cancel) {
+-                confirmUsb=false;
++                ui::nav.guide=false;
++                finish();
++            }
++            VIDEO_WaitVSync();
++            continue;
++        }
++        if(confirmUsb || confirmSd) {
++            if(cancel) {
++                confirmSd=confirmUsb=false;
+                 finish();
+             } else if((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A)) {
+-                confirmUsb=false;
++                const bool usbTest=confirmUsb;
++                confirmSd=confirmUsb=false;
+                 attemptedWrite=true;
+                 offerSd=offerUsb=canGuard=canScan=false;
+-                ui::draw("Adding USB Play. Keep SD inserted.");
+-                sdHint=sdlaunch::install(true)?"Homebrew Channel > Brawl USB Play":
++                ui::draw(usbTest?"Adding USB Play. Keep SD inserted.":"Adding a separate SD test app...");
++                sdHint=sdlaunch::install(usbTest)?
++                    (usbTest?"Homebrew Channel > Brawl USB Play":"Homebrew Channel > Brawl SD Test"):
+                     "Setup failed. Original kept. Check SD.";
+                 finish();
+             }
+@@ -519,39 +558,73 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+         }
+         // Navigate only on the results screen. No row selection confirms a write.
+         if(!options && !confirmGuard && !confirmPlay && !canRepair && !attemptedWrite &&
+-           !ui::details && canReport) {
++           !ui::details && sd && !ui::restart) {
+             bool up=(w&WPAD_BUTTON_UP)||(p&PAD_BUTTON_UP);
+             bool down=(w&WPAD_BUTTON_DOWN)||(p&PAD_BUTTON_DOWN);
+             bool accept=(w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A);
+-            if((cancel && ui::nav.focus!=ui::Summary) || up || down) {
+-                if(cancel) ui::nav.focus=ui::Summary;
++            if(cancel || up || down) {
++                if(cancel) {
++                    ui::nav.focus=ui::nav.advanced?ui::More:ui::Play;
++                    ui::nav.advanced=false;
++                }
+                 else if(up!=down) ui::nav.move(up?-1:1);
+                 finish();
+                 VIDEO_WaitVSync();
+                 continue;
+             }
+             if(accept) {
+-                if(ui::nav.focus==ui::UsbTest) {
+-                    confirmUsb=true;
+-                    ui::context="Add Brawl USB Play to Homebrew?";
++                if(ui::nav.focus==ui::Play) {
++                    // Recheck the active volume on demand. No test app, writes or report opt-in.
++                    bool usb=false;
++                    ui::draw("Checking Project+ files...");
++                    ui::nav.problem=updateIssue?"Review the update error":
++                        !compatible(&usb)?"Check launcher and RSBE01.GCT":
++                        usb!=usbAsSd?"Check SD / USB package":
++                        !readablePlayFile("sd:/Project+/pf/system/common2.pac")?"Cannot read common2.pac":
++                        !usb && play.issue?play.issue:menuIssue?"Check menu files":
++                        projectlaunch::stage(usb);
++                    if(!ui::nav.problem) {
++                        ui::draw("Starting Project+ Launcher...");
++                        return false;
++                    }
++                    ui::nav.guide=true;
++                    ui::draw("Play Project+",true);
++                    VIDEO_WaitVSync();
++                    continue;
++                }
++                if(ui::nav.focus==ui::More || ui::nav.focus==ui::Back) {
++                    ui::nav.advanced=ui::nav.focus==ui::More;
++                    ui::nav.focus=ui::nav.advanced?ui::Reports:ui::More;
++                    finish();
++                    VIDEO_WaitVSync();
++                    continue;
++                }
++                if(ui::nav.focus==ui::UsbTest || ui::nav.focus==ui::SdTest) {
++                    confirmUsb=ui::nav.focus==ui::UsbTest;
++                    confirmSd=!confirmUsb;
++                    ui::context=confirmUsb?"Add Brawl USB Play to Homebrew?":"Add Brawl SD Test to Homebrew?";
+                     ui::controls="A   Add app       B   Cancel       HOME / START   Exit";
+                     ui::report[0]=0;
+-                    ui::draw("Separate USB test. Keeps Project+ intact.",true);
++                    ui::draw("Separate test app. Keeps Project+ intact.",true);
+                     VIDEO_WaitVSync();
+                     continue;
+                 }
+                 if(ui::nav.focus==ui::Exit) return false;
+-                static const unsigned keys[]={WPAD_BUTTON_1,WPAD_BUTTON_MINUS,
+-                    WPAD_BUTTON_B,WPAD_BUTTON_2,WPAD_BUTTON_A};
+-                w=keys[ui::nav.focus]; p=0;
++                switch(ui::nav.focus) {
++                case ui::Retry: w=WPAD_BUTTON_MINUS; break;
++                case ui::Summary: w=WPAD_BUTTON_1; break;
++                case ui::Reports: w=WPAD_BUTTON_B; break;
++                case ui::Menus: w=WPAD_BUTTON_2; break;
++                default: continue;
++                }
++                p=0;
+                 cancel=w==WPAD_BUTTON_B;
+             }
+             // Keep the highlighted row and A in sync when an unused key is pressed.
+-            if(cancel || accept ||
+-               (ui::allowDetails && ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) ||
+-               (canScan && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) ||
+-               (canGuard && ((w&WPAD_BUTTON_PLUS)||(p&PAD_TRIGGER_Z))))
++            if(!accept && ui::allowDetails && ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
++                ui::nav.advanced=false;
+                 ui::nav.focus=ui::Summary;
++            }
+         }
+         if(confirmPlay) {
+             if(cancel) {
+@@ -625,12 +698,6 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
+             ui::controls="B   Cancel      HOME / START   Exit";
+             snprintf(ui::report,sizeof ui::report,"Update will exit to Homebrew.");
+             ui::draw("A: Back up and replace launcher",true);
+-        } else if(!play.issue && offerSd && !options && !canRepair && ui::verified && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+-            offerSd=false;
+-            attemptedWrite=true;
+-            ui::draw("Adding a separate SD test app...");
+-            sdHint=sdlaunch::install()?"Homebrew Channel > Brawl SD Test":"Could not add test. Original kept.";
+-            finish();
+         } else if(canScan && !options && !canRepair && ((w&WPAD_BUTTON_2)||(p&PAD_BUTTON_Y))) {
+             ui::draw("Checking extra menus. No writes...");
+             proposal=repair::inspect(true);
+@@ -697,7 +764,7 @@ int main() {
+         struct statvfs v;
+         struct stat st;
+         bool onSd=mounted && stat(root,&st)==0 && S_ISDIR(st.st_mode);
+-        bool onUsb=mounted && stat("usb:/apps/brawl-wii-check",&st)==0 && S_ISDIR(st.st_mode);
++        bool onUsb=mounted && stat(playLab?"usb:/apps/brawl-play-lab":"usb:/apps/brawl-wii-check",&st)==0 && S_ISDIR(st.st_mode);
+         bool noSd=mounted && statvfs("sd:/",&v)!=0 && statvfs("usb:/",&v)==0;
+         if(!onSd && (onUsb || noSd)) {
+             fatUnmount("usb:");
+@@ -711,7 +778,7 @@ int main() {
+         }
+     }
+     bool sd=mounted && chdir(root)==0;
+-    if(sd) {
++    if(sd && !playLab) {
+         // Older releases only replaced boot.dol. Repair their Homebrew listing
+         // on first launch without waiting for another download.
+         Byte installed[4];
+@@ -732,15 +799,18 @@ int main() {
+         m.count,m.failures,unsigned(ticks_to_microsecs(m.loadPeak)));
+     bool first=true;
+     while(checkScreen(sd,m,first)) first=false;
++    if(projectlaunch::staged && !playLab) net_deinit();
+     // Release both volumes scanned by fatInitDefault before returning to Homebrew.
+     if(mounted) {
+         chdir("sd:/");
+         fatUnmount("usb:");
++        if(cardMoved) fatUnmount("card:");
+         fatUnmount("sd:");
+     }
+     WPAD_Shutdown();
+     VIDEO_SetBlack(true);
+     VIDEO_Flush();
+     VIDEO_WaitVSync();
++    if(projectlaunch::staged) projectlaunch::enter();
+     return 0;
+ }
+diff --git a/console/project_entry.h b/console/project_entry.h
+new file mode 100644
+index 0000000..b85ec60
+--- /dev/null
++++ b/console/project_entry.h
+@@ -0,0 +1,53 @@
++#pragma once
++// Only the pinned Project+ 3.2.1 Lite BML ELF is supported. No generic ELF loader.
++namespace projectentry {
++constexpr unsigned size=1749372, offset=0x10000, entry=0x80a00000;
++constexpr unsigned initialized=0x199400, total=0x25b8e0;
++constexpr unsigned argsOffset=0x1000;
++static_assert(offset+initialized<=size && argsOffset+128<offset);
++static unsigned word(const unsigned char* p) {
++    return (unsigned(p[0])<<24)|(unsigned(p[1])<<16)|(unsigned(p[2])<<8)|p[3];
++}
++static void put(unsigned char* p,unsigned v) {
++    p[0]=v>>24; p[1]=v>>16; p[2]=v>>8; p[3]=v;
++}
++static bool layout(const unsigned char* elf,unsigned n) {
++    if(n!=size || word(elf)!=0x7f454c46 || elf[4]!=1 || elf[5]!=2 ||
++       word(elf+16)!=0x00020014 || word(elf+24)!=entry ||
++       word(elf+28)!=52 || word(elf+42)!=0x00200005 ||
++       word(elf+offset)!=0x48000020 || word(elf+offset+4)!=0x5f617267 ||
++       word(elf+offset+0x199234)!=entry+8) return false;
++    // Four adjacent PT_LOAD ranges following an empty segment.
++    const unsigned parts[][4]={{0xd4,0,0,0},{offset,entry,0x114fc0,0x114fc0},
++        {0x124fc0,0x80b14fc0,0x84440,0x84440},{0x9400,0x80b99400,0,0x3a0},
++        {0x97a0,0x80b997a0,0,0xc2140}};
++    for(unsigned i=0;i<5;i++) {
++        auto p=elf+52+32*i;
++        if(word(p)!=1 || word(p+4)!=parts[i][0] || word(p+8)!=parts[i][1] ||
++           word(p+12)!=parts[i][1] || word(p+16)!=parts[i][2] || word(p+20)!=parts[i][3])
++            return false;
++    }
++    return true;
++}
++static bool separate(unsigned address,unsigned bytes) {
++    return (address>=0x80004000 && address<=0x81800000-bytes &&
++            (address+bytes<=entry || address>=entry+total)) ||
++           (address>=0x90000000 && address<=0x94000000-bytes);
++}
++// Called only after hashing the complete image. libogc copies the argument
++// string out of this unused, resident part of the staging buffer on entry.
++static bool prepare(unsigned char* elf,unsigned n,unsigned address,bool usb) {
++    if(!separate(address,size) || !layout(elf,n)) return false;
++    static const char sdArgs[]="sd:/apps/project+/boot.elf\0codespath=sd:/project+\0";
++    static const char usbArgs[]="usb:/apps/project+/boot.elf\0codespath=usb:/project+\0";
++    unsigned len=usb?sizeof usbArgs:sizeof sdArgs;
++    static_assert(sizeof usbArgs<128 && sizeof sdArgs<128);
++    memcpy(elf+argsOffset,usb?usbArgs:sdArgs,len);
++    unsigned char* argv=elf+offset+8;
++    memset(argv,0,24);
++    put(argv,0x5f617267);
++    put(argv+4,address+argsOffset);
++    put(argv+8,len);
++    return true;
++}
++}
+diff --git a/console/project_launch.h b/console/project_launch.h
+new file mode 100644
+index 0000000..36b6160
+--- /dev/null
++++ b/console/project_launch.h
+@@ -0,0 +1,47 @@
++#pragma once
++#include "project_entry.h"
++#include "project_transfer.h"
++#include <ogc/irq.h>
++extern "C" void __exception_closeall(void) __attribute__((weak));
++namespace projectlaunch {
++static Byte* staged=nullptr;
++static bool authentic(const Byte* bytes) {
++    Byte digest[32];
++    mbedtls_sha256_context ctx;
++    mbedtls_sha256_init(&ctx);
++    bool ok=!mbedtls_sha256_starts_ret(&ctx,0) &&
++        !mbedtls_sha256_update_ret(&ctx,bytes,projectentry::size) &&
++        !mbedtls_sha256_finish_ret(&ctx,digest);
++    mbedtls_sha256_free(&ctx);
++    return ok && !memcmp(digest,guard::elfHash,32);
++}
++static const char* stage(bool usb) {
++    // SHA256 of the official Lite loader after usb-only/scripts/patch_loader.py.
++    static constexpr Byte usbLoader[]={0x3f,0x14,0xeb,0x50,0x7e,0x0b,0x23,0x65,
++        0x47,0xa4,0xd2,0x61,0xce,0x63,0x3c,0x7d,0x61,0xac,0x35,0x8b,0xec,0x48,0x6c,0x5b,
++        0x4c,0x20,0x3d,0x37,0x16,0xfa,0x3c,0xc4};
++    if(staged) return "Already prepared. Restart.";
++    if(!matches(sdlaunch::source,usb?usbLoader:sdlaunch::loaderHash))
++        return "Unrecognized loader.dol";
++    if(!projectentry::separate((unsigned)(uintptr_t)&check_project_transfer,256))
++        return "Launch memory conflict";
++    Byte* data=(Byte*)memalign(32,projectentry::size);
++    if(!data) return "Not enough memory";
++    const char* error=nullptr;
++    if(!readExact(guard::elf,data,projectentry::size) || !authentic(data))
++        error="Unrecognized boot.elf";
++    else if(!projectentry::prepare(data,projectentry::size,(unsigned)(uintptr_t)data,usb))
++        error="Cannot stage this launcher";
++    if(error) free(data);
++    else staged=data;
++    return error;
++}
++static void enter() {
++    using namespace projectentry;
++    DCFlushRange(staged,size);
++    SYS_ResetSystem(SYS_SHUTDOWN,0,0);
++    IRQ_Disable();
++    if(__exception_closeall) __exception_closeall();
++    check_project_transfer(staged+offset,entry,initialized,total);
++}
++}
+diff --git a/console/project_transfer.h b/console/project_transfer.h
+new file mode 100644
+index 0000000..b49bd35
+--- /dev/null
++++ b/console/project_transfer.h
+@@ -0,0 +1,41 @@
++#pragma once
++// Keep this small leaf in the checker's low text section. It must never use
++// the old stack or call into libogc while replacing the launcher destination.
++extern "C" void check_project_transfer(const void*,unsigned,unsigned,unsigned) __attribute__((noreturn));
++asm(R"(
++    .text
++    .balign 32
++    .global check_project_transfer
++check_project_transfer:
++    mr 7,4
++    srwi 8,5,2
++    mtctr 8
++1:  lwz 9,0(3)
++    stw 9,0(4)
++    addi 3,3,4
++    addi 4,4,4
++    bdnz 1b
++    subf 8,5,6
++    srwi 8,8,2
++    mtctr 8
++    li 9,0
++2:  stw 9,0(4)
++    addi 4,4,4
++    bdnz 2b
++    srwi 8,6,5
++    mtctr 8
++    mr 4,7
++3:  dcbf 0,4
++    addi 4,4,32
++    bdnz 3b
++    sync
++    mtctr 8
++    mr 4,7
++4:  icbi 0,4
++    addi 4,4,32
++    bdnz 4b
++    sync
++    isync
++    mtctr 7
++    bctr
++)");
+diff --git a/console/run_play_menu.py b/console/run_play_menu.py
+new file mode 100644
+index 0000000..011cf40
+--- /dev/null
++++ b/console/run_play_menu.py
+@@ -0,0 +1,90 @@
++"""Compile the actual menu renderer and package selector with placeholder art and hash results."""
++import argparse
++from pathlib import Path
++import tempfile
++import subprocess
++
++root = Path(__file__).resolve().parent
++game = (root / "game.h").read_text(encoding="utf8")
++selector = game[game.index("static bool compatible("):game.index("// Only a signed receipt")]
++main = (root / "main.cpp").read_text(encoding="utf8")
++reader = main[main.index("static bool readablePlayFile("):main.index("// A manual retry")]
++test = r"""
++#include <cassert>
++#include <cstring>
++#include <cstdio>
++using Byte = unsigned char;
++constexpr unsigned Build=22;
++void DCFlushRange(void*, unsigned) {}
++#include "ui.h"
++#include "launcher_pins.h"
++int bootKind,codeKind;
++bool custom;
++bool exists(const char*) {return custom;}
++bool matches(const char* file,const Byte* pin) {
++    // Distinguish the five fixture hashes without hashing proprietary files.
++    if(strstr(file,"boot.dol")) return pin[0]==bootKind;
++    assert(strstr(file,"RSBE01.GCT"));
++    return pin[0]==codeKind;
++}
++""" + selector + reader + r"""
++static unsigned framebuffer[640*480/2+2];
++int main() {
++    bool usb=true;
++    bootKind=204; codeKind=189;
++    assert(compatible(&usb) && !usb);
++    bootKind=104;
++    assert(compatible(&usb) && !usb);
++    bootKind=35;
++    assert(!compatible(&usb) && !usb);
++    codeKind=62;
++    assert(compatible(&usb) && usb && compatible());
++    custom=true;
++    assert(!compatible(&usb) && !usb);
++    assert(!readablePlayFile("missing"));
++    FILE* f=fopen("probe","wb"); assert(f); fclose(f);
++    assert(!readablePlayFile("probe"));
++    f=fopen("probe","wb"); assert(f); fputc(0,f); fclose(f);
++    assert(readablePlayFile("probe"));
++    using namespace ui;
++    target=framebuffer+1; stride=640; height=480;
++    framebuffer[0]=framebuffer[640*480/2+1]=1234;
++    for(auto& glyph:glyphs) glyph[0]=12;
++    for(auto& enabled:nav.enabled) enabled=true;
++    nav.visible=true;
++    for(int page=0;page<2;++page) {
++        nav.advanced=page!=0;
++        nav.focus=page?Reports:Play;
++        int start=nav.focus;
++        for(int i=0;i<5;++i) {
++            assert(nav.shown(nav.focus));
++            draw("Test",true);
++            assert(gray[105+43*i+14][30]==Mint+35);
++            nav.move(1);
++        }
++        assert(nav.focus==start);
++    }
++    nav.visible=false; nav.guide=true; nav.usb=true;
++    draw("Play",true);
++    assert(gray[150][50]==Panel+1);
++    nav.problem="Cannot read common2.pac";
++    draw("Play",true);
++    assert(framebuffer[0]==1234 && framebuffer[640*480/2+1]==1234);
++}
++"""
++parser = argparse.ArgumentParser(description=__doc__)
++parser.add_argument("--compiler", nargs="+", default=["g++"])
++args = parser.parse_args()
++with tempfile.TemporaryDirectory() as d:
++    folder = Path(d)
++    (folder / "build").mkdir()
++    (folder / "build/ui_data.h").write_text(
++        "static unsigned char pixels[192*96*4], glyphs[190][751];", encoding="utf8")
++    # Copy ui.h so the fixture takes precedence over any local build/ui_data.h.
++    (folder / "ui.h").write_bytes((root / "ui.h").read_bytes())
++    (folder / "test.cpp").write_text(test, encoding="utf8")
++    exe = folder / "menu.exe"
++    subprocess.run([*args.compiler, "-std=c++17", "-I", str(root), "test.cpp", "-o", str(exe)],
++                   cwd=d, check=True)
++    subprocess.run([str(exe)], cwd=d, check=True)
++print("Menu rendering, file probes and SD/USB package classification passed.")
+diff --git a/console/run_project_entry.py b/console/run_project_entry.py
+new file mode 100644
+index 0000000..bdede60
+--- /dev/null
++++ b/console/run_project_entry.py
+@@ -0,0 +1,90 @@
++"""Check the real Project+ ELF locally. No game, ROM, service or console required."""
++from pathlib import Path
++import argparse, hashlib, subprocess, tempfile
++
++root = Path(__file__).resolve().parent
++parser = argparse.ArgumentParser(description=__doc__)
++parser.add_argument("elf", type=Path)
++parser.add_argument("--compiler", default="g++")
++parser.add_argument("--stub", type=Path, help="Optional raw .text from project_transfer.h, for Unicorn PPC validation")
++args = parser.parse_args()
++elf = args.elf.read_bytes()
++if hashlib.sha256(elf).hexdigest() != "5b5e321ab0b854ada0627d823edb778fb1adc52361fde7fae2c09af1cc8cb996":
++    raise SystemExit("Expected the unmodified Wii Lite 3.2.1 apps/project+/boot.elf")
++
++host = r"""
++#include <cassert>
++#include <cstdio>
++#include <cstring>
++#include "project_entry.h"
++int main(int argc,char** argv) {
++    namespace p=projectentry;
++    static unsigned char data[p::size];
++    FILE* f=fopen(argv[1],"rb"); assert(f);
++    assert(fread(data,1,sizeof data,f)==sizeof data);
++    fclose(f);
++    assert(!p::layout(data,p::size-1));
++    assert(!p::prepare(data,p::size,p::entry,false));
++    assert(!p::prepare(data,p::size,p::entry-32,true));
++    assert(!p::prepare(data,p::size,0xfffffff0,true));
++    for(unsigned i:{0u,24u,52u+32+8,p::offset+4,p::offset+0x199234}) {
++        data[i]^=1; assert(!p::layout(data,p::size)); data[i]^=1;
++    }
++    for(unsigned usb=0;usb<2;usb++) {
++        assert(p::prepare(data,p::size,0x90400000,usb));
++        auto a=data+p::offset+8;
++        assert(p::word(a)==0x5f617267 && p::word(a+4)==0x90401000);
++        auto cmd=(const char*)data+p::argsOffset;
++        assert(!strcmp(cmd,usb?"usb:/apps/project+/boot.elf":"sd:/apps/project+/boot.elf"));
++        auto second=cmd+strlen(cmd)+1;
++        assert(!strcmp(second,usb?"codespath=usb:/project+":"codespath=sd:/project+"));
++        assert(p::word(a+8)==strlen(cmd)+strlen(second)+3);
++        f=fopen(usb?"usb.bin":"sd.bin","wb"); assert(f);
++        assert(fwrite(data,1,sizeof data,f)==sizeof data); fclose(f);
++    }
++}
++"""
++
++def exercise(stub, data, device):
++    from unicorn import Uc, UC_ARCH_PPC, UC_MODE_PPC32, UC_MODE_BIG_ENDIAN
++    from unicorn.ppc_const import (UC_PPC_REG_1, UC_PPC_REG_3, UC_PPC_REG_4,
++        UC_PPC_REG_5, UC_PPC_REG_6, UC_PPC_REG_13, UC_PPC_REG_LR, UC_PPC_REG_PC)
++    cpu = Uc(UC_ARCH_PPC, UC_MODE_PPC32 | UC_MODE_BIG_ENDIAN)
++    entry, src, code = 0x80a00000, 0x90400000, 0x80008000
++    cpu.mem_map(0x80000000,0x1800000)
++    cpu.mem_map(src,0x200000)
++    cpu.mem_write(code,stub)
++    cpu.mem_write(src,data)
++    cpu.mem_write(entry-4,b'\xa5'*(0x25b8e0+8))
++    for reg,val in [(UC_PPC_REG_3,src+0x10000),(UC_PPC_REG_4,entry),
++                    (UC_PPC_REG_5,0x199400),(UC_PPC_REG_6,0x25b8e0)]:
++        cpu.reg_write(reg,val)
++    cpu.emu_start(code,entry,count=5000000)
++    assert cpu.reg_read(UC_PPC_REG_PC)==entry
++    assert cpu.mem_read(entry,0x199400)==data[0x10000:0x1a9400]
++    assert cpu.mem_read(entry+0x199400,0xc24e0)==bytes(0xc24e0)
++    for guard in [entry-4,entry+0x25b8e0]:
++        assert cpu.mem_read(guard,4)==b'\xa5'*4
++    # Run the pinned ELF's actual argv copy and parser, skipping hardware init.
++    cpu.reg_write(UC_PPC_REG_1,0x80b9ed0c)
++    cpu.reg_write(UC_PPC_REG_13,0x80b99220)
++    cpu.reg_write(UC_PPC_REG_LR,entry+0x34)
++    cpu.emu_start(0x80ad0040,entry+0x34,count=100000)
++    assert cpu.reg_read(UC_PPC_REG_PC)==entry+0x34
++    def read32(a): return int.from_bytes(cpu.mem_read(a,4),"big")
++    assert read32(entry+20)==2
++    argv=read32(entry+24)
++    for i,s in enumerate([device+":/apps/project+/boot.elf","codespath="+device+":/project+"]):
++        assert cpu.mem_read(read32(argv+4*i),len(s)+1)==s.encode()+b'\0'
++    print(device, "PPC transfer, bounds, BSS and real launcher argv passed")
++
++with tempfile.TemporaryDirectory() as tmp:
++    work=Path(tmp)
++    (work/"entry.cpp").write_text("#include <initializer_list>\n"+host,encoding="utf8")
++    exe=work/"entry.exe"
++    subprocess.run([args.compiler,"-std=c++17","-I",str(root),"entry.cpp","-o",str(exe)],cwd=work,check=True)
++    subprocess.run([str(exe),str(args.elf.resolve())],cwd=work,check=True)
++    print("Launcher layout, overlap rejection and arguments passed")
++    if args.stub:
++        for drive in ("sd","usb"):
++            exercise(args.stub.read_bytes(),(work/(drive+".bin")).read_bytes(),drive)
+diff --git a/console/run_update_screen.py b/console/run_update_screen.py
+index f6d30fd..2c5b8b3 100644
+--- a/console/run_update_screen.py
++++ b/console/run_update_screen.py
+@@ -12,7 +12,20 @@ stubs=r"""
+ #include <string.h>
+ #include <assert.h>
+ using Byte=unsigned char;
+-unsigned Build=10,mode=0,buttons[6],indexKey=0,reports=0,lan=0;
++#include <initializer_list>
++unsigned Build=10,mode=0,buttons[16],indexKey=0,reports=0,lan=0;
++bool usbAsSd=false,playLab=false;
++namespace projectlaunch {
++unsigned starts=0;
++const char* stage(bool usb){
++    assert(usb==usbAsSd);
++    if(mode==16) return "Unrecognized boot.elf";
++    if(mode==18) return "Unrecognized loader.dol";
++    if(mode==19) return "Not enough memory";
++    ++starts;
++    return nullptr;
++}
++}
+ const char *menuIssue=nullptr,*sdHint=nullptr;
+ bool offerSd=false,offerUsb=false;
+ Byte reply[64]={},channel[32]={};
+@@ -34,7 +47,7 @@ const char *app="app",*backup="backup",*fixed="";
+ bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6;}
+ bool install(){assert(mode==8);return false;} bool recover(){return mode==5;}
+ }
+-namespace sdlaunch {int writes=0,usbWrites=0;bool install(bool usb=false){if(usb){assert(mode==13);++usbWrites;return true;}assert(mode==7);++writes;return true;}}
++namespace sdlaunch {const char *source="loader.dol";int writes=0,usbWrites=0;bool install(bool usb=false){if(usb){assert(mode==13);++usbWrites;return true;}assert(mode==7);++writes;return true;}}
+ namespace repair {
+ struct Plan {const char *reason=nullptr,*blocked=nullptr; unsigned missing=0,bytes=512;bool ready(){return missing>0;}};
+ Plan inspect(bool){Plan p;p.missing=1;return p;} const char *run(Plan){assert(false);return "";}
+@@ -50,8 +63,13 @@ bool pull(bool game,unsigned){
+ }
+ const char* updateIssue=nullptr;
+ bool apply(unsigned,Byte*){if(mode==9){updateIssue="Backup exists."; return false;} return true;}
+-bool compatible(){return true;}
++bool compatible(bool* usb=nullptr){if(usb)*usb=mode==14;return mode!=17;}
+ bool exists(const char*){return false;}
++bool readablePlayFile(const char* path){
++    if(strstr(path,"loader.dol")) return mode!=10;
++    if(strstr(path,"common2.pac")) return mode!=15;
++    return strstr(path,"boot.elf") && mode!=16;
++}
+ bool matches(const char*,const char*){return true;}
+ bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}
+ bool installGame(unsigned,unsigned){return false;}
+@@ -64,7 +82,7 @@ int restores=0;
+ bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return true;}
+ }
+ playcheck::Result play;
+-void findMedia(){
++void findMedia(bool){
+     ui::sources[0]=1; offerSd=mode==7; offerUsb=mode==13;
+     if(mode==10 || mode==11) play.issue="loader.dol missing";
+     if(mode==11) play.action=playcheck::RestoreLoader;
+@@ -77,10 +95,17 @@ enum {WPAD_BUTTON_UP=128, WPAD_BUTTON_DOWN=256, PAD_BUTTON_UP=128,PAD_BUTTON_DOW
+ WPAD_BUTTON_B=16,WPAD_BUTTON_1=32,WPAD_BUTTON_2=64,PAD_BUTTON_START=1,
+ PAD_TRIGGER_L=2,PAD_TRIGGER_Z=4,PAD_BUTTON_A=8,PAD_BUTTON_B=16,PAD_BUTTON_X=32,PAD_BUTTON_Y=64};
+ void VIDEO_WaitVSync(){} void WPAD_ScanPads(){} void PAD_ScanPads(){}
+-unsigned WPAD_ButtonsDown(int){assert(indexKey<6);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
++unsigned WPAD_ButtonsDown(int){assert(indexKey<16);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
+ unsigned PAD_ButtonsDown(int){unsigned k=buttons[indexKey++];return ((k>>8)&255)|((k>>9)&768);}
+ """
+ tests=r"""
++static bool sequence(unsigned state,std::initializer_list<unsigned> events){
++    mode=state; indexKey=0; ui::restart=false;
++    unsigned i=0;
++    for(auto event:events){assert(i<15);buttons[i++]=event;}
++    buttons[i]=1;
++    return checkScreen(true,{},false);
++}
+ static bool run(unsigned state,unsigned a,unsigned b=1,unsigned c=1,bool first=false){
+     mode=state;indexKey=0;buttons[0]=a;buttons[1]=b;buttons[2]=c;buttons[3]=1;
+     ui::restart=false;
+@@ -93,7 +118,8 @@ int main(){
+     assert(!run(3,1) && strstr(ui::pc,"failed") && ui::verified);
+     assert(!run(2,2) && ui::restart && !ui::refresh);
+     assert(run(0,4,2)); // Check 19: + / Z no longer opens the launcher swap
+-    assert(!run(0,16,2)); // report settings
++    constexpr unsigned up=128,down=1<<16,a=8,b=16;
++    assert(!sequence(0,{up,up,a,a,2})); // Options > Reports
+     assert(!run(0,64,2)); // repair confirmation
+     assert(run(0,64,16,2)); // after cancellation
+     assert(run(0,32,16,2) && !ui::details);
+@@ -103,48 +129,78 @@ int main(){
+     assert(!run(0,32,32,1) && !ui::details);
+     assert(run(0,64,8|(16<<8),2)); // mixed controllers cancel menu repair
+     assert(run(7,8|16,16,2)); // no SD install
+-    assert(run(0,16,8|16,2)); // no report opt-in
++    assert(sequence(0,{up,up,a,a,8|16,2})); // no report opt-in
+     assert(!run(2,16,8) && !strstr(ui::controls,"Reports"));
+     assert(!run(0,4,1) && !strstr(ui::action,"Back up"));
+-    assert(!run(0,16,1) && strstr(ui::controls,"Back"));
++    assert(!sequence(0,{up,up,a,a}) && strstr(ui::controls,"Back"));
+     assert(!run(0,64,1) && strstr(ui::controls,"Cancel"));
+     indexKey=0;buttons[0]=1;
+     assert(!checkScreen(false,{},false) && !strstr(ui::controls,"Reports") && strstr(ui::action,"SD"));
+     assert(reports==1 && lan==0);
+     assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
+     assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
+-    assert(!run(8,4,8,1) && !strstr(ui::action,"Back up")); // guard::install is never reached
++    assert(!projectlaunch::starts);
++    assert(!run(8,4,8,1) && !strstr(ui::action,"Back up")); // + ignored, then A opens Play
++    assert(projectlaunch::starts==1);
++    projectlaunch::starts=0;
+     assert(!run(9,1) && strstr(ui::action,"update error"));
+     assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Game info"));
+     assert(!run(10,32,8,1) && ui::details);
+     assert(!run(11,32,8,8|16) && !playcheck::restores);
+     assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
+     assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
+-    assert(!run(0,8,1) && ui::details);
++    assert(!projectlaunch::starts);
++    assert(!run(0,a,1) && !ui::nav.guide && indexKey==1 && projectlaunch::starts==1);
++    assert(!run(1,a<<8,a<<8) && indexKey==1 && projectlaunch::starts==2);
++    assert(run(18,a,b,2) && !ui::nav.guide);
++    assert(run(19,a,a|(b<<8),2) && !ui::nav.guide);
++    assert(!run(0,a|(b<<8),1) && indexKey==2);
++    assert(!run(0,a|1,1) && indexKey==1);
++    assert(!run(2,a,a) && !ui::nav.guide && ui::restart);
++    assert(!run(9,a,a) && ui::nav.problem && indexKey==3);
++    assert(!run(10,a,a) && strstr(ui::nav.problem,"loader.dol"));
++    assert(!run(15,a,a) && strstr(ui::nav.problem,"common2.pac"));
++    assert(!run(16,a,a) && strstr(ui::nav.problem,"boot.elf"));
++    assert(!run(17,a,a) && strstr(ui::nav.problem,"RSBE01"));
++    assert(!run(14,a,a) && strstr(ui::nav.problem,"package"));
++    usbAsSd=true;
++    assert(projectlaunch::starts==2);
++    assert(!run(14,a,a) && indexKey==1 && ui::nav.usb && strstr(ui::game,"USB") && projectlaunch::starts==3);
++    usbAsSd=false;
++    assert(!sequence(0,{down,down,a}) && ui::details);
+     assert(run(0,1<<16,8,1));
+     assert(run(0,1<<17,8<<8));
+     assert(!run(0,128,1<<18,8) && indexKey==3);
+     assert(!run(0,128,8,1) && indexKey==2);
+     assert(!sdlaunch::writes);
+-    assert(!run(7,128,128,8) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
+-    assert(!run(7,8,1) && ui::details && sdlaunch::writes==1);
++    assert(!run(7,a,1) && indexKey==1 && !sdlaunch::writes);
++    assert(!sequence(7,{up,up,a,up,up,a}) && !sdlaunch::writes);
++    assert(!sequence(7,{up,up,a,up,up,a,a|(b<<8)}) && !sdlaunch::writes);
++    assert(!sequence(7,{up,up,a,up,up,a,a}) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
++    assert(!run(7,8,1) && indexKey==1 && sdlaunch::writes==1);
+     assert(!run(0,128<<8,8<<8) && indexKey==2);
+     assert(!run(0,32,4) && ui::details); // Check 19: + / Z ignored in Game info
+-    assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
+-    assert(!run(0,128,128,8) && strstr(ui::action,"Restore"));
+-    assert(!run(0,1<<16,1<<16,8) && strstr(ui::controls,"Back"));
+-    assert(!run(13,128,128,8) && !sdlaunch::usbWrites);
+-    buttons[4]=8;buttons[5]=1;indexKey=0;
+-    buttons[3]=8|16;
+-    assert(!checkScreen(true,{},false) && !sdlaunch::usbWrites);
+-    buttons[3]=8<<8;buttons[4]=1;indexKey=0;
+-    assert(!checkScreen(true,{},false) && sdlaunch::usbWrites==1 && strstr(ui::action,"Brawl USB Play"));
++    assert(!run(0,128,16,1) && ui::nav.focus==ui::Play);
++    assert(!sequence(0,{up,up,a,b}) && !ui::nav.advanced && ui::nav.focus==ui::More);
++    assert(!sequence(0,{up,up,a,up,a}) && !ui::nav.advanced);
++    assert(!sequence(0,{up,up,a,down,a}) && strstr(ui::action,"Restore"));
++    assert(!sequence(13,{up,up,a,up,up,a}) && !sdlaunch::usbWrites);
++    assert(!sequence(13,{up,up,a,up,up,a,a|b,a}) && !sdlaunch::usbWrites);
++    assert(!sequence(13,{up,up,a,up,up,a,a<<8}) && sdlaunch::usbWrites==1 && strstr(ui::action,"Brawl USB Play"));
+     unsigned before=reports;
+-    assert(!run(0,16,1<<16,8) && reports==before+1);
+-    assert(!run(0,16<<8,1<<17,8<<8) && reports==before+2);
+-    assert(!run(0,16,128,8) && reports==before+3);
++    assert(!sequence(0,{up,up,a,a,down,a}) && reports==before+1);
++    assert(!sequence(0,{up,up,a,a,1<<17,a<<8}) && reports==before+2);
++    assert(!sequence(0,{up,up,a,a,up,a}) && reports==before+3);
+     assert(!run(0,(1<<16)|8,1) && !ui::details);
+     assert(!run(0,1) && !updateIssue && strstr(ui::action,"Launcher"));
++    playLab=true;
++    usbAsSd=true;
++    unsigned launches=projectlaunch::starts, sent=reports;
++    assert(!run(14,2,a,1,true) && projectlaunch::starts==launches+1);
++    assert(!ui::nav.enabled[ui::More] && !ui::nav.enabled[ui::Retry]);
++    assert(!run(14,down,a,1) && ui::details);
++    assert(!run(14,up,a,1) && indexKey==2);
++    assert(reports==sent && !lan && !ui::verified);
+ }
+ """
+ parser=argparse.ArgumentParser(description=__doc__)
+diff --git a/console/ui.h b/console/ui.h
+index 0f393e5..564ac09 100644
+--- a/console/ui.h
++++ b/console/ui.h
+@@ -51,14 +51,17 @@ static bool verified=false,homebrewWarning=false;
+ static bool consent=false,details=false,allowDetails=false;
+ static const char *boot="Launcher / loader";
+ static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
+-enum PageId { Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
++enum PageId { Play, Retry, Summary, More, Exit, Reports, Menus, SdTest, UsbTest, Back, PageCount };
+ struct Navigation {
+-    int focus=Summary;
++    int focus=Play;
+     bool enabled[PageCount]={true};
+     bool visible=false,reports=false;
++    bool advanced=false,guide=false,usb=false;
++    const char* problem=nullptr;
+     int reportRow=0;
++    bool shown(int id) const { return enabled[id] && (id>=Reports)==advanced; }
+     void move(int direction) {
+-        do {focus=(focus+direction+PageCount)%PageCount;} while(!enabled[focus]);
++        do {focus=(focus+direction+PageCount)%PageCount;} while(!shown(focus));
+     }
+ };
+ static Navigation nav;
+@@ -137,7 +140,11 @@ static void draw(const char* action,bool done=false) {
+     initPalette();
+     memset(gray,Page,sizeof gray);
+     char version[40];
++#ifdef CHECK_PLAY_LAB
++    snprintf(version,sizeof version,"Play LAB");
++#else
+     snprintf(version,sizeof version,"Wii Check %u",Build);
++#endif
+     line(102,20,"Brawl Online",252,true,425);
+     line(103,52,"Project+   /   Wii",197,false,410);
+     int vx=600-widthOf(version,false);
+@@ -171,14 +178,24 @@ static void draw(const char* action,bool done=false) {
+         if(!installing) centre(357,"Files are checked before installation.",192);
+     } else if(!done) {
+         centre(207,action,250,true);
++    } else if(nav.guide) {
++        centre(104,"Play Project+",248,true);
++        row(140,"Wii Check",nav.usb?"USB drive":"SD card",false);
++        row(196,"Project+ files",nav.problem?nav.problem:"Launch cancelled",false);
++        row(252,"Brawl media",sources[0]?sources:"Not checked",false);
++        centre(322,"Review Game info before playing.",248);
++        centre(360,"No files changed by Play.",205);
++        footer="B   Back       HOME / START   Exit";
+     } else if(nav.visible) {
+-        const char *titles[]={"Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
+-        const char *hints[]={"A   View launcher and drive details","A   Check for updates now",
++        const char *titles[]={"Play","Updates","Game info","Options","Exit","Reports","Menu files","SD test","USB test","Back"};
++        const char *hints[]={"A   Open Project+ Launcher","A   Check for updates now",
++            "A   View launcher and drive details","A   Reports and tools","A   Return to Homebrew Channel",
+             "A   Choose what to share","A   Check for missing menu files",
+-            "A   Add a separate SD test app","A   Review USB Play setup","A   Return to Homebrew Channel"};
++            "A   Review SD test setup","A   Review USB Play setup","A   Back to main menu"};
++        static_assert(sizeof titles/sizeof *titles==PageCount && sizeof hints/sizeof *hints==PageCount);
+         box(0,90,183,330,Paper);
+         int y=105;
+-        for(int i=0;i<PageCount;++i) if(nav.enabled[i]) {
++        for(int i=0;i<PageCount;++i) if(nav.shown(i)) {
+             if(i==nav.focus) {
+                 box(29,y,146,37,Mint);
+                 box(29,y,4,37,Mint+35);
+@@ -194,7 +211,7 @@ static void draw(const char* action,bool done=false) {
+         };
+         card(103,savedMethod,sources[0]?sources:"Drive information unavailable");
+         card(181,"Wii updates",pc[0]?pc:"Not checked");
+-        if(!verified || nav.focus==Menus) card(259,"Game files",game[0]?game:"Not checked");
++        if(!verified || nav.focus==Menus || nav.focus==Play) card(259,"Game files",game[0]?game:"Not checked");
+         else card(259,boot,loader[0]?loader:game);
+         box(197,339,403,38,Mint);
+         line(211,347,hints[nav.focus],252,false,587);
