@@ -85,6 +85,14 @@ static bool localCodes(const char *codes,bool usbAsSd,bool cardMoved,char *out,s
     return true;
 }
 enum Method { Auto, Usb, Disc };
+// AHBPROT (0x0D800064 through the uncached mapping) reads all ones when Homebrew Channel gave
+// this app hardware access (<ahb_access/> in meta.xml). Project+'s loader.dol needs that access.
+#ifdef START_HOST_TEST
+static unsigned ahbValue() { return START_HOST_TEST; }   // host tests: no Wii registers
+#else
+static unsigned ahbValue() { return *(volatile unsigned*)0xCD800064; }
+#endif
+static bool ahbOpen() { return ahbValue()==0xFFFFFFFFu; }
 // usbGame: a US Brawl image the loader can find on USB. disc: a disc is inserted.
 static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method method) {
     plan=Plan{};
@@ -143,6 +151,9 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         if(fromUsb && !usbGame) fromUsb=false;
         snprintf(plan.game,sizeof plan.game,"%s",fromUsb?region:"-sdmode=1");
         plan.issue=nullptr;
+        // The first launch after v27 installs <ahb_access/>: Homebrew Channel read the old
+        // meta.xml, so the loader would boot Brawl without USB access (disc error screen).
+        if(!ahbOpen()) plan.issue="Exit and open Brawl Online for Wii again once, then press Start.";
         return;
     }
     if(failedRead) {plan.issue=failedRead;return;}

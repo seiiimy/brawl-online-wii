@@ -452,6 +452,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 ui::verified,start::plan.issue?start::plan.issue:"-",updateIssue?updateIssue:"-",attemptedWrite,
                 ui::restart,ui::startInfo,ui::game,ui::pc,ui::sources);
             fprintf(f,"  args %s | %s | %s | %s\n",start::plan.loader,start::plan.argv0,start::plan.game,start::plan.codes);
+            fprintf(f,"  ahbprot %08x\n",start::ahbValue());
             fclose(f);
         }
 #endif

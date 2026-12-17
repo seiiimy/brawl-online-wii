@@ -5,6 +5,7 @@ import os, shlex, subprocess, tempfile
 source = Path(__file__).with_name("start.h").read_text(encoding="utf8")
 logic = source[source.index("namespace start {"):source.index("    static u8 *const execute")]
 stub = r"""
+#define START_HOST_TEST 0xFFFFFFFFu
 #include <cstdio>
 #include <cstring>
 #include <cassert>

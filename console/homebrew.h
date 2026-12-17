@@ -54,7 +54,7 @@ static bool sync(unsigned build) {
         snprintf(text,sizeof text,
             "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<app version=\"1\">%s"
             "<coder>Brawl Online by sarahkittyy / Wii port by Hero88go and Seimy</coder>"
-            "<version>%u</version><short_description>Play and update Brawl Online</short_description></app>\n",
+            "<version>%u</version><short_description>Play and update Brawl Online</short_description><ahb_access/></app>\n",
             name,build);
     } else {
         FILE* f=fopen("meta.xml","rb");
@@ -77,6 +77,12 @@ static bool sync(unsigned build) {
         swap(text,"<name>Brawl Online Wii</name>",name);
         swap(text,"<short_description>Project+ checks and updates</short_description>",
              "<short_description>Play and update Brawl Online</short_description>");
+        // v27: Homebrew Channel must start the app with hardware access (AHBPROT off), as it
+        // does the Project+ launcher (its meta.xml has <ahb_access/>). Project+'s loader.dol
+        // (USB Loader GX) needs it to reload into the cIOS that streams Brawl from USB; without
+        // it a real Wii booted Brawl without USB access: "An error has occurred" disc screen.
+        if(!strstr(text,"<ahb_access") && strstr(text,"</app>"))
+            swap(text,"</app>","<ahb_access/></app>");
         char* begin=strstr(text,"<version>");
         if(!begin || !strstr(text,name) || !strstr(text,"</app>")) return false;
         begin+=9;
