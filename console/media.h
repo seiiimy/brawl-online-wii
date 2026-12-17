@@ -129,6 +129,12 @@ enum SdState { None, WrongPath, Iso, Incomplete, Ready, Multiple };
 static SdState sdState=None;
 struct Scan {
     unsigned copies=0, sizesOk=0;
+    char selected[512]={};
+    bool selectedWbfs=false;
+    bool stillReadable() const {
+        return copies==1 && sizesOk==1 && selected[0] && image(selected,selectedWbfs)==US &&
+               (selectedWbfs?complete(selected):rawComplete(selected));
+    }
     bool partial=false, limited=false, unavailable=false;
     // The launcher selects USB on any name match. Track the relation to a
     // valid US image separately so an unrelated entry never verifies a game.
@@ -182,7 +188,11 @@ static Result scan(const char *base,int &budget,Scan &info,int depth=0,bool name
             if(S_ISREG(st.st_mode)) {
                 bool sized=wbfs?complete(path):rawComplete(path);
                 ++info.copies;
-                if(sized) ++info.sizesOk;
+                if(sized) {
+                    ++info.sizesOk;
+                    memcpy(info.selected,path,n+1);
+                    info.selectedWbfs=wbfs;
+                }
                 if(named) info.autoName=true;
                 if(strncasecmp(path,"sd:/",4)) continue;
                 SdState s=!layout(path,wbfs)?WrongPath:sized?Ready:wbfs?Incomplete:Iso;
