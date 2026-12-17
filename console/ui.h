@@ -172,10 +172,14 @@ static void draw(const char* action,bool done=false) {
     } else if(!done) {
         centre(207,action,250,true);
     } else if(nav.visible) {
-        const char *titles[]={"Start","Updates","Reports","Menu files","SD test","USB Play","Exit"};
-        const char *hints[]={"A   Start Brawl Online","A   View launcher and drive details","A   Check for updates now",
+        // One title and one hint per PageId row. v23-v28 had seven titles for eight rows:
+        // drawing Exit read past the array (DSI in ui::line, DAR 4147DFDE on a real Wii).
+        static const char *const titles[]={"Start","Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
+        static const char *const hints[]={"A   Start Brawl Online","A   View launcher and drive details","A   Check for updates now",
             "A   Choose what to share","A   Check for missing menu files",
             "A   Add a separate SD test app","A   Review USB Play setup","A   Return to Homebrew Channel"};
+        static_assert(sizeof titles/sizeof *titles==PageCount,"one title per row");
+        static_assert(sizeof hints/sizeof *hints==PageCount,"one hint per row");
         box(0,90,183,330,Paper);
         int y=105;
         for(int i=0;i<PageCount;++i) if(nav.enabled[i]) {
