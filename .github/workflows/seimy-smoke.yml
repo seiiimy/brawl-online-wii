@@ -1,0 +1,40 @@
+name: Seimy isolated Start smoke build
+on:
+  push:
+    branches: [lab/seimy-start-smoke-c31f3f5]
+permissions:
+  contents: read
+jobs:
+  smoke:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 12
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - run: python3 console/run_start_media.py
+      - name: Fetch and verify pinned compiler
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          mkdir /tmp/sdk
+          gh release download build-tools-1 -p 'sdk.part*' -D /tmp/sdk
+          cat /tmp/sdk/sdk.part* > /tmp/tools.tgz
+          echo 'b470e4a44bd66788ba23b0aa63e6e8c2b514c6f1a677ec9ed155b0838717eade  /tmp/tools.tgz' | sha256sum -c -
+          tar -xzf /tmp/tools.tgz -C /tmp/sdk
+      - name: Build current branch
+        run: |
+          mkdir -p console/build
+          echo 'static const unsigned char channel[32]={};' > console/build/channel.h
+          echo 26 > console/build/number
+          sed -i '1i#define START_TEST 1' console/main.cpp
+          cp /tmp/sdk/build/ui_data.h console/build/
+          export CHECK_BUILD=$(cat console/build/number)
+          export DEVKITPRO=/tmp/sdk BO_SOURCE=/tmp/sdk
+          export BEARSSL_SRC=/tmp/sdk/libs/bearssl BEARSSL_WII=/tmp/sdk/build/wii/libbearssl.a
+          bash console/build.sh
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: isolated-start
+          path: console/build/boot.dol
+          retention-days: 1
