@@ -64,6 +64,7 @@ int restores=0;
 bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return true;}
 }
 playcheck::Result play;
+struct { bool stillReadable() const { return true; } } usbInfo;   // v28: USB image recheck on A
 namespace start {
 struct Plan {const char *issue="Not checked"; char loader[48]="sd:/apps/project+/loader.dol",game[16]="-sdmode=1";};
 Plan plan; int boots=0;
