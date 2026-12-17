@@ -554,10 +554,10 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                     ui::report[0]=0;
                     ui::draw("Starting Brawl Online...");
                     start::boot();
-                    // boot() returns only if loader.dol could not be read.
+                    // No transfer took place. Keep the file-specific error.
                     attemptedWrite=true;
-                    snprintf(ui::startInfo,sizeof ui::startInfo,"Could not read %s",start::plan.loader);
-                    start::plan.issue="Start failed. Check the Project+ loader.dol.";
+                    if(!start::plan.issue) start::plan.issue="Start failed. Check the Project+ loader.dol.";
+                    snprintf(ui::startInfo,sizeof ui::startInfo,"%s",start::plan.issue);
                     finish();
                     VIDEO_WaitVSync();
                     continue;

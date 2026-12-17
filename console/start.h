@@ -13,6 +13,7 @@ extern "C" void __exception_closeall(void) __attribute__((weak));
 namespace start {
 struct Plan {
     const char *issue="Not checked";
+    char gct[160]={},pac[160]={};
     char argv0[48]={},game[16]={},codes[112]={},loader[48]={},where[24]={};
 };
 static Plan plan;
@@ -30,6 +31,21 @@ static bool isDir(const char *path) {
 static bool isFile(const char *path) {
     struct stat st;
     return stat(path,&st)==0 && S_ISREG(st.st_mode) && st.st_size>256;
+}
+// Probe the selected volume before IOS changes. A directory entry alone does
+// not guarantee readable data. This is not an integrity or post-reload check.
+static bool readablePlayFile(const char *path) {
+    FILE *f=fopen(path,"rb");
+    if(!f) return false;
+    bool ok=fgetc(f)!=EOF && !ferror(f);
+    fclose(f);
+    return ok;
+}
+static const char *readIssue(const char *loader,const char *gct,const char *pac) {
+    if(!readablePlayFile(loader)) return "Cannot read Project+ loader.dol.";
+    if(!readablePlayFile(gct)) return "Cannot read the Project+ GCT.";
+    if(!readablePlayFile(pac)) return "Cannot read Project+ common2.pac.";
+    return nullptr;
 }
 // The codespath argument as HBC would pass it from meta.xml, or the stock default.
 static void codesPath(const char *mount,bool usb,char *out,size_t n) {
@@ -72,6 +88,7 @@ enum Method { Auto, Usb, Disc };
 // usbGame: a US Brawl image the loader can find on USB. disc: a disc is inserted.
 static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method method) {
     plan=Plan{};
+    const char *failedRead=nullptr;
     // The SD copy first (stock Project+), then the USB copy (USB-only package).
     for(int pass=0;pass<2;++pass) {
         bool usb=pass==1;
@@ -110,6 +127,12 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
                 "Project+ pf/system/common2.pac missing.";
             continue;
         }
+        if(const char *issue=readIssue(loader,gct,pac)) {
+            if(!failedRead) failedRead=issue;
+            continue;
+        }
+        snprintf(plan.gct,sizeof plan.gct,"%s",gct);
+        snprintf(plan.pac,sizeof plan.pac,"%s",pac);
         snprintf(plan.loader,sizeof plan.loader,"%s",loader);
         snprintf(plan.argv0,sizeof plan.argv0,"%s:/apps/%s/boot.dol",usb?"usb":"sd",app);
         snprintf(plan.codes,sizeof plan.codes,"-codespath=%s",codes);
@@ -122,6 +145,7 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         plan.issue=nullptr;
         return;
     }
+    if(failedRead) {plan.issue=failedRead;return;}
     if(!plan.loader[0] && !strcmp(plan.issue,"Not checked")) plan.issue="Project+ loader.dol not found on SD or USB";
     // The usual cause of that crash: Project+ copied to the USB drive while the stock loader
     // (codespath sd:/project+) reads the SD card.
@@ -136,6 +160,10 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
 }
 // Libogc's __argv layout (gctypes/ogc/system.h): magic, commandLine, length, argc, argv, endARGV.
 static void boot() {
+    // Media can change while Start is on screen. Fail before touching IOS.
+    if(plan.issue) return;
+    plan.issue=readIssue(plan.loader,plan.gct,plan.pac);
+    if(plan.issue) return;
     static u8 *const execute=(u8*)0x92000000,*const booter=(u8*)0x93000000,*const args=(u8*)0x93200000;
     FILE *f=fopen(plan.loader,"rb");
     if(!f) return;
