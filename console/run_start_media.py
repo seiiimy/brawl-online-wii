@@ -1,4 +1,4 @@
-"""Host regression for v25 Start. Uses synthetic media and stops before IOS."""
+"""Host regression for v26 USB launch. Uses synthetic media and stops before IOS."""
 from pathlib import Path
 import os, shlex, subprocess, tempfile
 
@@ -16,6 +16,7 @@ stub = r"""
 #include <strings.h>
 #endif
 // Bits 1, 2 and 4 represent the local sd, usb and card mounts.
+static bool extraRegion;
 static int files, own, bad, absent, tiny, transfers, empty;
 static const char *broken;
 static const char *meta;
@@ -26,7 +27,7 @@ struct FakeStat { int st_mode,st_size; };
 static int lookup(const char *p, FakeStat *st) {
     int d=device(p);
     if(!(files&d) || (strstr(p,"brawl-wii-check") && !(own&d))) return -1;
-    if(strstr(p,".gct") && !strstr(p,"RSBE01")) return -1;
+    if(!extraRegion && strstr(p,".gct") && !strstr(p,"RSBE01")) return -1;
     if((absent&d) && strstr(p,"common2.pac")) return -1;
     st->st_mode=1;
     st->st_size=(tiny&d) && strstr(p,"common2.pac")?128:1024;
@@ -98,6 +99,18 @@ int main() {
     tiny=0;
     resolve(false,false,false,false,Auto);
     assert(plan.issue && strstr(plan.issue,"Connect"));
+    resolve(true,true,false,true,Usb);
+    assert(plan.issue && !plan.game[0]);
+    resolve(true,false,false,false,Usb);
+    assert(plan.issue && !plan.game[0]);
+    extraRegion=true;
+    resolve(true,true,true,true,Auto);
+    assert(!plan.issue && !strcmp(plan.game,"RSBE01"));
+    resolve(true,false,true,true,Usb);
+    assert(!plan.issue && !strcmp(plan.game,"RSBE01"));
+    resolve(false,false,true,true,Disc);
+    assert(!plan.issue && !strcmp(plan.game,"-sdmode=1"));
+    extraRegion=false;
     own=0;
     files=5;
     meta="<arg>-codespath=usb:/custom/</arg>";
