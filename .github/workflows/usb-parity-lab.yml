@@ -1,0 +1,50 @@
+name: USB parity lab
+on:
+  push:
+    branches: [lab/usb-parity-26]
+permissions:
+  contents: read
+jobs:
+  dolphin:
+    runs-on: windows-2025
+    timeout-minutes: 100
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: sarahkittyy/brawlonline.net
+          ref: 580a5e2494506cda3887b03735cd043a7a032003
+          path: upstream
+          persist-credentials: false
+      - name: Prepare Dolphin and USB storage
+        shell: bash
+        run: |
+          cd upstream
+          git config core.autocrlf false
+          git apply --ignore-space-change --ignore-whitespace ../usb-only/dolphin-usb-storage.patch
+          git -c submodule.fetchJobs=6 submodule update --init --depth 1 --recursive -- dolphin/Externals
+      - name: Compile USB Dolphin
+        shell: pwsh
+        run: |
+          $src = (Resolve-Path upstream/dolphin).Path
+          $build = Join-Path $src "build/release/x64"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c "`"$vcvars`" >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2]) } }
+          cd $src
+          cmake --preset ninja-release-x64 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DDOLPHIN_MSVC_PCH=OFF -DENABLE_AUTOUPDATE=OFF -DENABLE_ANALYTICS=OFF -DUSE_DISCORD_PRESENCE=OFF -DENABLE_TESTS=OFF -DENABLE_NOGUI=OFF
+          if ($LASTEXITCODE) {throw 'configure'}
+          cmake --build $build --target project-plus-dolphin --parallel 4
+          if ($LASTEXITCODE) {throw 'compile'}
+          Get-ChildItem $build -Filter '*.exe' -Recurse | Select-Object FullName
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: usb-dolphin
+          path: |
+            upstream/dolphin/build/release/x64/Binaries/
+            !**/*.pdb
+            !**/*.lib
+          if-no-files-found: error
+          retention-days: 1
