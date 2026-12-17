@@ -5,63 +5,46 @@ on:
 permissions:
   contents: read
 jobs:
-  smoke:
-    runs-on: ubuntu-24.04
-    timeout-minutes: 12
+  dolphin:
+    runs-on: windows-2025
+    timeout-minutes: 100
     steps:
       - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
         with:
           persist-credentials: false
-      - name: Check media, resolver and split files
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          repository: sarahkittyy/brawlonline.net
+          ref: 580a5e2494506cda3887b03735cd043a7a032003
+          path: upstream
+          persist-credentials: false
+      - name: Prepare Dolphin and USB storage
+        shell: bash
         run: |
-          python3 console/run_start_media.py
-          g++ -std=c++17 console/test_usb_recheck.cpp -o /tmp/recheck
-          (cd "$(mktemp -d)" && /tmp/recheck)
-          g++ -std=c++17 console/test_media.cpp -o /tmp/media
-          python3 console/run_media.py /tmp/media
-      - name: Fetch and verify pinned compiler
-        env:
-          GH_TOKEN: ${{ github.token }}
+          cd upstream
+          git config core.autocrlf false
+          git apply --ignore-space-change --ignore-whitespace ../usb-only/dolphin-usb-storage.patch
+          git -c url.https://github.com/libarchive/bzip2.git.insteadOf=https://gitlab.com/bzip2/bzip2.git -c submodule.fetchJobs=6 submodule update --init --depth 1 --recursive -- dolphin/Externals
+      - name: Compile USB Dolphin
+        shell: pwsh
         run: |
-          mkdir /tmp/sdk
-          gh release download build-tools-1 -p 'sdk.part*' -D /tmp/sdk
-          cat /tmp/sdk/sdk.part* > /tmp/tools.tgz
-          echo 'b470e4a44bd66788ba23b0aa63e6e8c2b514c6f1a677ec9ed155b0838717eade  /tmp/tools.tgz' | sha256sum -c -
-          tar -xzf /tmp/tools.tgz -C /tmp/sdk
-      - name: Build current branch
-        run: |
-          mkdir -p console/build
-          echo 'static const unsigned char channel[32]={};' > console/build/channel.h
-          echo 26 > console/build/number
-          sed -i '1i#define START_TEST 1' console/main.cpp
-          cp /tmp/sdk/build/ui_data.h console/build/
-          export CHECK_BUILD=$(cat console/build/number)
-          export DEVKITPRO=/tmp/sdk BO_SOURCE=/tmp/sdk
-          export BEARSSL_SRC=/tmp/sdk/libs/bearssl BEARSSL_WII=/tmp/sdk/build/wii/libbearssl.a
-          bash console/build.sh
-          cp console/build/boot.dol console/build/auto.dol
-          sed -i '1i#define MANUAL_START 1' console/main.cpp
-          bash console/build.sh
+          $src = (Resolve-Path upstream/dolphin).Path
+          $build = Join-Path $src "build/release/x64"
+          $vs = & "${env:ProgramFiles(x86)}\Microsoft Visual Studio\Installer\vswhere.exe" -latest -products * -requires Microsoft.VisualStudio.Component.VC.Tools.x86.x64 -property installationPath
+          $vcvars = Join-Path $vs 'VC\Auxiliary\Build\vcvars64.bat'
+          cmd /c "`"$vcvars`" >nul && set" | ForEach-Object { if ($_ -match '^([^=]+)=(.*)$') { [Environment]::SetEnvironmentVariable($Matches[1],$Matches[2]) } }
+          cd $src
+          cmake --preset ninja-release-x64 -DCMAKE_DISABLE_PRECOMPILE_HEADERS=ON -DDOLPHIN_MSVC_PCH=OFF -DENABLE_AUTOUPDATE=OFF -DENABLE_ANALYTICS=OFF -DUSE_DISCORD_PRESENCE=OFF -DENABLE_TESTS=OFF -DENABLE_NOGUI=OFF
+          if ($LASTEXITCODE) {throw 'configure'}
+          cmake --build $build --target project-plus-dolphin --parallel 4
+          if ($LASTEXITCODE) {throw 'compile'}
+          Get-ChildItem $build -Filter '*.exe' -Recurse | Select-Object FullName
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: lab-dols
-          path: console/build/*.dol
-          retention-days: 1
-  files:
-    runs-on: ubuntu-24.04
-    permissions:
-      contents: read
-    steps:
-      - name: Verify the USB package and extract only the matching GCT
-        env:
-          GH_TOKEN: ${{ github.token }}
-        run: |
-          gh release download usb-only-test-1 --repo "$GITHUB_REPOSITORY" -p BrawlOnlineWii-USB.zip
-          echo 'c6d41642c621dafd4ad55192a987018f9e60a0e6133b90327130cfbd6ab17052  BrawlOnlineWii-USB.zip' | sha256sum -c -
-          unzip -p BrawlOnlineWii-USB.zip 'Project+/RSBE01.GCT' > RSBE01.GCT
-          echo '3e66dcbd8668f01839073d32890c21bb81f29b9084077bb18629cad4f9a52034  RSBE01.GCT' | sha256sum -c -
-      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
-        with:
-          name: usb-gct
-          path: RSBE01.GCT
+          name: usb-dolphin
+          path: |
+            upstream/dolphin/build/release/x64/Binaries/
+            !**/*.pdb
+            !**/*.lib
+          if-no-files-found: error
           retention-days: 1
