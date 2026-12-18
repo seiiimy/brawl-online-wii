@@ -61,6 +61,15 @@ tests = r"""
 }
 using namespace start;
 int main() {
+    static unsigned char dol[0x1fbd70+15];
+    auto path=dol+0x1fbd70;
+    assert(!routeUsbLog(dol,sizeof dol));
+    memcpy(path,"sd:/debug.txt",14);
+    path[14]=123;
+    assert(!routeUsbLog(dol,sizeof dol-2));
+    assert(routeUsbLog(dol,sizeof dol));
+    assert(!memcmp(path,"usb1:/A38.log",14) && path[14]==123);
+    assert(!routeUsbLog(dol,sizeof dol));
     assert(reloadOk(58,0,58) && reloadOk(249,0,249));
     assert(!reloadOk(58,-1,58) && !reloadOk(58,0,249) && !reloadOk(-1,0,-1));
     files=own=1;
@@ -146,7 +155,8 @@ int main() {
         assert(!strcmp(argument(plan,sdImage?1:2),usb?"-codespath=usb:/Project+":"-codespath=sd:/Project+"));
         if(sdImage) assert(!strcmp(argument(plan,2),"-sdmode=1"));
         assert(!strcmp(argument(plan,sdImage?3:1),"RSBE01"));
-        if(usb && !sdImage) assert(!strcmp(argument(plan,3),"-debug=1") && !argument(plan,4));
+        if(usb && !sdImage) assert(!strcmp(argument(plan,3),"-bootios=249") &&
+            !strcmp(argument(plan,4),"-debug=1") && !argument(plan,5));
         else assert(!argument(plan,sdImage?4:3));
     }
     files=own=1;

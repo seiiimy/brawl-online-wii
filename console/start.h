@@ -30,6 +30,16 @@ static bool traceUsb(const Plan& p) {
     return false;
 #endif
 }
+// Only for the pinned USB DOL. Its logger otherwise opens sd:/debug.txt.
+// Equal-length strings keep the data section and all references intact.
+static bool routeUsbLog(unsigned char *dol,size_t length) {
+    constexpr unsigned offset=0x1fbd70;
+    static const char from[]="sd:/debug.txt",to[]="usb1:/A38.log";
+    static_assert(sizeof from==sizeof to,"log path size");
+    if(length<offset+sizeof from || memcmp(dol+offset,from,sizeof from)) return false;
+    memcpy(dol+offset,to,sizeof to);
+    return true;
+}
 static bool reloadOk(int before,int result,int after) {
     return before>0 && before<=255 && result>=0 && after==before;
 }
@@ -37,7 +47,11 @@ static bool reloadOk(int before,int result,int after) {
 static const char* argument(const Plan& p,unsigned n) {
     if(!n) return p.argv0;
     if(p.imageSD) return n==1?p.codes:n==2?"-sdmode=1":n==3?p.game:nullptr;
-    return n==1?p.game:n==2?p.codes:n==3 && traceUsb(p)?"-debug=1":nullptr;
+    if(n==1) return p.game;
+    if(n==2) return p.codes;
+    if(!traceUsb(p)) return nullptr;
+    // Ask the downstream loader to switch before the first mount.
+    return n==3?"-bootios=249":n==4?"-debug=1":nullptr;
 }
 // Seimy's integrated USB-only loader (loader_usb.dol from usb-only/scripts/patch_loader.py).
 static const Byte usbLoaderSha[]={0x3f,0x14,0xeb,0x50,0x7e,0x0b,0x23,0x65,0x47,0xa4,0xd2,0x61,0xce,0x63,0x3c,0x7d,
@@ -243,7 +257,7 @@ static void boot(const char *self=nullptr) {
     if(trace && !usbLoader) {plan.issue="USB loader verification failed.";return;}
     if(trace) {
         if(FILE *log=fopen("start-test.txt","a")) {
-            fprintf(log,"v37 stage 02 entryIOS=%d ahb=%08x debug=1 loader verified, reading DOL next\n",entryIOS,ahbValue());
+            fprintf(log,"v38 stage 02 entryIOS=%d ahb=%08x bootios=249 log=A38.log loader verified, reading DOL next\n",entryIOS,ahbValue());
             fclose(log);
         }
         mark("02   Reading USB loader");
@@ -269,12 +283,16 @@ static void boot(const char *self=nullptr) {
             return;
         }
     }
+    if(trace && !routeUsbLog(execute,size_t(size))) {
+        plan.issue="Unexpected USB debug path. Start stopped.";
+        return;
+    }
     DCFlushRange(execute,size);
     struct __argv *a=(struct __argv*)args;
     memset(a,0,sizeof *a);
     char *cmd=(char*)args+sizeof *a;
     int length=0,argc=0;
-    for(unsigned arg=0;arg<4;arg++) {
+    for(unsigned arg=0;arg<5;arg++) {
         const char *s=argument(plan,arg);
         if(self) s=argc?nullptr:(usbAsSd?"usb:/apps/brawl-wii-check/boot.dol":self);
         if(!s) break;
@@ -328,7 +346,7 @@ static void boot(const char *self=nullptr) {
             SYS_ResetSystem(SYS_RETURNTOMENU,0,0);
             for(;;) {}
         }
-        mark("08   Starting Project+ loader");
+        mark("08   Project+ / request IOS 249");
     }
     SYS_ResetSystem(SYS_SHUTDOWN,0,0);
     u32 level;
