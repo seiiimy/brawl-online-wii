@@ -72,8 +72,6 @@ static bool writeExact(const char* path,const Byte* data,unsigned n) {
 }
 static const char *spaceIssue(unsigned bytes,unsigned files);
 #include "homebrew.h"
-#include "sources.h"
-#include "usb_apps.h"
 static const char *updateIssue=nullptr;
 static bool apply(unsigned n,const Byte* key,unsigned floor=Build) {
     updateIssue="App verification failed.";
@@ -157,6 +155,8 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=fals
     return true;
 }
 static bool usbAsSd=false;
+#include "sources.h"
+#include "usb_apps.h"
 #include "game.h"
 #include "sd_launch.h"
 #include "menus.h"
@@ -586,7 +586,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             play.action==playcheck::RestoreOriginal && ui::allowDetails?"Open Game info to review the launcher backup.":
             ui::allowDetails && start::plan.issue?start::plan.issue:
             ui::verified?"Press A on Play to start.":
-            !sd?"Check SD and reopen Brawl Online for Wii.":
+            !sd?"Check USB or SD and reopen Brawl Online for Wii.":
             m.failures?"Restart Wii and run the check again.":
             "Check the messages above before Play.",true);
         ui::nav.visible=false;
