@@ -46,6 +46,7 @@ static const char msg_fail[] = "[USBFS] no cIOS USB storage fd (%d): SD/DVD fall
 static const char msg_io[] = "[USBFS] %s error %d at sector %u\n";
 
 static s32 g_fd = -1;
+static u32 g_base;          /* first sector of the FAT32 volume: Brawl's PrFILE2 sees the volume itself */
 static u32 g_seen_clean;   /* saw the zeroed driver state once (guards against pre-boot garbage) */
 static u32 g_sectors;
 static u8 *g_bounce;
@@ -77,6 +78,7 @@ static s32 get_cap(void)
     return IOS_Ioctlv(g_fd, UMS_GET_CAP, 0, 1, g_vec);
 }
 
+static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done);
 static int usb_open(void)
 {
     s32 fd, n;
@@ -112,6 +114,24 @@ static int usb_open(void)
         }
         g_bounce = (u8 *)(((u32)p + 31) & ~31u);
     }
+    /* Real Wiis crashed at 800264EC with Project+ on USB: PrFILE2 did not mount the drive through
+     * its partition table (Seimy's hardware tests read common2.pac only once the driver exposed
+     * the FAT32 volume directly). Find the first FAT32 partition here and present that volume;
+     * a drive without a partition table (boot sector at 0, "FAT3" at 82) stays at 0. */
+    if (g_bounce && !g_base) {
+        u8 *b = g_bounce + (BOUNCE_SECT - 1) * SECT, *e;
+        u32 i;
+        if (xfer(0, b, 0, 1, 0) != 0) {
+            g_fd = -1;
+            return -1;
+        }
+        for (i = 0, e = b + 446; i < 4 && !(b[82] == 'F' && b[85] == '3'); i++, e += 16)
+            if (e[4] == 0x0B || e[4] == 0x0C) {
+                g_base = e[8] | e[9] << 8 | e[10] << 16 | (u32)e[11] << 24;
+                g_sectors = e[12] | e[13] << 8 | e[14] << 16 | (u32)e[15] << 24;
+                break;
+            }
+    }
     OSReport(msg_ok, fd, g_sectors, g_bounce);
     return 0;
 }
@@ -128,7 +148,7 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
         s32 r;
         if (n > BOUNCE_SECT)
             n = BOUNCE_SECT;
-        g_arg[8] = block + ok;
+        g_arg[8] = g_base + block + ok;
         g_arg[12] = n;
         g_vec[0].base = &g_arg[8];
         g_vec[0].len = 4;
@@ -142,6 +162,10 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
          * the cIOS streams Brawl from the same drive) was used as data: Project+ missed its
          * common2.pac and Brawl crashed at 800264EC. Any nonzero result fails; reads are
          * retried twice with the vectors rebuilt; writes are never retried. */
+        if (write && block + ok == 0) {    /* never rewrite the volume boot sector */
+            ok++;
+            continue;
+        }
         if (write) {
             copy(g_bounce, buf + ok * SECT, n * SECT);
             dc_flush(g_bounce, n * SECT);
@@ -149,7 +173,7 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
         } else {
             u32 tries = 0;
             do {
-                g_arg[8] = block + ok;
+                g_arg[8] = g_base + block + ok;
                 g_arg[12] = n;
                 g_vec[0].base = &g_arg[8];
                 g_vec[0].len = 4;
@@ -168,8 +192,11 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
                 *done = ok;
             return 0x15;
         }
-        if (!write)
+        if (!write) {
+            if (block + ok == 0 && g_base)  /* the volume's hidden sectors: 0 as seen by PrFILE2 */
+                g_bounce[28] = g_bounce[29] = g_bounce[30] = g_bounce[31] = 0;
             copy(buf + ok * SECT, g_bounce, n * SECT);
+        }
         ok += n;
     }
     if (done)

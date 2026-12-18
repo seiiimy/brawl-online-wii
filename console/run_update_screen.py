@@ -58,6 +58,7 @@ bool folderCurrent(){return mode!=16;}
 bool apply(unsigned,Byte*,unsigned=0){if(mode==9){updateIssue="Backup exists."; return false;} return true;}
 bool compatible(){return true;}
 bool upgradeUsbGct(){return false;}   // v31: USB-only GCT swap (device files)
+bool restoreUsbGct(){return false;}   // v36: USB-only GCT restore (device files)
 bool exists(const char*){return false;}
 bool matches(const char*,const char*){return true;}
 bool writeExact(const char*,const Byte*,unsigned){assert(false);return false;}

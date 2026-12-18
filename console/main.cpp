@@ -464,6 +464,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         else if(!bundled() && guard::absent(guard::app))
             ui::guardHint=usbAsSd?"Check USB apps/project+/boot.dol.":"Check SD apps/project+/boot.dol.";
         if(first && upgradeUsbGct()) ui::note(true,"USB driver updated.");
+        else if(first && restoreUsbGct()) ui::note(true,"Project+ codes restored.");
         menuIssue=checkMenus();
         if(m.failures) ui::note(false,"Timing test failed. Restart Wii.");
 #ifdef START_TEST

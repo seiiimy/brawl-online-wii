@@ -33,11 +33,14 @@ static bool integratedLoader(bool usb) {
 // v31: replace the USB-only package's RSBE01.GCT (USB driver that accepted failed d2x sector reads)
 // with the fixed one, only when the file is exactly the old package GCT. Writes a temp copy, checks
 // it, keeps the old file as RSBE01.v30, then renames. Returns true when the fixed GCT is in place.
+// The v31 USB GCT (68803b76): v36 replaces its driver tail (partition-aware driver).
+static const Byte v31Gct[]={0x68,0x80,0x3b,0x76,0xf9,0x17,0x5a,0x74,0xf2,0xe7,0xed,0x56,0x1e,0x50,0x9c,0x05,
+    0xe3,0xe4,0x10,0x93,0x4b,0x32,0xa2,0x5c,0x59,0x3e,0xce,0xec,0x0e,0xe1,0x30,0xf1};
 static bool upgradeUsbGct() {
     static const Byte oldGct[]={0x3e,0x66,0xdc,0xbd,0x86,0x68,0xf0,0x18,0x39,0x07,0x3d,0x32,0x89,0x0c,0x21,0xbb,
         0x81,0xf2,0x9b,0x90,0x84,0x07,0x7b,0xb1,0x86,0x29,0xca,0xd4,0xf9,0xa5,0x20,0x34};
     const char *gct="sd:/Project+/RSBE01.GCT",*tmp="sd:/Project+/RSBE01.tmp",*old="sd:/Project+/RSBE01.v30";
-    if(!usbAsSd || !matches(gct,oldGct)) return false;
+    if(!usbAsSd || !(matches(gct,oldGct) || matches(gct,v31Gct))) return false;
     remove(tmp);
     // Same Project+ codes, new driver tail: copy the prefix from the installed file.
     static Byte fixed[usbGctPrefix+sizeof usbGctTail];
@@ -50,6 +53,29 @@ static bool upgradeUsbGct() {
     remove(old);
     if(rename(gct,old)) {remove(tmp);return false;}
     if(rename(tmp,gct)) {rename(old,gct);return false;}
+    return matches(gct,usbGctSha);
+}
+#include "usb_gct_prefix.h"
+static_assert(sizeof usbGctCodes==usbGctPrefix,"USB GCT prefix size");
+// v36: on a USB-only setup with the integrated loader, any other RSBE01.GCT (a lab variant, a
+// damaged copy) means Project+ runs vanilla or hangs. Write the exact shipped GCT, verified by
+// hash, and keep the replaced file as RSBE01.lab. Returns true when a file was replaced.
+static bool restoreUsbGct() {
+    const char *gct="sd:/Project+/RSBE01.GCT",*tmp="sd:/Project+/RSBE01.tmp",*lab="sd:/Project+/RSBE01.lab";
+    struct stat st;
+    if(!usbAsSd || !exists("sd:/apps/brawl-wii-check/loader.dol") ||
+       stat("sd:/Project+",&st)!=0 || !S_ISDIR(st.st_mode)) return false;
+    if(matches(gct,usbGctSha)) return false;
+    static Byte fixed[usbGctPrefix+sizeof usbGctTail];
+    memcpy(fixed,usbGctCodes,usbGctPrefix);
+    memcpy(fixed+usbGctPrefix,usbGctTail,sizeof usbGctTail);
+    remove(tmp);
+    if(!writeExact(tmp,fixed,sizeof fixed) || !matches(tmp,usbGctSha)) {remove(tmp);return false;}
+    if(exists(gct)) {
+        remove(lab);
+        if(rename(gct,lab)) {remove(tmp);return false;}
+    }
+    if(rename(tmp,gct)) {rename(lab,gct);return false;}
     return matches(gct,usbGctSha);
 }
 static bool compatible() {
