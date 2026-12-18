@@ -250,11 +250,19 @@ static int drv_read(void *p_disk, u8 *buf, u32 block, u32 num, u32 *done)
         return 1;
     return xfer(0, buf, block, num, done);
 }
+/* v37: the USB is read-only inside the game. PrFILE2 writes a directory sector each time
+ * Project+ opens a file (last-access dates: pf/system, pf/plugins, pf/menu...). On Seimy's Wii a
+ * game-side write through the cIOS stopped Brawl at a black screen with no exception (her W46
+ * test stopped on such a write; v36 went black after the 800264EC crash was gone). Project+ only
+ * needs to read, so writes are reported done and never reach the drive: nothing on the USB is
+ * ever changed by the game (replays and saves made in game are not kept). */
 static int drv_write(void *p_disk, const u8 *buf, u32 block, u32 num, u32 *done)
 {
+    (void)block;
     if (!p_disk || !buf || !done)
         return 1;
-    return xfer(1, (u8 *)buf, block, num, done);
+    *done = num;
+    return 0;
 }
 static int drv_info(void *p_disk, u8 *info)
 {
