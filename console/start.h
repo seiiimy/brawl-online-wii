@@ -109,8 +109,10 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
     // Keep the candidate checks first so missing files remain visible.
     // Prefer the integrated loader on the active volume. Preserve legacy SD meta.xml order.
     const bool integratedUsb=usbAsSd && isFile("sd:/apps/brawl-wii-check/loader.dol");
+    const bool localUsb=usbAsSd && isFile("sd:/apps/project+/boot.dol") &&
+                        isFile("sd:/apps/project+/loader.dol");
     for(int pass=0;pass<2;++pass) {
-        bool usb=integratedUsb ? pass==0 : pass==1;
+        bool usb=(integratedUsb || localUsb) ? pass==0 : pass==1;
         const char *mount=mountFor(usb,usbAsSd,cardMoved);
         if(!mount) continue;
         // One app: Project+'s loader.dol inside this app's folder (no Project+ launcher
@@ -123,9 +125,17 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
             snprintf(loader,sizeof loader,"%s:/apps/%s/loader.dol",mount,app);
             if(!isFile(loader)) continue;
         }
+        if(usb && !own && usbAsSd && !matches(loader,usbLoaderSha)) {
+            plan.issue="Use the USB Project+ loader.dol, not stock SD.";
+            return;
+        }
         char codes[112],local[128],gct[160];
         if(own) snprintf(codes,sizeof codes,"%s:/Project+",usb?"usb":"sd");
-        else codesPath(mount,usb,codes,sizeof codes);
+        else {
+            codesPath(mount,usb,codes,sizeof codes);
+            if(usb && usbAsSd && !strncasecmp(codes,"sd:/",4))
+                snprintf(codes,sizeof codes,"usb:/Project+");
+        }
         if(!localCodes(codes,usbAsSd,cardMoved,local,sizeof local)) {
             if(!plan.loader[0]) plan.issue="No SD card. Put Project+ on the SD card.";
             continue;
@@ -176,7 +186,7 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
     const char *sdMount=mountFor(false,usbAsSd,cardMoved);
     char here[64];
     snprintf(here,sizeof here,"%s:/Project+/pf/system/common2.pac",usbMount);
-    if(plan.issue && isFile(here)) {
+    if(!usbAsSd && plan.issue && isFile(here)) {
         snprintf(here,sizeof here,"%s:/Project+/pf/system/common2.pac",sdMount?sdMount:"none");
         if(!sdMount || !isFile(here)) plan.issue="Project+ is on USB. Copy the Project+ folder to the SD card on a PC.";
     }
@@ -218,7 +228,7 @@ static void boot(const char *self=nullptr) {
     char *cmd=(char*)args+sizeof *a;
     int length=0,argc=0;
     for(const char *s:{(const char*)plan.argv0,(const char*)plan.game,(const char*)plan.codes}) {
-        if(self) s=argc?nullptr:self;
+        if(self) s=argc?nullptr:(usbAsSd?"usb:/apps/brawl-wii-check/boot.dol":self);
         if(!s) break;
         size_t n=strlen(s);
         memcpy(cmd+length,s,n+1);

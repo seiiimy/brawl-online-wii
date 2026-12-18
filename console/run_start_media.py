@@ -18,6 +18,8 @@ typedef unsigned char Byte;
 #endif
 // Bits 1, 2 and 4 represent the local sd, usb and card mounts.
 static bool extraRegion;
+static bool usbMatch=true, usbApp=false;
+static bool matches(const char *,const Byte *) { return usbMatch; }
 static int files, own, bad, absent, tiny, transfers, empty;
 static const char *broken;
 static const char *meta;
@@ -27,6 +29,7 @@ static int device(const char *p) {
 struct FakeStat { int st_mode,st_size; };
 static int lookup(const char *p, FakeStat *st) {
     int d=device(p);
+    if(d==1 && !usbApp && strstr(p,"apps/project+/boot.dol")) return -1;
     if(!(files&d) || (strstr(p,"brawl-wii-check") && !(own&d))) return -1;
     if(!extraRegion && strstr(p,".gct") && !strstr(p,"RSBE01")) return -1;
     if((absent&d) && strstr(p,"common2.pac")) return -1;
@@ -118,6 +121,16 @@ int main() {
     resolve(true,true,true,false,Auto);
     assert(!plan.issue && !strcmp(plan.loader,"card:/apps/project+/loader.dol"));
     assert(!strcmp(plan.gct,"sd:/custom/RSBE01.gct"));
+    usbApp=true;
+    resolve(true,true,true,false,Usb);
+    assert(!plan.issue && !strcmp(plan.loader,"sd:/apps/project+/loader.dol"));
+    assert(!strcmp(plan.gct,"sd:/custom/RSBE01.gct"));
+    meta="<arg>codespath=sd:/project+</arg>";
+    resolve(true,true,true,false,Usb);
+    assert(!plan.issue && !strcmp(plan.codes,"-codespath=usb:/Project+"));
+    usbMatch=false;
+    resolve(true,false,true,false,Usb);
+    assert(plan.issue && !plan.loader[0]);
     puts("PASS: SD, USB, blank SD, legacy paths, fallback, missing/tiny files, read failures and pre-transfer recheck");
 }
 """

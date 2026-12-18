@@ -36,6 +36,8 @@ static bool writeExact(const char* path,const Byte* data,unsigned n) {
 }
 static const char *spaceIssue(unsigned bytes,unsigned files);
 #include "homebrew.h"
+#include "boot_choice.h"
+#include "usb_apps.h"
 static const char *updateIssue=nullptr;
 static bool apply(unsigned n,const Byte* key) {
     updateIssue="App verification failed.";
@@ -306,10 +308,27 @@ static const char* sdHint=nullptr;
 // When USB takes "sd:" while a card is inserted, the card stays readable as "card:".
 static bool cardMoved=false;
 static media::Scan usbInfo;
+static loadmethod::Mode chosen=loadmethod::Auto;
+static bool bundled() { return exists("sd:/apps/brawl-wii-check/loader.dol"); }
+static bool usbHomebrew() {
+    return usbAsSd && start::isFile("sd:/apps/project+/boot.dol") &&
+           start::isFile("sd:/apps/project+/loader.dol");
+}
+static const char *usbAppsHint() {
+    const char *mount=start::mountFor(true,usbAsSd,cardMoved);
+    char path[80];
+    snprintf(path,sizeof path,"%s:/apps/project+/boot.dol",mount);
+    if(start::isFile(path) && start::readablePlayFile(path)) return "USB apps: Project+ boot.dol found";
+    snprintf(path,sizeof path,"%s:/apps/brawl-wii-check/boot.dol",mount);
+    if(start::isFile(path) && start::readablePlayFile(path)) return "USB apps: Brawl Online (integrated)";
+    return nullptr;
+}
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
-    auto method=loadmethod::scan();
-    ui::savedMethod=loadmethod::heading;
+    auto method=chosen=bootchoice::current();
+    ui::savedMethod=bootchoice::title(method);
+    sdHint=nullptr;
+    media::sdState=media::None;
     int sdBudget=512,usbBudget=512;
     media::Scan sdInfo;
     usbInfo=media::Scan{};
@@ -321,11 +340,13 @@ static void findMedia() {
                                           usbInfo.partial,usbInfo.anyName);
     ui::sdInfo=sdInfo.summary(card);
     ui::usbInfo=usbInfo.summary(drive);
-    if(ui::verified && exists("sd:/apps/brawl-wii-check/loader.dol")) {
+    if(ui::verified && (bundled() || usbHomebrew())) {
         play=playcheck::Result{};
-        play.boot="Brawl Online for Wii";
+        play.boot=bundled()?"Brawl Online for Wii":"Project+ Homebrew";
         play.loader=usbAsSd?"USB loader verified":"SD loader verified";
-        play.loaderOk=true;
+        play.loaderOk=bundled() || matches("sd:/apps/project+/loader.dol",start::usbLoaderSha);
+        if(!play.loaderOk) play.issue=play.loader="USB loader.dol does not match";
+        ui::guardHint=play.issue?play.issue:usbAppsHint();
     } else play=playcheck::inspect();
     ui::boot=play.boot;
     ui::loader=play.loader;
@@ -386,9 +407,10 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             fclose(f);
         }
         ui::draw("Checking HUD, training and menu files...");
-        if(first && guard::recover()) ui::guardHint="Original launcher restored. Recheck with - / L.";
-        else if(guard::absent(guard::app))
-            ui::guardHint="Launcher missing. Check boot.dol on SD.";
+        if(!bundled() && !usbAsSd && first && guard::recover())
+            ui::guardHint="Original launcher restored. Recheck with - / L.";
+        else if(!bundled() && guard::absent(guard::app))
+            ui::guardHint=usbAsSd?"Check USB apps/project+/boot.dol.":"Check SD apps/project+/boot.dol.";
         if(first && upgradeUsbGct()) ui::note(true,"USB driver updated.");
         menuIssue=checkMenus();
         if(m.failures) ui::note(false,"Timing test failed. Restart Wii.");
@@ -416,7 +438,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             // Only returns if boot.dol could not be read: keep the old reopen message.
         }
     } else {
-        ui::note(false,"No Brawl Online for Wii folder on the SD card.");
+        ui::note(false,"Check apps/brawl-wii-check on USB or SD.");
         ui::note(true,"Offline only.");
     }
     // A network status string is not evidence of a working installation.
@@ -427,7 +449,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         unsigned installed=gameVersion();
         if(installed && installed!=~0u) {
             ui::verified=true;
-            snprintf(ui::game,sizeof ui::game,"Plugin %u verified on SD.",installed);
+            snprintf(ui::game,sizeof ui::game,"Plugin %u verified on %s.",installed,usbAsSd?"USB":"SD");
         } else if(!installed) {
             ui::note(true,"Plugin missing. Check internet and retry.");
         } else ui::note(true,"Plugin unverified. Files kept.");
@@ -452,7 +474,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     bool canScan=ui::verified && !play.issue;
     bool confirmPlay=false,playFinished=false;
     bool restored=false,confirmGuard=false,attemptedWrite=false;
-    bool launcherMissing=ui::sources[0] && guard::absent(guard::app);
+    bool launcherMissing=ui::sources[0] && !bundled() && guard::absent(guard::app);
     bool guardFailed=false;
     // Check 19: the rebuilt launcher (+ / Z) is not offered until USB Play is proven
     // on hardware. Players who installed it can restore the original in Game info.
@@ -469,7 +491,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             "B   Reports      HOME / START   Exit";
         ui::allowDetails=ui::sources[0] && !canRepair && !confirmGuard && !attemptedWrite;
         ui::refresh=sd && !m.failures && !ui::restart && !restored && !canRepair && !confirmGuard && !attemptedWrite;
-        bool canStart=ui::verified && !start::plan.issue && !updateIssue && !attemptedWrite;
+        bool canStart=ui::verified && !start::plan.issue && !updateIssue && !attemptedWrite &&
+                      !(usbAsSd && play.issue);
 #ifdef START_TEST
         if(FILE* f=fopen("start-test.txt","a")) {
             fprintf(f,"finish verified=%d issue=%s update=%s written=%d restart=%d info=%s game=%s pc=%s src=%s\n",
@@ -498,7 +521,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             play.issue && ui::allowDetails?"Check Project+ before Play. Open Game info.":
             ui::verified && sdHint && !offerSd?sdHint:
             guardFailed?"Reopen Brawl Online for Wii before Play.":
-            launcherMissing?"Check Project+ on SD before Play.":
+            launcherMissing?"Check Project+ in Game info.":
             updateIssue?"Review the update error before Play.":
             play.action==playcheck::RestoreOriginal && ui::allowDetails?"Open Game info to review the launcher backup.":
             ui::verified && start::plan.issue?start::plan.issue:
@@ -510,6 +533,11 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     };
     finish();
     bool options=false,confirmUsb=false;
+    auto preview=chosen;
+    bool editing=false;
+    static usbapps::List apps;
+    bool browsing=false;
+    const char *priorHint=nullptr;
     auto reportPage=[&](){
         ui::nav.reports=true;
         ui::draw(ui::consent?"Stop automatic reports":"Enable reports",true);
@@ -634,10 +662,40 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             w=WPAD_BUTTON_PLUS; p=0;
         }
         if(ui::details) {
+            bool left=(w&WPAD_BUTTON_LEFT)||(p&PAD_BUTTON_LEFT);
+            bool right=(w&WPAD_BUTTON_RIGHT)||(p&PAD_BUTTON_RIGHT);
+            bool up=(w&WPAD_BUTTON_UP)||(p&PAD_BUTTON_UP);
+            bool down=(w&WPAD_BUTTON_DOWN)||(p&PAD_BUTTON_DOWN);
             if((w&(WPAD_BUTTON_B|WPAD_BUTTON_1)) || (p&(PAD_BUTTON_B|PAD_BUTTON_X))) {
+                ui::savedMethod=bootchoice::title(chosen);
+                ui::guardHint=priorHint;
+                editing=false;
                 ui::details=false;
                 finish();
-            } else if(play.action!=playcheck::None && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+            } else if(up!=down && !editing) {
+                if(!browsing) apps.scan(usbAsSd?"sd:/apps":"usb:/apps");
+                ui::guardHint=apps.show(browsing?(down?1:-1):0);
+                browsing=true;
+                ui::draw("USB Homebrew   /   Up or Down to browse",true);
+            } else if(left!=right) {
+                ui::guardHint=priorHint;
+                browsing=false;
+                preview=bootchoice::next(preview,right);
+                editing=true;
+                ui::savedMethod=bootchoice::title(preview);
+                ui::draw("A   Save boot mode     B   Cancel",true);
+            } else if(editing && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
+                if(!bootchoice::save(preview)) {
+                    ui::draw("Could not save mode. B to cancel.",true);
+                } else {
+                    editing=ui::details=false;
+                    ui::verified=ui::verified && compatible();
+                    findMedia();
+                    canScan=ui::verified && !play.issue;
+                    ui::nav.focus=ui::verified && !start::plan.issue?ui::Play:ui::Summary;
+                    finish();
+                }
+            } else if(!browsing && play.action!=playcheck::None && ((w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A))) {
                 confirmPlay=true;
                 ui::allowDetails=false;
                 ui::details=false;
@@ -653,10 +711,14 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         if(ui::allowDetails && !options &&
            ((w&WPAD_BUTTON_1)||(p&PAD_BUTTON_X))) {
             ui::refresh=false;
+            preview=chosen;
+            editing=false;
+            browsing=false;
+            priorHint=ui::guardHint;
             ui::details=true;
             ui::draw(play.action==playcheck::RestoreLoader?"A: Review loader restore":
                 play.action==playcheck::RestoreOriginal?"A: Review original launcher restore":
-                play.issue?"Keep files. Check Project+ 3.2.1 on SD.":ui::autoInfo,true);
+                play.issue?"Check Project+ on the active drive.":ui::autoInfo,true);
             VIDEO_WaitVSync();
             continue;
         }
@@ -735,7 +797,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     }
     return false;
 }
-int main() {
+int main(int argc,char **argv) {
     VIDEO_Init();
     GXRModeObj* mode=VIDEO_GetPreferredMode(nullptr);
     void* fb=SYS_AllocateFramebuffer(mode);
@@ -757,7 +819,9 @@ int main() {
         bool onSd=mounted && stat(root,&st)==0 && S_ISDIR(st.st_mode);
         bool onUsb=mounted && stat("usb:/apps/brawl-wii-check",&st)==0 && S_ISDIR(st.st_mode);
         bool noSd=mounted && statvfs("sd:/",&v)!=0 && statvfs("usb:/",&v)==0;
-        if(!onSd && (onUsb || noSd)) {
+        const bool usbLaunch=onUsb && argc>0 && argv && bootchoice::usbOrigin(argv[0])
+            && start::isFile("usb:/apps/brawl-wii-check/boot.dol");
+        if(usbLaunch || (!onSd && (onUsb || noSd))) {
             fatUnmount("usb:");
             if(!noSd) { fatUnmount("sd:"); cardMoved=fatMountSimple("card",&__io_wiisd); }
             usbAsSd=fatMountSimple("sd",&__io_usbstorage);

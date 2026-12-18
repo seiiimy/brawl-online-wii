@@ -223,7 +223,7 @@ static void draw(const char* action,bool done=false) {
         centre(350,guardHint?guardHint:"Local files only. Game launch untested.",202);
         centre(377,sources,196);
         centre(405,"Brawl Online by sarahkittyy    /    Wii port by Hero88go and Seimy",188);
-        footer="B   Back       HOME / START   Exit";
+        footer="L/R Mode   Up/Down Apps   A Save/Review   B Back";
     } else {
         centre(111,restart?"Update installed":context?context:"Brawl Online for Wii",245,true);
         row(162,"Updates",pc[0]?pc:"Not checked",false);

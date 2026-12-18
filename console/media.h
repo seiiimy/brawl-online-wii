@@ -51,7 +51,12 @@ static Result image(const char *path, bool wbfs) {
         }
     }
     fclose(fp);
-    if(!ok || memcmp(h+24,"\x5d\x1c\x9e\xa3",4)) return Unknown;
+    if(!ok) return Unknown;
+    // /games also holds Nintendont ISOs. Ignore only a real GameCube header.
+    if(memcmp(h+24,"\x5d\x1c\x9e\xa3",4)) {
+        if(!wbfs && !memcmp(h+28,"\xc2\x33\x9f\x3d",4)) return Missing;
+        return Unknown;
+    }
     return !memcmp(h,"RSBE01",6)?US:Other;
 }
 static bool complete(const char *file) {
