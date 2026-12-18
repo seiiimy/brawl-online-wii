@@ -1,6 +1,6 @@
-# Hero and Seimy • USB-only Project+ handoff
+# Wii v35 / Game 4 • Hero and Seimy • USB-only Project+ handoff
 
-**18 December 2026, 22:10 UTC** • Window begins 17 December at 22:10 UTC. GitHub times are UTC. Hardware tests below are in test order. The Wii clock was not used to establish UTC.
+**18 December 2026, 22:22 UTC** • Window begins 17 December at 22:22 UTC. GitHub times are UTC. Hardware tests below are in test order. The Wii clock was not used to establish UTC.
 
 **Start here.** On Seimy’s physical Wii without SD, C39 and H41 booted vanilla Brawl. V45 reached a matching eight-byte common2.pac header after changing the driver to expose the FAT32 volume directly. W46 reached a write request. P45 and the reported second v46 test still went black. No physical R47 result or complete USB-only Project+ menu has been confirmed for Seimy. Check the first write caller and native filesystem return path before changing IOS again.
 
@@ -8,9 +8,16 @@
 
 ## What is integrated
 
-The review branch combines Hero’s public v34 with Seimy’s selector through v38 LAB, descended from v33. It retains the signed build tag and same-version repair, integrated loader check, GameCube filtering, independent image and mod choices, USB Homebrew discovery, navigation and diagnostics. The identical media.h fix is present once. Guard checks use bundled() to respect the integrated loader. Hero’s update screen test is retained. The lab-only GitHub Actions workflow is excluded. No release inputs under gameplay or signing workflow changes.
+The v35 integration combines Hero’s public v34 with Seimy’s selector through v38 LAB, descended from v33. It retains the signed build tag and same-version repair, integrated loader check, GameCube filtering, independent image and mod choices, USB Homebrew discovery, navigation and diagnostics. The identical media.h fix is present once. Guard checks use bundled() to respect the integrated loader. Hero’s update screen test now drives the new menu, including repair, cancel and report paths. The lab-only GitHub Actions workflow is excluded. No release inputs under gameplay or signing workflow changes.
 
-R47 is a separate experimental driver reproduction under [usb-only/lab-r47](usb-only/lab-r47). It is deliberately isolated from automatic delivery. The integrated launcher does not silently install it. Check 34 and lab 34 are different builds. R47 is a standalone Homebrew test, not a public update number. Merging this review into crossplay/input-session changes console code and triggers Publish Wii. Do not merge before full validation.
+R47 is a separate experimental driver reproduction under [usb-only/lab-r47](usb-only/lab-r47). It is deliberately isolated from automatic delivery. The integrated launcher does not silently install it. Check 34 and lab 34 are different builds. R47 is a standalone Homebrew test, not a public update number. The signed publisher assigns status()+1. Public v34 is the baseline. Confirm the v35 publication through the release workflow before calling it live.
+
+### v35 integration on 18 December, 22:10–22:22 UTC
+
+- [PR #10](https://github.com/seiiimy/brawl-online-wii/pull/10) brings both source histories together. Hero's integrated-loader check and Seimy's bundled() use the same loader path. The active USB mount skips legacy SD recovery. The missing-drive screen now mentions USB and SD.
+- Fixed two integration issues before distribution. The old host UI test extracted a removed enum and expected the old button order. It now reads navigation.h, tests both controller paths, and covers mixed cancellation and source saving. Moved selector includes beyond the updater transaction so its isolated build remains warning-clean under -Werror.
+- [Pinned SDK build and tests](https://github.com/seiiimy/brawl-online-wii/actions/runs/50400735405) passed. The lab compiled with CHECK_BUILD=35 and an inert test channel. It checked the embedded BOWII-BUILD-TAG:35; marker and the DOL hash. Separate tests exercise a v34 folder, missing or split tags, newer lab tags, truncation and the repair request floor. Production signing and the live byte comparison run separately.
+- Game 4, release workflow and SDK pin are unchanged. No drive-specific LBA patch or temporary R47 writes are enabled by the public launcher. Test the source selector on hardware before drawing conclusions about USB parity.
 
 ## Shared branch during the window
 
@@ -79,7 +86,7 @@ The original P46 write stub returned 0x15 without zeroing a sentinel in the comp
 ## Verification and next steps
 
 - Integration host tests passed for menu navigation, scanner, USB discovery, saved choices, failures, split sources and launch planning. Reconstructed R47 passed the PowerPC config parser and eight mocked scenarios including failed descriptors, retries, missing buffer and rejected sector size. The earlier read-only physical stream test verified PAC bytes, an in-memory FAT entry and readback. The Python FAT walker is separate from native PrFILE2.
-- The local stock Dolphin control recognized RSBE01 from split WBFS without SD. The loader probe stopped at IOS58 without confirming R47 execution. The probe image only contained the test app. No full modified Dolphin run or new integrated Wii build was verified here.
+- The local stock Dolphin control recognized RSBE01 from split WBFS without SD. The loader probe stopped at IOS58 without confirming R47 execution. The probe image only contained the test app. The integrated Wii DOL compiled. No complete modified Dolphin boot or physical v35 menu test was performed here.
 - Please provide Hero’s exact Dolphin revision, DI fraglist changes and fake d2x NAND setup used in the v34 report. The checked-in USB storage patch alone does not document that full setup. Use isolated accounts and a disposable clone. Start from cold boot with no emulated SD or disc, WBFS and Project+ on one USB image.
 - Capture VFipdm_disk_physical_write (803ac0f0), VFipdm_part_logical_write (803ad644), return, requested and completed counts, sector, caller and next read. Compare P45 and R47, then toggle PPOnline independently. Require title and menu, plugin load, Direct and rematch before release. Keep SD, physical disc and mixed setup regression tests.
 - Replace the lab constants with validated partition discovery. This drive has one type 0C partition at LBA 36224, 241791616 sectors of 512 bytes, 64 sectors per cluster. The directory alias is PROJEC~1. The P46 directory location is specific to this USB. Do not redistribute these fixed offsets as a generic solution.

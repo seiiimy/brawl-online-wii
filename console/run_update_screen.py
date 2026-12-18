@@ -46,14 +46,15 @@ Plan inspect(bool){Plan p;p.missing=1;return p;} const char *run(Plan){assert(fa
 namespace wire {unsigned load(Byte *p){return *p;}}
 namespace direct {
 int stage=4;
-bool pull(bool game,unsigned){
+bool pull(bool game,unsigned floor){
+    if(!game) assert(floor==(mode==16?Build-1:Build));
     reply[4]=game?3:10;
     reply[16]=(!game && (mode==2 || mode==9))||(game && mode==3);
     return mode!=1 && !(game && mode==4);
 }
 }
 const char* updateIssue=nullptr;
-bool folderCurrent(){return true;}
+bool folderCurrent(){return mode!=16;}
 bool apply(unsigned,Byte*,unsigned=0){if(mode==9){updateIssue="Backup exists."; return false;} return true;}
 bool compatible(){return true;}
 bool upgradeUsbGct(){return false;}   // v31: USB-only GCT swap (device files)
@@ -148,6 +149,7 @@ int main(){
     assert(reports==1 && lan==0);
     assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
     assert(!run(6,1) && strstr(ui::guardHint,"apps/project+") && strstr(ui::action,"loader.dol"));
+    assert(!run(16,1) && !updateIssue); // mismatched folder requests repair from Build-1
     assert(!run(15,1) && (!ui::guardHint || !strstr(ui::guardHint,"apps/project+")));
     assert(!run(8,4,8,1) && !strstr(ui::action,"Back up")); // guard::install is never reached
     assert(!run(9,1) && strstr(ui::action,"update error"));
@@ -158,6 +160,8 @@ int main(){
     assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
     assert(!run(0,A,1) && ui::choosing && !ui::details);
     assert(!sequence(0,{A,B}) && !ui::choosing && !start::boots);
+    assert(!sequence(0,{A,A|B}) && !ui::choosing && !start::boots);
+    assert(!sequence(0,{A,A}) && !ui::choosing && !start::boots);
     assert(!sequence(0,{D,A,A}) && ui::details);
     assert(sequence(0,{D,A,D,A}));
     assert(sequence(0,{GD,GA,GD,GA}));
