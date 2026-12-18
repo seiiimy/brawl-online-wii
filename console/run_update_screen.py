@@ -49,7 +49,8 @@ bool pull(bool game,unsigned){
 }
 }
 const char* updateIssue=nullptr;
-bool apply(unsigned,Byte*){if(mode==9){updateIssue="Backup exists."; return false;} return true;}
+bool folderCurrent(){return true;}
+bool apply(unsigned,Byte*,unsigned=0){if(mode==9){updateIssue="Backup exists."; return false;} return true;}
 bool compatible(){return true;}
 bool upgradeUsbGct(){return false;}   // v31: USB-only GCT swap (device files)
 bool exists(const char*){return false;}

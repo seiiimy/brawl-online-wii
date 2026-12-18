@@ -17,10 +17,46 @@ using wire::Byte;
 #ifndef CHECK_BUILD
 #define CHECK_BUILD 10
 #endif
+#define BO_STR2(x) #x
+#define BO_STR(x) BO_STR2(x)
 static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
 alignas(32) static Byte reply[wire::Max+52];
 #include "ui.h"
+// Every public build carries this tag with its number. A folder boot.dol without it, or with
+// another number, is not the build that is running (a hand-copied lab build, or this app sent
+// over Wi-Fi with Wiiload): Start then reinstalls the current signed release into the folder.
+__attribute__((used)) static const char buildTag[]="BOWII-BUILD-TAG:" BO_STR(CHECK_BUILD) ";";
+static bool folderCurrent() {
+    FILE *f=fopen("boot.dol","rb");
+    if(!f) return true;   // no folder copy: nothing to repair
+    static char chunk[65536+32];
+    const size_t prefix=16;   // "BOWII-BUILD-TAG:"
+    size_t keep=0;
+    bool found=false,same=false;
+    for(;;) {
+        size_t got=fread(chunk+keep,1,sizeof chunk-keep-1,f);
+        if(!got) break;
+        size_t len=keep+got;
+        for(size_t i=0;i+prefix<=len && !found;++i)
+            if(!memcmp(chunk+i,buildTag,prefix)) {
+                found=true;
+                same=i+sizeof buildTag-1<=len && !memcmp(chunk+i,buildTag,sizeof buildTag-1);
+                if(!same && i+sizeof buildTag-1>len) {   // tag split across reads: compare the rest
+                    char rest[32]={};
+                    size_t have=len-i;
+                    memcpy(rest,chunk+i,have);
+                    fread(rest+have,1,sizeof buildTag-1-have,f);
+                    same=!memcmp(rest,buildTag,sizeof buildTag-1);
+                }
+            }
+        if(found) break;
+        keep=len<31?len:31;
+        memmove(chunk,chunk+len-keep,keep);
+    }
+    fclose(f);
+    return found && same;
+}
 static bool readExact(const char* path,Byte* out,unsigned n) {
     FILE* f=fopen(path,"rb");
     if(!f) return false;
@@ -37,9 +73,9 @@ static bool writeExact(const char* path,const Byte* data,unsigned n) {
 static const char *spaceIssue(unsigned bytes,unsigned files);
 #include "homebrew.h"
 static const char *updateIssue=nullptr;
-static bool apply(unsigned n,const Byte* key) {
+static bool apply(unsigned n,const Byte* key,unsigned floor=Build) {
     updateIssue="App verification failed.";
-    if(!wire::signedBuild(reply,n,Build) || !wire::valid(key,reply,n+20)) return false;
+    if(!wire::signedBuild(reply,n,floor) || !wire::valid(key,reply,n+20)) return false;
     const unsigned offered=wire::load(reply+4);
     char stage[40],prior[40];
     snprintf(stage,sizeof stage,"check-%u.tmp",offered);
@@ -51,7 +87,7 @@ static bool apply(unsigned n,const Byte* key) {
     };
     auto verified=[&](const char* path) {
         return readExact(path,reply+84,n-64) && wire::valid(key,reply,n+20) &&
-            wire::signedBuild(reply,n,Build);
+            wire::signedBuild(reply,n,floor);
     };
     struct stat st;
     Byte marker[4];
@@ -238,7 +274,10 @@ static void linkError(bool plugin) {
 static bool cloudCheck(const bench::Metrics& m) {
     if(m.failures) return false;
     ui::draw("Checking signed Wii updates...");
-    if(!direct::pull(false,Build)) {
+    // Normally ask for anything newer than this build. If the folder holds another build (see
+    // folderCurrent), ask from one below so the current signed release is sent and reinstalled.
+    const unsigned floor=Build>1 && !folderCurrent()?Build-1:Build;
+    if(!direct::pull(false,floor)) {
         linkError(false);
         ui::note(true,"Offline. Installed files kept.");
         return false;
@@ -246,7 +285,7 @@ static bool cloudCheck(const bench::Metrics& m) {
     ui::note(false,"Checking Brawl Online for Wii and plugin...");
     unsigned n=wire::load(reply+16);
     if(n) {
-        ui::restart=apply(n,channel);
+        ui::restart=apply(n,channel,floor);
         ui::note(false,updateIssue?updateIssue:"Brawl Online for Wii updated. Reopen it once.");
         ui::note(true,ui::restart?"Reopen Brawl Online for Wii to finish.":"Plugin check skipped.");
         return true;
@@ -386,8 +425,11 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             fclose(f);
         }
         ui::draw("Checking HUD, training and menu files...");
-        if(first && guard::recover()) ui::guardHint="Original launcher restored. Recheck with - / L.";
-        else if(guard::absent(guard::app))
+        // Start runs the integrated loader.dol in this app's folder: no separate Project+ launcher
+        // (apps/project+/boot.dol) is needed, so only check that launcher on legacy setups.
+        const bool integrated=exists("sd:/apps/brawl-wii-check/loader.dol");
+        if(!integrated && first && guard::recover()) ui::guardHint="Original launcher restored. Recheck with - / L.";
+        else if(!integrated && guard::absent(guard::app))
             ui::guardHint="Launcher missing. Check boot.dol on SD.";
         if(first && upgradeUsbGct()) ui::note(true,"USB driver updated.");
         menuIssue=checkMenus();
@@ -477,6 +519,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 ui::restart,ui::startInfo,ui::game,ui::pc,ui::sources);
             fprintf(f,"  args %s | %s | %s | %s\n",start::plan.loader,start::plan.argv0,start::plan.game,start::plan.codes);
             fprintf(f,"  ahbprot %08x\n",start::ahbValue());
+            fprintf(f,"  usb %s | guard %s\n",ui::usbInfo,ui::guardHint?ui::guardHint:"-");
             fclose(f);
         }
 #endif
