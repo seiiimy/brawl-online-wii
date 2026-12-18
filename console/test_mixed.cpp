@@ -1,4 +1,5 @@
 #include <cassert>
+#include <initializer_list>
 #include <cstdio>
 #include <cstring>
 #include "media.h"
@@ -13,9 +14,26 @@ static bool writeExact(const char *path,const Byte *data,unsigned n) {
     return fclose(f)==0 && ok;
 }
 #include "sources.h"
+#include "navigation.h"
 
 // Run in an empty disposable directory with an empty games/ folder.
 int main() {
+    for(unsigned mask=0;mask<(1u<<ui::PageCount);++mask) {
+        ui::Navigation nav;
+        for(int i=0;i<ui::PageCount;i++) nav.enabled[i]=mask&(1u<<i);
+        nav.enabled[ui::More]=nav.enabled[ui::Exit]=true;
+        nav.focus=nav.home();
+        for(int dir:{-1,1}) {
+            for(int i=0;i<10;i++) { nav.move(dir); assert(nav.selectable(nav.focus) && nav.focus<ui::Summary); }
+            nav.openOptions();
+            for(int i=0;i<10;i++) { nav.move(dir); assert(nav.selectable(nav.focus) && nav.focus>=ui::Summary); }
+            nav.back();
+            assert(nav.focus==ui::More && !nav.advanced);
+            nav.back();
+            assert(nav.focus==nav.home());
+        }
+    }
+    puts("PASS: menu navigation, disabled Play, options and back");
     const char *path="games/game.iso";
     auto check=[](bool partial) {
         int budget=512;

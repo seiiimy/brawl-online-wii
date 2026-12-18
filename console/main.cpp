@@ -522,6 +522,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         }
 #endif
         ui::nav.enabled[ui::Play]=canStart;
+        ui::nav.enabled[ui::More]=true;
         ui::nav.enabled[ui::Sources]=ui::allowDetails;
         ui::nav.enabled[ui::Summary]=ui::allowDetails;
         ui::nav.enabled[ui::SdTest]=offerSd && !play.issue && ui::verified;
@@ -531,7 +532,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.enabled[ui::Reports]=canReport;
         ui::nav.enabled[ui::Menus]=canScan;
         ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
-        if(ui::nav.visible && !ui::nav.enabled[ui::nav.focus]) ui::nav.move(1);
+        if(ui::nav.visible && !ui::nav.selectable(ui::nav.focus)) ui::nav.move(1);
         ui::draw(ui::restart?"Exit and open Brawl Online for Wii again.":
             restored?"Reopen Brawl Online for Wii to finish.":
             canRepair && extra?"A: Restore extra menu files":
@@ -544,7 +545,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             updateIssue?"Review the update error before Play.":
             play.action==playcheck::RestoreOriginal && ui::allowDetails?"Open Game info to review the launcher backup.":
             ui::allowDetails && start::plan.issue?start::plan.issue:
-            ui::verified?"Press A on Start to play Brawl Online.":
+            ui::verified?"Press A on Play to start.":
             !sd?"Check SD and reopen Brawl Online for Wii.":
             m.failures?"Restart Wii and run the check again.":
             "Check the messages above before Play.",true);
@@ -641,15 +642,21 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             bool up=(w&WPAD_BUTTON_UP)||(p&PAD_BUTTON_UP);
             bool down=(w&WPAD_BUTTON_DOWN)||(p&PAD_BUTTON_DOWN);
             bool accept=(w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A);
-            const int home=ui::nav.enabled[ui::Play]?ui::Play:ui::Summary;
-            if((cancel && ui::nav.focus!=home) || up || down) {
-                if(cancel) ui::nav.focus=home;
+            const int home=ui::nav.advanced?ui::nav.focus:ui::nav.home();
+            if(cancel || up || down) {
+                if(cancel) ui::nav.back();
                 else if(up!=down) ui::nav.move(up?-1:1);
                 finish();
                 VIDEO_WaitVSync();
                 continue;
             }
             if(accept) {
+                if(ui::nav.focus==ui::More) {
+                    ui::nav.openOptions();
+                    finish();
+                    VIDEO_WaitVSync();
+                    continue;
+                }
                 if(ui::nav.focus==ui::Sources) {
                     preview=chosen;
                     ui::choosing=true;
@@ -694,6 +701,8 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
                 if(ui::nav.focus==ui::Exit) return false;
                 static const unsigned keys[]={WPAD_BUTTON_1,WPAD_BUTTON_MINUS,
                     WPAD_BUTTON_B,WPAD_BUTTON_2,WPAD_BUTTON_A};
+                static_assert(sizeof keys/sizeof *keys==ui::UsbTest-ui::Summary,"option shortcut count");
+                if(ui::nav.focus<ui::Summary || ui::nav.focus>=ui::UsbTest) continue;
                 w=keys[ui::nav.focus-ui::Summary]; p=0;
                 cancel=w==WPAD_BUTTON_B;
             }

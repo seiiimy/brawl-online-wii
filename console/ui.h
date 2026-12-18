@@ -1,5 +1,6 @@
 #pragma once
 #include "build/ui_data.h"
+#include "navigation.h"
 namespace ui {
 static unsigned int* target;
 static int stride,height;
@@ -51,16 +52,6 @@ static bool verified=false,homebrewWarning=false;
 static bool consent=false,details=false,allowDetails=false;
 static const char *boot="Launcher / loader";
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
-enum PageId { Play, Sources, Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
-struct Navigation {
-    int focus=Play;
-    bool enabled[PageCount]={false,false,true};
-    bool visible=false,reports=false;
-    int reportRow=0;
-    void move(int direction) {
-        do {focus=(focus+direction+PageCount)%PageCount;} while(!enabled[focus]);
-    }
-};
 static Navigation nav;
 static bool choosing=false;
 static int sourceRow=0;
@@ -179,50 +170,47 @@ static void draw(const char* action,bool done=false) {
     } else if(!done) {
         centre(207,action,250,true);
     } else if(choosing) {
-        centre(107,"Play sources",248,true);
-        row(154,"Brawl image",imageChoice,sourceRow==0);
-        row(214,"Project+ loader and files",packChoice,sourceRow==1);
-        centre(291,sources,222);
-        centre(328,action,247);
-        centre(378,"Auto prefers USB Brawl and the active Project+.",200);
-        footer="Up/Down  Row    Left/Right  Change    A Save    B Back";
-    } else if(nav.visible) {
-        // One title and one hint per PageId row. v23-v28 had seven titles for eight rows:
-        // drawing Exit read past the array (DSI in ui::line, DAR 4147DFDE on a real Wii).
-        static const char *const titles[]={"Start","Sources","Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
-        static const char *const hints[]={"A   Start Brawl Online","A   Choose Brawl and Project+","A   View launcher and drive details","A   Check for updates now",
-            "A   Choose what to share","A   Check for missing menu files",
-            "A   Add a separate SD test app","A   Review USB Play setup","A   Return to Homebrew Channel"};
-        static_assert(sizeof titles/sizeof *titles==PageCount,"one title per row");
-        static_assert(sizeof hints/sizeof *hints==PageCount,"one hint per row");
-        box(0,90,183,330,Paper);
-        int y=105;
-        for(int i=0;i<PageCount;++i) if(nav.enabled[i]) {
-            if(i==nav.focus) {
-                box(29,y,146,37,Mint);
-                box(29,y,4,37,Mint+35);
-            }
-            line(42,y+7,titles[i],i==nav.focus?252:212,false,169);
-            y+=43;
-        }
-        auto card=[](int y,const char* title,const char* value) {
-            box(197,y,403,69,Panel+3);
-            box(199,y+2,399,65,Panel);
-            line(211,y+7,title,202,false,585);
-            line(211,y+33,value,252,false,585);
+        centre(111,"Sources",250,true);
+        auto choice=[](int y,const char *label,const char *value,bool focus) {
+            rounded(56,y,528,58,focus?Mint:Panel);
+            line(78,y+14,label,250,true,337);
+            line(358,y+14,"<",focus?250:170,true);
+            line(396,y+14,value,250,true,522);
+            line(540,y+14,">",focus?250:170,true);
         };
-        card(103,savedMethod,sources[0]?sources:"Drive information unavailable");
-        card(181,"Wii updates",pc[0]?pc:"Not checked");
-        if(nav.focus==Play) card(259,"Brawl Online",startInfo);
-        else if(!verified || nav.focus==Menus) card(259,"Game files",game[0]?game:"Not checked");
-        else card(259,boot,loader[0]?loader:game);
-        box(197,339,403,38,Mint);
-        line(211,347,hints[nav.focus],252,false,587);
-        const char* status=report[0]?report:homebrewWarning?"Homebrew label pending. Check SD space and files.":
-            nav.focus==UsbTest?"Experimental. Uses the original loader on SD.":
-            usbAutoMiss?"Auto may miss USB. Try USB mode.":action;
-        line(198,389,status,232,false,600);
+        choice(162,"Brawl image",imageChoice,sourceRow==0);
+        choice(232,"Project+ files",packChoice,sourceRow==1);
+        centre(316,action,240);
+        centre(363,sources,196);
+        footer="Up/Down  Row    Left/Right  Change    A Save    B Back";
+    } else if(nav.visible && !nav.advanced) {
+        const bool ready=nav.enabled[Play];
+        const bool focus=nav.focus==Play && ready;
+        rounded(52,119,536,98,focus?Mint+26:Panel+8);
+        rounded(54,121,532,94,focus?Mint:Panel);
+        centre(134,"Play",ready?252:156,true);
+        centre(175,ready?startInfo:action,236);
+        if(nav.enabled[Sources]) row(241,"Sources",savedMethod,nav.focus==Sources,true);
+        row(293,"Options","Game info, updates and more",nav.focus==More,true);
+        if(report[0]) centre(370,report,240);
+        else if(homebrewWarning) centre(370,"Check free space for the Homebrew label.",232);
+        else if(!ready && game[0]) centre(370,game,205);
+        else if(pc[0]) centre(370,pc,205);
         footer="Up / Down   Move       A   Select       HOME / START   Exit";
+    } else if(nav.visible) {
+        static const char *const titles[]={"Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
+        static_assert(sizeof titles/sizeof *titles==PageCount-Summary,"one title per option");
+        centre(98,"Options",248,true);
+        int y=134;
+        for(int i=Summary;i<PageCount;++i) if(nav.enabled[i]) {
+            bool focus=nav.focus==i;
+            rounded(58,y,524,35,focus?Mint:Panel);
+            line(80,y+5,titles[i-Summary],focus?252:214,false,530);
+            if(focus) line(544,y+5,">",252);
+            y+=39;
+        }
+        if(y<=363) centre(375,report[0]?report:nav.focus==Retry?pc:nav.focus==Menus?game:action,222);
+        footer="Up / Down   Move       A   Select       B   Back";
     } else if(nav.reports) {
         centre(105,"Reports",248,true);
         row(150,"Tester reports",consent?"On   /   Select to stop":"Off   /   Select to enable and send",nav.reportRow==0);
