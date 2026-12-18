@@ -209,7 +209,12 @@ static void draw(const char* action,bool done=false) {
             if(focus) line(544,y+5,">",252);
             y+=39;
         }
-        if(y<=363) centre(375,report[0]?report:nav.focus==Retry?pc:nav.focus==Menus?game:action,222);
+        const char *hint=nav.focus==Summary?"View drives and launcher details":
+            nav.focus==Retry?"Check for updates":
+            nav.focus==Reports?"Review optional reports":
+            nav.focus==Menus?"Check for missing menu files":
+            nav.focus==Exit?"Return to Homebrew Channel":"Review test setup";
+        if(y<=363) centre(375,report[0]?report:hint,222);
         footer="Up / Down   Move       A   Select       B   Back";
     } else if(nav.reports) {
         centre(105,"Reports",248,true);
