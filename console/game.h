@@ -39,7 +39,14 @@ static bool upgradeUsbGct() {
     const char *gct="sd:/Project+/RSBE01.GCT",*tmp="sd:/Project+/RSBE01.tmp",*old="sd:/Project+/RSBE01.v30";
     if(!usbAsSd || !matches(gct,oldGct)) return false;
     remove(tmp);
-    if(!writeExact(tmp,usbGct,sizeof usbGct) || !matches(tmp,usbGctSha)) {remove(tmp);return false;}
+    // Same Project+ codes, new driver tail: copy the prefix from the installed file.
+    static Byte fixed[usbGctPrefix+sizeof usbGctTail];
+    FILE *in=fopen(gct,"rb");
+    bool ok=in && fread(fixed,1,usbGctPrefix,in)==usbGctPrefix;
+    if(in) fclose(in);
+    if(!ok) return false;
+    memcpy(fixed+usbGctPrefix,usbGctTail,sizeof usbGctTail);
+    if(!writeExact(tmp,fixed,sizeof fixed) || !matches(tmp,usbGctSha)) {remove(tmp);return false;}
     remove(old);
     if(rename(gct,old)) {remove(tmp);return false;}
     if(rename(tmp,gct)) {rename(old,gct);return false;}

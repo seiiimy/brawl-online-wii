@@ -16,11 +16,13 @@ static uint64_t start;
 static int receive(void* ctx,unsigned char* p,size_t n) {
     if(ticks_to_millisecs(gettime()-start)>24000) return -1;
     int k=net_read(*(int*)ctx,p,n);
+    if(k>0) start=gettime();   // v32: 24 s without data, not 24 s total (1 MiB over slow Wi-Fi)
     return k>0?k:-1;
 }
 static int send(void* ctx,const unsigned char* p,size_t n) {
     if(ticks_to_millisecs(gettime()-start)>24000) return -1;
     int k=net_write(*(int*)ctx,p,n);
+    if(k>0) start=gettime();   // v32: 24 s without data, not 24 s total (1 MiB over slow Wi-Fi)
     return k>0?k:-1;
 }
 static int stage=0;
