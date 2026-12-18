@@ -22,11 +22,22 @@ struct Plan {
     char argv0[48]={},game[16]={},codes[128]={},loader[48]={},where[24]={};
 };
 static Plan plan;
+static bool traceUsb(const Plan& p) {
+#if defined(USB_TRACE_LAB)
+    return !p.imageSD && !strcmp(p.game,"RSBE01") && !strcmp(p.codes,"-codespath=usb:/Project+");
+#else
+    (void)p;
+    return false;
+#endif
+}
+static bool reloadOk(int before,int result,int after) {
+    return before>0 && before<=255 && result>=0 && after==before;
+}
 // Use the existing SD launcher's order. Disc launches have no title ID.
 static const char* argument(const Plan& p,unsigned n) {
     if(!n) return p.argv0;
     if(p.imageSD) return n==1?p.codes:n==2?"-sdmode=1":n==3?p.game:nullptr;
-    return n==1?p.game:n==2?p.codes:nullptr;
+    return n==1?p.game:n==2?p.codes:n==3 && traceUsb(p)?"-debug=1":nullptr;
 }
 // Seimy's integrated USB-only loader (loader_usb.dol from usb-only/scripts/patch_loader.py).
 static const Byte usbLoaderSha[]={0x3f,0x14,0xeb,0x50,0x7e,0x0b,0x23,0x65,0x47,0xa4,0xd2,0x61,0xce,0x63,0x3c,0x7d,
@@ -217,7 +228,26 @@ static void boot(const char *self=nullptr) {
     // Hash before the load: reading the file again afterwards goes through libfat buffers in MEM2
     // and could overwrite the copy at 0x92000000.
     const char *path=self?self:plan.loader;
+    const bool trace=!self && traceUsb(plan);
+    const int entryIOS=IOS_GetVersion();
+    auto mark=[&](const char *label) {
+        if(!trace) return;
+        ui::draw(label);
+        usleep(650000);
+    };
+    if(trace) {
+        if(entryIOS<1 || entryIOS>255) {plan.issue="Invalid entry IOS. Reopen via Homebrew.";return;}
+        mark("01   Checking USB loader");
+    }
     const bool usbLoader=!self && !NO_HANDOFF_TEST && matches(path,usbLoaderSha);
+    if(trace && !usbLoader) {plan.issue="USB loader verification failed.";return;}
+    if(trace) {
+        if(FILE *log=fopen("start-test.txt","a")) {
+            fprintf(log,"v37 stage 02 entryIOS=%d ahb=%08x debug=1 loader verified, reading DOL next\n",entryIOS,ahbValue());
+            fclose(log);
+        }
+        mark("02   Reading USB loader");
+    }
     FILE *f=fopen(path,"rb");
     if(!f) return;
     fseek(f,0,SEEK_END);
@@ -262,22 +292,44 @@ static void boot(const char *self=nullptr) {
     memcpy(booter,appBooter,sizeof appBooter);
     DCFlushRange(booter,sizeof appBooter);
     ICInvalidateRange(booter,sizeof appBooter);
+    mark("03   Loader ready / closing network");
     net_deinit();
+    mark("04   Releasing SD and USB");
     chdir("/");
     fatUnmount("usb:");
     fatUnmount("sd:");
     fatUnmount("card:");
     __io_wiisd.shutdown();
     __io_usbstorage.shutdown();
+    mark("05   Closing controllers");
     WPAD_Flush(0);
     WPAD_Disconnect(0);
     WPAD_Shutdown();
-    VIDEO_SetBlack(true);
-    VIDEO_Flush();
-    VIDEO_WaitVSync();
+    char status[96];
+    if(trace) {
+        snprintf(status,sizeof status,"06   Reloading IOS %d",entryIOS);
+        mark(status);
+    } else {
+        VIDEO_SetBlack(true);
+        VIDEO_Flush();
+        VIDEO_WaitVSync();
+    }
     // libogc's USB storage keeps IOS handles that its shutdown does not close; without the
     // reload loader.dol cannot mount the drive (the launcher's comment on libogc issue #109).
-    IOS_ReloadIOS(IOS_GetVersion());
+    const int result=IOS_ReloadIOS(trace?entryIOS:IOS_GetVersion());
+    if(trace) {
+        const int after=IOS_GetVersion();
+        const bool ok=reloadOk(entryIOS,result,after);
+        snprintf(status,sizeof status,"07   IOS %d -> %d   rc %d   AHB %s",entryIOS,after,result,ahbOpen()?"open":"closed");
+        mark(status);
+        if(!ok) {
+            // FAT and input are already closed. Do not return to the interactive menu.
+            usleep(5000000);
+            SYS_ResetSystem(SYS_RETURNTOMENU,0,0);
+            for(;;) {}
+        }
+        mark("08   Starting Project+ loader");
+    }
     SYS_ResetSystem(SYS_SHUTDOWN,0,0);
     u32 level;
     _CPU_ISR_Disable(level);

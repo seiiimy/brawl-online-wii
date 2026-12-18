@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  CHECK_BUILD: "36"
+  CHECK_BUILD: "37"
 jobs:
   smoke:
     runs-on: ubuntu-24.04
@@ -33,7 +33,7 @@ jobs:
           mkdir -p console/build
           echo 'static const unsigned char channel[32]={};' > console/build/channel.h
           echo "$CHECK_BUILD" > console/build/number
-          sed -i '1i#define START_TEST 1\n#define MANUAL_START 1' console/main.cpp
+          sed -i '1i#define USB_TRACE_LAB 1\n#define START_TEST 1\n#define MANUAL_START 1' console/main.cpp
           cp /tmp/sdk/build/ui_data.h console/build/
           export DEVKITPRO=/tmp/sdk BO_SOURCE=/tmp/sdk
           export BEARSSL_SRC=/tmp/sdk/libs/bearssl BEARSSL_WII=/tmp/sdk/build/wii/libbearssl.a

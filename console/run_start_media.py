@@ -5,6 +5,7 @@ import os, shlex, subprocess, tempfile
 source = Path(__file__).with_name("start.h").read_text(encoding="utf8")
 logic = source[source.index("namespace start {"):source.index("    static u8 *const execute")]
 stub = r"""
+#define USB_TRACE_LAB 1
 #define START_HOST_TEST 0xFFFFFFFFu
 #include <cstdio>
 #include <cstring>
@@ -60,6 +61,8 @@ tests = r"""
 }
 using namespace start;
 int main() {
+    assert(reloadOk(58,0,58) && reloadOk(249,0,249));
+    assert(!reloadOk(58,-1,58) && !reloadOk(58,0,249) && !reloadOk(-1,0,-1));
     files=own=1;
     resolve(false,false,false,true,Auto);
     assert(!plan.issue && !strcmp(plan.game,"-sdmode=1") && !strcmp(plan.codes,"-codespath=sd:/Project+"));
@@ -143,7 +146,8 @@ int main() {
         assert(!strcmp(argument(plan,sdImage?1:2),usb?"-codespath=usb:/Project+":"-codespath=sd:/Project+"));
         if(sdImage) assert(!strcmp(argument(plan,2),"-sdmode=1"));
         assert(!strcmp(argument(plan,sdImage?3:1),"RSBE01"));
-        assert(!argument(plan,sdImage?4:3));
+        if(usb && !sdImage) assert(!strcmp(argument(plan,3),"-debug=1") && !argument(plan,4));
+        else assert(!argument(plan,sdImage?4:3));
     }
     files=own=1;
     resolve(true,false,true,false,Usb,1);

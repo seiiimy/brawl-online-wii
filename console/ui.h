@@ -141,7 +141,7 @@ static void draw(const char* action,bool done=false) {
     int vx=600-widthOf(version,false);
     line(vx<428?428:vx,36,version,238,false,600);
     box(40,88,560,2,Mint+16);
-    const char *footer="Please wait. Keep power on and SD inserted.";
+    const char *footer="Please wait. Keep storage connected.";
     if(percent>=0) {
         bool complete=percent==100;
         centre(113,download?download:"Menu files",245,true);
