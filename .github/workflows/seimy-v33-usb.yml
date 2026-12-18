@@ -1,9 +1,11 @@
-name: Seimy v33 USB selector lab
+name: Seimy USB selector lab
 on:
   push:
     branches: [lab/seimy-v33-usb-selector]
 permissions:
   contents: read
+env:
+  CHECK_BUILD: "34"
 jobs:
   smoke:
     runs-on: ubuntu-24.04
@@ -30,19 +32,20 @@ jobs:
         run: |
           mkdir -p console/build
           echo 'static const unsigned char channel[32]={};' > console/build/channel.h
-          echo 33 > console/build/number
+          echo "$CHECK_BUILD" > console/build/number
           sed -i '1i#define START_TEST 1\n#define MANUAL_START 1' console/main.cpp
           cp /tmp/sdk/build/ui_data.h console/build/
-          export CHECK_BUILD=$(cat console/build/number)
           export DEVKITPRO=/tmp/sdk BO_SOURCE=/tmp/sdk
           export BEARSSL_SRC=/tmp/sdk/libs/bearssl BEARSSL_WII=/tmp/sdk/build/wii/libbearssl.a
           bash console/build.sh
           test -s console/build/boot.dol
-          sha256sum console/build/boot.dol > console/build/boot.sha256
+          (cd console/build && sha256sum boot.dol > boot.sha256 && sha256sum -c boot.sha256)
+          echo "v${CHECK_BUILD} LAB | ${GITHUB_SHA}" > console/build/version.txt
       - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
         with:
-          name: v33-usb-selector-lab
+          name: v${{ env.CHECK_BUILD }}-usb-selector-lab
           path: |
             console/build/boot.dol
             console/build/boot.sha256
+            console/build/version.txt
           retention-days: 7

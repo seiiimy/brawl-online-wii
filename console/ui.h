@@ -137,7 +137,11 @@ static void draw(const char* action,bool done=false) {
     initPalette();
     memset(gray,Page,sizeof gray);
     char version[40];
+#if defined(START_TEST) && defined(MANUAL_START)
+    snprintf(version,sizeof version,"v%u LAB",Build);
+#else
     snprintf(version,sizeof version,"v%u",Build);
+#endif
     line(102,20,"Brawl Online",252,true,425);
     line(103,52,"Project+   /   Wii",197,false,410);
     int vx=600-widthOf(version,false);
