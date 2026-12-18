@@ -1,18 +1,24 @@
 # Wii v35 / Game 4 • Hero and Seimy • USB-only Project+ handoff
 
-**18 December 2026, 22:22 UTC** • Window begins 17 December at 22:22 UTC. GitHub times are UTC. Hardware tests below are in test order. The Wii clock was not used to establish UTC.
+**18 December 2026, 22:24 UTC** • Window begins 17 December at 22:24 UTC. GitHub times are UTC. Hardware tests below are in test order. The Wii clock was not used to establish UTC.
+
+**Live distribution confirmed 22:23:29 UTC.** [Wii v35 / Game 4](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g4-c35) • [Publish Wii 50400949618](https://github.com/seiiimy/brawl-online-wii/actions/runs/50400949618) • [merged source eb15c58](https://github.com/seiiimy/brawl-online-wii/commit/eb15c584507780995f20b1de11c85bb025a25c26). GitHub marked PR #10 merged. All 12 changed console files matched the passing test build inputs. The production workflow signed, published and compared the live bytes. No SD/USB hardware success is inferred from release status.
+
+- Signed app SHA-256 `b72d77b787cbbcc4852f3993a5bbb43c0bdab031ddc2416d48fb92ba3df75fb6`
+- Game 4 SHA-256 `cbabd1853d1354447c2132cdbe39c7564c8025d644331d9d4e41c8d9fe942b1e` unchanged from Check 34
+- Update through Brawl Online for Wii, reopen after an update if prompted. The standalone R47 test does not take this signed update.
 
 **Start here.** On Seimy’s physical Wii without SD, C39 and H41 booted vanilla Brawl. V45 reached a matching eight-byte common2.pac header after changing the driver to expose the FAT32 volume directly. W46 reached a write request. P45 and the reported second v46 test still went black. No physical R47 result or complete USB-only Project+ menu has been confirmed for Seimy. Check the first write caller and native filesystem return path before changing IOS again.
 
-[Review branch](https://github.com/seiiimy/brawl-online-wii/tree/review/hero-v34-seimy-r47-usb) · [Hero’s signed Check 34 / Game 4](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g4-c34) · [Successful publish and live comparison](https://github.com/seiiimy/brawl-online-wii/actions/runs/50379109602)
+[Integration branch](https://github.com/seiiimy/brawl-online-wii/tree/review/hero-v34-seimy-r47-usb) · [Hero’s signed Check 34 / Game 4](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g4-c34) · [Successful publish and live comparison](https://github.com/seiiimy/brawl-online-wii/actions/runs/50379109602)
 
 ## What is integrated
 
-The v35 integration combines Hero’s public v34 with Seimy’s selector through v38 LAB, descended from v33. It retains the signed build tag and same-version repair, integrated loader check, GameCube filtering, independent image and mod choices, USB Homebrew discovery, navigation and diagnostics. The identical media.h fix is present once. Guard checks use bundled() to respect the integrated loader. Hero’s update screen test now drives the new menu, including repair, cancel and report paths. The lab-only GitHub Actions workflow is excluded. No release inputs under gameplay or signing workflow changes.
+The v35 release combines Hero’s public v34 with Seimy’s selector through v38 LAB, descended from v33. It retains the signed build tag and same-version repair, integrated loader check, GameCube filtering, independent image and mod choices, USB Homebrew discovery, navigation and diagnostics. The identical media.h fix is present once. Guard checks use bundled() to respect the integrated loader. Hero’s update screen test now drives the new menu, including repair, cancel and report paths. The lab-only GitHub Actions workflow is excluded. No release inputs under gameplay or signing workflow changes.
 
-R47 is a separate experimental driver reproduction under [usb-only/lab-r47](usb-only/lab-r47). It is deliberately isolated from automatic delivery. The integrated launcher does not silently install it. Check 34 and lab 34 are different builds. R47 is a standalone Homebrew test, not a public update number. The signed publisher assigns status()+1. Public v34 is the baseline. Confirm the v35 publication through the release workflow before calling it live.
+R47 is a separate experimental driver reproduction under [usb-only/lab-r47](usb-only/lab-r47). It is deliberately isolated from automatic delivery. The integrated launcher does not silently install it. Check 34 and lab 34 are different builds. R47 is a standalone Homebrew test, not a public update number. The signed publisher assigns status()+1. Public v34 is the baseline. The live comparison above confirms v35.
 
-### v35 integration on 18 December, 22:10–22:22 UTC
+### v35 integration on 18 December, 22:10–22:24 UTC
 
 - [PR #10](https://github.com/seiiimy/brawl-online-wii/pull/10) brings both source histories together. Hero's integrated-loader check and Seimy's bundled() use the same loader path. The active USB mount skips legacy SD recovery. The missing-drive screen now mentions USB and SD.
 - Fixed two integration issues before distribution. The old host UI test extracted a removed enum and expected the old button order. It now reads navigation.h, tests both controller paths, and covers mixed cancellation and source saving. Moved selector includes beyond the updater transaction so its isolated build remains warning-clean under -Werror.
