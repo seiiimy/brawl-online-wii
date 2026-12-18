@@ -6,21 +6,25 @@ from pathlib import Path
 
 src=Path(__file__).with_name("main.cpp").read_text(encoding="utf8")
 cloud=src[src.index("static void linkError("):src.index("static bool sendDiagnostic(")]
-screen=src[src.index("static bool checkScreen("):src.index("int main()")]
+screen=src[src.index("static bool checkScreen("):src.index("int main(")]
 stubs=r"""
 #include <stdio.h>
 #include <string.h>
 #include <assert.h>
+#include <initializer_list>
 using Byte=unsigned char;
-unsigned Build=10,mode=0,buttons[6],indexKey=0,reports=0,lan=0;
+unsigned Build=10,mode=0,buttons[20],indexKey=0,reports=0,lan=0;
 const char *menuIssue=nullptr,*sdHint=nullptr;
 bool offerSd=false,offerUsb=false;
 Byte reply[64]={},channel[32]={};
 namespace bench { struct Metrics {unsigned count=120,savePeak=0,loadPeak=0,failures=0;}; }
 namespace media { enum { None }; int sdState=0; }
+""" + Path(__file__).with_name("navigation.h").read_text(encoding="utf8").replace("#pragma once","") + r"""
 namespace ui {
-""" + (lambda ui:ui[ui.index("enum PageId"):ui.index("static int percent")])(
-    Path(__file__).with_name("ui.h").read_text(encoding="utf8")) + r"""
+Navigation nav;
+bool choosing=false;
+int sourceRow=0;
+const char *imageChoice="",*packChoice="";
 
 bool details,allowDetails,verified,usbAutoMiss,refresh,restart,consent=true;
 char game[100],pc[100],sources[96],report[96],startInfo[100];
@@ -31,7 +35,7 @@ void note(bool g,const char *s){snprintf(g?game:pc,100,"%s",s);}
 }
 namespace guard {
 const char *app="app",*backup="backup",*fixed="";
-bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6;}
+bool stock(){return true;} bool absent(const char* p){return p==backup || mode==6 || mode==15;}
 bool install(){assert(mode==8);return false;} bool recover(){return mode==5;}
 }
 namespace sdlaunch {int writes=0,usbWrites=0;bool install(bool usb=false){if(usb){assert(mode==13);++usbWrites;return true;}assert(mode==7);++writes;return true;}}
@@ -66,9 +70,19 @@ int restores=0;
 bool restore(Action a){assert(mode==11 && a==RestoreLoader); ++restores; return true;}
 }
 playcheck::Result play;
-struct { bool stillReadable() const { return true; } } usbInfo;   // v28: USB image recheck on A
+struct { bool stillReadable() const { return true; } } usbInfo,sdInfo;   // v28: USB image recheck on A
+bool usbAsSd=false,activeVerified=false,usingActive=true;
+bool bundled(){return mode==15;}
+namespace usbapps { struct List { void scan(const char*){} const char *show(int){return "USB";} }; }
+namespace sources {
+struct Pair {int image=0,pack=0;};
+const char *name(int x){return x?"USB":"Auto";}
+int turn(int x,bool right,bool pack){return (x+(right?1:3))%(pack?3:4);}
+}
+sources::Pair chosen;
+namespace sources { bool save(Pair p){chosen=p;return true;} }
 namespace start {
-struct Plan {const char *issue="Not checked"; char loader[48]="sd:/apps/project+/loader.dol",game[16]="-sdmode=1";};
+struct Plan {bool imageSD=false;const char *issue="Not checked"; char loader[48]="sd:/apps/project+/loader.dol",game[16]="-sdmode=1";};
 Plan plan; int boots=0;
 int relaunches=0;
 void boot(const char *self=nullptr){if(self){assert(!strcmp(self,"sd:/apps/brawl-wii-check/boot.dol"));++relaunches;return;}assert(mode==14 && !plan.issue);++boots;}
@@ -83,11 +97,11 @@ void findMedia(){
 const char *checkMenus(){return nullptr;}
 void syncLab(const bench::Metrics&,bool=false){++lan;}
 void sendDiagnostic(const bench::Metrics&,unsigned){++reports;}
-enum {WPAD_BUTTON_UP=128, WPAD_BUTTON_DOWN=256, PAD_BUTTON_UP=128,PAD_BUTTON_DOWN=256,WPAD_BUTTON_HOME=1,WPAD_BUTTON_MINUS=2,WPAD_BUTTON_PLUS=4,WPAD_BUTTON_A=8,
+enum {WPAD_BUTTON_LEFT=512,WPAD_BUTTON_RIGHT=1024,PAD_BUTTON_LEFT=512,PAD_BUTTON_RIGHT=1024,WPAD_BUTTON_UP=128, WPAD_BUTTON_DOWN=256, PAD_BUTTON_UP=128,PAD_BUTTON_DOWN=256,WPAD_BUTTON_HOME=1,WPAD_BUTTON_MINUS=2,WPAD_BUTTON_PLUS=4,WPAD_BUTTON_A=8,
 WPAD_BUTTON_B=16,WPAD_BUTTON_1=32,WPAD_BUTTON_2=64,PAD_BUTTON_START=1,
 PAD_TRIGGER_L=2,PAD_TRIGGER_Z=4,PAD_BUTTON_A=8,PAD_BUTTON_B=16,PAD_BUTTON_X=32,PAD_BUTTON_Y=64};
 void VIDEO_WaitVSync(){} void WPAD_ScanPads(){} void PAD_ScanPads(){}
-unsigned WPAD_ButtonsDown(int){assert(indexKey<6);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
+unsigned WPAD_ButtonsDown(int){assert(indexKey<20);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
 unsigned PAD_ButtonsDown(int){unsigned k=buttons[indexKey++];return ((k>>8)&255)|((k>>9)&768);}
 """
 tests=r"""
@@ -96,14 +110,25 @@ static bool run(unsigned state,unsigned a,unsigned b=1,unsigned c=1,bool first=f
     ui::restart=false;
     return checkScreen(true,{},first);
 }
+static bool sequence(unsigned state,std::initializer_list<unsigned> keys) {
+    mode=state;indexKey=0;
+    assert(keys.size()<20);
+    unsigned i=0;
+    for(auto key:keys) buttons[i++]=key;
+    buttons[i]=1;
+    ui::restart=false;
+    return checkScreen(true,{},false);
+}
 int main(){
+    constexpr unsigned D=1u<<16,U=128,A=8,B=16,GA=8<<8,GU=128<<8,GD=1u<<17;
+    // With Play disabled the home screen starts on Sources. Down, A opens Options.
     assert(run(0,2,1,1,true) && reports==1 && strstr(ui::pc,"current"));
     assert(run(1,2<<8) && ui::verified && strstr(ui::pc,"unavailable"));
     assert(run(4,2) && ui::verified && strstr(ui::pc,"offline"));
     assert(!run(3,1) && strstr(ui::pc,"failed") && ui::verified);
     assert(!run(2,2) && ui::restart && !ui::refresh && start::relaunches==1); // v30: restarts itself after a self-update
     assert(run(0,4,2)); // Check 19: + / Z no longer opens the launcher swap
-    assert(!run(0,16,2)); // report settings
+    assert(!sequence(0,{D,A,D,D,A,2})); // report settings
     assert(!run(0,64,2)); // repair confirmation
     assert(run(0,64,16,2)); // after cancellation
     assert(run(0,32,16,2) && !ui::details);
@@ -116,13 +141,14 @@ int main(){
     assert(run(0,16,8|16,2)); // no report opt-in
     assert(!run(2,16,8) && !strstr(ui::controls,"Reports"));
     assert(!run(0,4,1) && !strstr(ui::action,"Back up"));
-    assert(!run(0,16,1) && strstr(ui::controls,"Back"));
+    assert(!sequence(0,{D,A,D,D,A}) && strstr(ui::controls,"Back"));
     assert(!run(0,64,1) && strstr(ui::controls,"Cancel"));
     indexKey=0;buttons[0]=1;
     assert(!checkScreen(false,{},false) && !strstr(ui::controls,"Reports") && strstr(ui::action,"SD"));
     assert(reports==1 && lan==0);
     assert(!run(5,1,1,1,true) && strstr(ui::guardHint,"restored"));
-    assert(!run(6,1) && strstr(ui::guardHint,"missing") && strstr(ui::action,"before Play"));
+    assert(!run(6,1) && strstr(ui::guardHint,"apps/project+") && strstr(ui::action,"loader.dol"));
+    assert(!run(15,1) && (!ui::guardHint || !strstr(ui::guardHint,"apps/project+")));
     assert(!run(8,4,8,1) && !strstr(ui::action,"Back up")); // guard::install is never reached
     assert(!run(9,1) && strstr(ui::action,"update error"));
     assert(!run(10,1) && strstr(ui::guardHint,"loader.dol") && strstr(ui::action,"Game info"));
@@ -130,34 +156,32 @@ int main(){
     assert(!run(11,32,8,8|16) && !playcheck::restores);
     assert(!run(12,32<<8,8<<8,1) && strstr(ui::action,"Back up") && !playcheck::restores);
     assert(!run(11,32,8,8) && playcheck::restores==1 && !ui::refresh && !ui::allowDetails);
-    assert(!run(0,8,1) && ui::details);
-    assert(run(0,1<<16,8,1));
-    assert(run(0,1<<17,8<<8));
-    assert(!run(0,128,1<<18,8) && indexKey==3);
-    assert(!run(0,128,8,1) && indexKey==2);
+    assert(!run(0,A,1) && ui::choosing && !ui::details);
+    assert(!sequence(0,{A,B}) && !ui::choosing && !start::boots);
+    assert(!sequence(0,{D,A,A}) && ui::details);
+    assert(sequence(0,{D,A,D,A}));
+    assert(sequence(0,{GD,GA,GD,GA}));
+    assert(!sequence(0,{U,A,U,A}) && indexKey==4); // Exit
+    assert(!sequence(0,{GU,GA,GU,GA}) && indexKey==4);
     assert(!sdlaunch::writes);
-    assert(!run(7,128,128,8) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
-    assert(!run(7,8,1) && ui::details && sdlaunch::writes==1);
-    assert(!run(0,128<<8,8<<8) && indexKey==2);
-    assert(!run(0,32,4) && ui::details); // Check 19: + / Z ignored in Game info
-    assert(!run(0,128,16,1) && ui::nav.focus==ui::Summary);
-    assert(!run(0,128,128,8) && strstr(ui::action,"Restore"));
-    assert(!run(0,1<<16,1<<16,8) && strstr(ui::controls,"Back"));
-    assert(!run(13,128,128,8) && !sdlaunch::usbWrites);
-    buttons[4]=8;buttons[5]=1;indexKey=0;
-    buttons[3]=8|16;
-    assert(!checkScreen(true,{},false) && !sdlaunch::usbWrites);
-    buttons[3]=8<<8;buttons[4]=1;indexKey=0;
-    assert(!checkScreen(true,{},false) && sdlaunch::usbWrites==1 && strstr(ui::action,"Brawl USB Play"));
+    assert(!sequence(7,{D,A,U,U,A}) && sdlaunch::writes==1 && strstr(ui::action,"SD Test"));
+    assert(!run(7,A,1) && ui::choosing && sdlaunch::writes==1);
+    assert(!run(0,32,4) && ui::details);
+    assert(!run(0,U,B,1) && ui::nav.focus==ui::Sources);
+    assert(!sequence(0,{D,A,U,U,A}) && strstr(ui::action,"Restore"));
+    assert(!sequence(0,{D,A,D,D,A}) && strstr(ui::controls,"Back"));
+    assert(!sequence(13,{D,A,U,U,A}) && !sdlaunch::usbWrites);
+    assert(!sequence(13,{D,A,U,U,A,A|B}) && !sdlaunch::usbWrites);
+    assert(!sequence(13,{D,A,U,U,A,GA}) && sdlaunch::usbWrites==1 && strstr(ui::action,"Brawl USB Play"));
     unsigned before=reports;
-    assert(!run(0,16,1<<16,8) && reports==before+1);
-    assert(!run(0,16<<8,1<<17,8<<8) && reports==before+2);
-    assert(!run(0,16,128,8) && reports==before+3);
+    assert(!sequence(0,{D,A,D,D,A,D,A}) && reports==before+1);
+    assert(!sequence(0,{GD,GA,GD,GD,GA,GD,GA}) && reports==before+2);
+    assert(!sequence(0,{D,A,D,D,A,U,A}) && reports==before+3);
     assert(!run(0,(1<<16)|8,1) && !ui::details);
     assert(!run(0,1) && !updateIssue && strstr(ui::action,"loader.dol")); // Check 23: Start says why it is not offered
     // Check 23: Start is the first row when Project+ is ready; A runs it directly.
-    assert(!run(14,1) && ui::nav.focus==ui::Play && strstr(ui::action,"Start"));
-    assert(!run(14,1<<16,1) && ui::nav.focus==ui::Summary && !start::boots);
+    assert(!run(14,1) && ui::nav.focus==ui::Play && strstr(ui::action,"Play"));
+    assert(!run(14,1<<16,1) && ui::nav.focus==ui::Sources && !start::boots);
     assert(!run(14,8,1) && start::boots==1 && strstr(ui::action,"Start failed"));
     assert(!run(14,8<<8,1) && start::boots==2);
     assert(!run(14,128,16,1) && ui::nav.focus==ui::Play && !ui::nav.reports);
