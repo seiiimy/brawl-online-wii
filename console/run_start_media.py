@@ -5,6 +5,7 @@ import os, shlex, subprocess, tempfile
 source = Path(__file__).with_name("start.h").read_text(encoding="utf8")
 logic = source[source.index("namespace start {"):source.index("    static u8 *const execute")]
 stub = r"""
+#define USB_TRACE_LAB 1
 #define START_HOST_TEST 0xFFFFFFFFu
 #include <cstdio>
 #include <cstring>
@@ -18,6 +19,8 @@ typedef unsigned char Byte;
 #endif
 // Bits 1, 2 and 4 represent the local sd, usb and card mounts.
 static bool extraRegion;
+static bool usbMatch=true, usbApp=false;
+static bool matches(const char *,const Byte *) { return usbMatch; }
 static int files, own, bad, absent, tiny, transfers, empty;
 static const char *broken;
 static const char *meta;
@@ -27,6 +30,7 @@ static int device(const char *p) {
 struct FakeStat { int st_mode,st_size; };
 static int lookup(const char *p, FakeStat *st) {
     int d=device(p);
+    if(d==1 && !usbApp && strstr(p,"apps/project+/boot.dol")) return -1;
     if(!(files&d) || (strstr(p,"brawl-wii-check") && !(own&d))) return -1;
     if(!extraRegion && strstr(p,".gct") && !strstr(p,"RSBE01")) return -1;
     if((absent&d) && strstr(p,"common2.pac")) return -1;
@@ -57,6 +61,17 @@ tests = r"""
 }
 using namespace start;
 int main() {
+    static unsigned char dol[0x1fbd70+15];
+    auto path=dol+0x1fbd70;
+    assert(!routeUsbLog(dol,sizeof dol));
+    memcpy(path,"sd:/debug.txt",14);
+    path[14]=123;
+    assert(!routeUsbLog(dol,sizeof dol-2));
+    assert(routeUsbLog(dol,sizeof dol));
+    assert(!memcmp(path,"usb1:/A38.log",14) && path[14]==123);
+    assert(!routeUsbLog(dol,sizeof dol));
+    assert(reloadOk(58,0,58) && reloadOk(249,0,249));
+    assert(!reloadOk(58,-1,58) && !reloadOk(58,0,249) && !reloadOk(-1,0,-1));
     files=own=1;
     resolve(false,false,false,true,Auto);
     assert(!plan.issue && !strcmp(plan.game,"-sdmode=1") && !strcmp(plan.codes,"-codespath=sd:/Project+"));
@@ -118,6 +133,42 @@ int main() {
     resolve(true,true,true,false,Auto);
     assert(!plan.issue && !strcmp(plan.loader,"card:/apps/project+/loader.dol"));
     assert(!strcmp(plan.gct,"sd:/custom/RSBE01.gct"));
+    usbApp=true;
+    resolve(true,true,true,false,Usb);
+    assert(!plan.issue && !strcmp(plan.loader,"sd:/apps/project+/loader.dol"));
+    assert(!strcmp(plan.gct,"sd:/custom/RSBE01.gct"));
+    meta="<arg>codespath=sd:/project+</arg>";
+    resolve(true,true,true,false,Usb);
+    assert(!plan.issue && !strcmp(plan.codes,"-codespath=usb:/Project+"));
+    usbMatch=false;
+    resolve(true,false,true,false,Usb);
+    assert(plan.issue && !plan.loader[0]);
+    usbMatch=true;
+    bad=absent=tiny=empty=0;
+    for(bool mapped:{true,false}) for(bool usb:{true,false}) for(bool sdImage:{true,false}) {
+        files=own=mapped?5:3;
+        resolve(mapped,mapped,true,false,sdImage?SdImage:Usb,usb);
+        assert(!plan.issue && plan.imageSD==sdImage && !strcmp(plan.game,"RSBE01"));
+        assert(device(plan.loader)==(mapped?(usb?1:4):(usb?2:1)));
+        assert(device(plan.gct)==device(plan.loader) && device(plan.pac)==device(plan.loader));
+        assert(device(argument(plan,0))==(usb?2:1));
+        assert(!strcmp(argument(plan,sdImage?1:2),usb?"-codespath=usb:/Project+":"-codespath=sd:/Project+"));
+        if(sdImage) assert(!strcmp(argument(plan,2),"-sdmode=1"));
+        assert(!strcmp(argument(plan,sdImage?3:1),"RSBE01"));
+        if(usb && !sdImage) assert(!strcmp(argument(plan,3),"-bootios=249") &&
+            !strcmp(argument(plan,4),"-debug=1") && !argument(plan,5));
+        else assert(!argument(plan,sdImage?4:3));
+    }
+    files=own=1;
+    resolve(true,false,true,false,Usb,1);
+    assert(!plan.issue);
+    resolve(true,false,true,false,Usb,0);
+    assert(plan.issue);
+    resolve(false,false,true,false,SdImage,0);
+    assert(!plan.issue);
+    resolve(false,false,false,true,SdImage,0);
+    assert(plan.issue);
+    puts("PASS: independent SD/USB image and loader, remaps, no fallback");
     puts("PASS: SD, USB, blank SD, legacy paths, fallback, missing/tiny files, read failures and pre-transfer recheck");
 }
 """

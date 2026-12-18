@@ -60,7 +60,8 @@ static bool compatible() {
     if(exists("sd:/apps/brawl-wii-check/loader.dol"))
         return (usbAsSd?(matches("sd:/Project+/RSBE01.GCT",usbCode) || matches("sd:/Project+/RSBE01.GCT",usbGctSha)):
                 matches("sd:/Project+/RSBE01.GCT",code)) && integratedLoader(usbAsSd);
-    return usbAsSd ? (matches("sd:/apps/project+/boot.dol",usbBoot) && matches("sd:/Project+/RSBE01.GCT",usbCode)) :
+    return usbAsSd ? (matches("sd:/apps/project+/boot.dol",usbBoot) &&
+                      (matches("sd:/Project+/RSBE01.GCT",usbCode) || matches("sd:/Project+/RSBE01.GCT",usbGctSha))) :
                      ((matches("sd:/apps/project+/boot.dol",boot) || matches("sd:/apps/project+/boot.dol",guard::fixed)) &&
                       matches("sd:/Project+/RSBE01.GCT",code));
 }
