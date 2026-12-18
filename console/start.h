@@ -9,6 +9,10 @@
 #include <ogc/machine/processor.h>
 #include <sdcard/wiisd_io.h>
 #include "app_booter.h"
+#include "usb_handoff.h"
+#ifndef NO_HANDOFF_TEST
+#define NO_HANDOFF_TEST 0
+#endif
 extern "C" void __exception_closeall(void) __attribute__((weak));
 namespace start {
 struct Plan {
@@ -17,6 +21,9 @@ struct Plan {
     char argv0[48]={},game[16]={},codes[128]={},loader[48]={},where[24]={};
 };
 static Plan plan;
+// Seimy's integrated USB-only loader (loader_usb.dol from usb-only/scripts/patch_loader.py).
+static const Byte usbLoaderSha[]={0x3f,0x14,0xeb,0x50,0x7e,0x0b,0x23,0x65,0x47,0xa4,0xd2,0x61,0xce,0x63,0x3c,0x7d,
+    0x61,0xac,0x35,0x8b,0xec,0x48,0x6c,0x5b,0x4c,0x20,0x3d,0x37,0x16,0xfa,0x3c,0xc4};
 // This app mounts the physical SD as "sd:" (or "card:" when USB holds the app), and the
 // physical USB as "usb:" (or "sd:" on a USB-only setup).
 static const char *mountFor(bool usb,bool usbAsSd,bool cardMoved) {
@@ -175,25 +182,44 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
     }
 }
 // Libogc's __argv layout (gctypes/ogc/system.h): magic, commandLine, length, argc, argv, endARGV.
-static void boot() {
+// boot(): run Project+'s loader.dol for Start. boot(self): restart this app's own boot.dol after
+// a self-update (argv[0] only), so the player never has to exit and reopen it.
+static void boot(const char *self=nullptr) {
     // Media can change while Start is on screen. Fail before touching IOS.
-    if(plan.issue) return;
-    plan.issue=readIssue(plan.loader,plan.gct,plan.pac);
-    if(plan.issue) return;
+    if(!self && plan.issue) return;
+    if(!self) plan.issue=readIssue(plan.loader,plan.gct,plan.pac);
+    if(!self && plan.issue) return;
     static u8 *const execute=(u8*)0x92000000,*const booter=(u8*)0x93000000,*const args=(u8*)0x93200000;
-    FILE *f=fopen(plan.loader,"rb");
+    // Hash before the load: reading the file again afterwards goes through libfat buffers in MEM2
+    // and could overwrite the copy at 0x92000000.
+    const char *path=self?self:plan.loader;
+    const bool usbLoader=!self && !NO_HANDOFF_TEST && matches(path,usbLoaderSha);
+    FILE *f=fopen(path,"rb");
     if(!f) return;
     fseek(f,0,SEEK_END);
     long size=ftell(f);
     fseek(f,0,SEEK_SET);
     if(size<=256 || size>0x1000000 || fread(execute,1,size,f)!=size_t(size)) {fclose(f);return;}
     fclose(f);
+    // v30: the USB-only loader (Seimy's integrated loader_usb.dol) handed the game a stale or -1
+    // USB fd on real Wiis (Brawl from USB WBFS, crash 800264EC DAR 20). Replace its fd hand-off
+    // with usb-only/handoff/handoff.c: keep a fd only if it answers UMS_GET_CAPACITY.
+    if(usbLoader) {
+        const unsigned data0=0x80CC4100u-0x1C4200u,code=0x80CF9D2Cu,call=0x80CF97DCu,store=0x80CF9C9Cu;
+        u32 *callWord=(u32*)(execute+(call-data0));
+        if(*callWord==(0x48000001u|((store-call)&0x03FFFFFCu)) && size_t(size)>code-data0+sizeof usbHandoff) {
+            memcpy(execute+(code-data0),usbHandoff,sizeof usbHandoff);
+            *callWord=0x48000001u|((code+usbHandoffEntry-call)&0x03FFFFFCu);
+        }
+    }
     DCFlushRange(execute,size);
     struct __argv *a=(struct __argv*)args;
     memset(a,0,sizeof *a);
     char *cmd=(char*)args+sizeof *a;
     int length=0,argc=0;
     for(const char *s:{(const char*)plan.argv0,(const char*)plan.game,(const char*)plan.codes}) {
+        if(self) s=argc?nullptr:self;
+        if(!s) break;
         size_t n=strlen(s);
         memcpy(cmd+length,s,n+1);
         length+=n+1;

@@ -68,7 +68,8 @@ struct { bool stillReadable() const { return true; } } usbInfo;   // v28: USB im
 namespace start {
 struct Plan {const char *issue="Not checked"; char loader[48]="sd:/apps/project+/loader.dol",game[16]="-sdmode=1";};
 Plan plan; int boots=0;
-void boot(){assert(mode==14 && !plan.issue);++boots;}
+int relaunches=0;
+void boot(const char *self=nullptr){if(self){assert(!strcmp(self,"sd:/apps/brawl-wii-check/boot.dol"));++relaunches;return;}assert(mode==14 && !plan.issue);++boots;}
 }
 void findMedia(){
     ui::sources[0]=1; offerSd=mode==7; offerUsb=mode==13;
@@ -98,7 +99,7 @@ int main(){
     assert(run(1,2<<8) && ui::verified && strstr(ui::pc,"unavailable"));
     assert(run(4,2) && ui::verified && strstr(ui::pc,"offline"));
     assert(!run(3,1) && strstr(ui::pc,"failed") && ui::verified);
-    assert(!run(2,2) && ui::restart && !ui::refresh);
+    assert(!run(2,2) && ui::restart && !ui::refresh && start::relaunches==1); // v30: restarts itself after a self-update
     assert(run(0,4,2)); // Check 19: + / Z no longer opens the launcher swap
     assert(!run(0,16,2)); // report settings
     assert(!run(0,64,2)); // repair confirmation

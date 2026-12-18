@@ -403,6 +403,17 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
 #ifndef START_TEST
         if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
 #endif
+#ifdef START_TEST
+        // Lab build: "relaunch.test" on the card stands in for a finished self-update.
+        if(first && exists("relaunch.test") && !remove("relaunch.test")) {ui::restart=true;updateIssue=nullptr;}
+#endif
+        // v30: after a verified self-update, restart into the new build at once (same
+        // app_booter path as Start) instead of asking the player to exit and reopen.
+        if(ui::restart && !updateIssue) {
+            ui::draw("Updated. Restarting Brawl Online for Wii...");
+            start::boot("sd:/apps/brawl-wii-check/boot.dol");   // the app's own drive is "sd:" here
+            // Only returns if boot.dol could not be read: keep the old reopen message.
+        }
     } else {
         ui::note(false,"No Brawl Online for Wii folder on the SD card.");
         ui::note(true,"Offline only.");

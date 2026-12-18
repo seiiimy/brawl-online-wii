@@ -10,6 +10,7 @@ stub = r"""
 #include <cstring>
 #include <cassert>
 #include <initializer_list>
+typedef unsigned char Byte;
 #ifdef _WIN32
 #define strncasecmp _strnicmp
 #else
