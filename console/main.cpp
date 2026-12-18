@@ -389,6 +389,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         if(first && guard::recover()) ui::guardHint="Original launcher restored. Recheck with - / L.";
         else if(guard::absent(guard::app))
             ui::guardHint="Launcher missing. Check boot.dol on SD.";
+        if(first && upgradeUsbGct()) ui::note(true,"USB driver updated.");
         menuIssue=checkMenus();
         if(m.failures) ui::note(false,"Timing test failed. Restart Wii.");
 #ifdef START_TEST

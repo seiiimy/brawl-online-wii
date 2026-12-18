@@ -136,16 +136,33 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
         g_vec[1].len = 4;
         g_vec[2].base = g_bounce;
         g_vec[2].len = n * SECT;
+        /* d2x's ehcmodule answers UMS_READ/WRITE_SECTORS with !USBStorage_*_Sectors(): 0 on
+         * success, 1 on a failed transfer (source/ehci-module/loop.c), negative only for IPC
+         * errors. Until v31 only r < 0 counted as an error, so a failed read (likelier while
+         * the cIOS streams Brawl from the same drive) was used as data: Project+ missed its
+         * common2.pac and Brawl crashed at 800264EC. Any nonzero result fails; reads are
+         * retried twice with the vectors rebuilt; writes are never retried. */
         if (write) {
             copy(g_bounce, buf + ok * SECT, n * SECT);
             dc_flush(g_bounce, n * SECT);
             r = IOS_Ioctlv(g_fd, UMS_WRITE, 3, 0, g_vec);
         } else {
-            dc_flush(g_bounce, n * SECT);
-            r = IOS_Ioctlv(g_fd, UMS_READ, 2, 1, g_vec);
-            dc_inval(g_bounce, n * SECT);
+            u32 tries = 0;
+            do {
+                g_arg[8] = block + ok;
+                g_arg[12] = n;
+                g_vec[0].base = &g_arg[8];
+                g_vec[0].len = 4;
+                g_vec[1].base = &g_arg[12];
+                g_vec[1].len = 4;
+                g_vec[2].base = g_bounce;
+                g_vec[2].len = n * SECT;
+                dc_flush(g_bounce, n * SECT);
+                r = IOS_Ioctlv(g_fd, UMS_READ, 2, 1, g_vec);
+                dc_inval(g_bounce, n * SECT);
+            } while (r != 0 && ++tries < 3);
         }
-        if (r < 0) {
+        if (r != 0) {
             OSReport(msg_io, write ? "write" : "read", r, block + ok);
             if (done)
                 *done = ok;

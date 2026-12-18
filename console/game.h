@@ -22,6 +22,7 @@ static bool matches(const char* file,const Byte* expected) {
     return ok && !memcmp(digest,expected,32);
 }
 #include "launcher_pins.h"
+#include "usb_gct.h"
 static bool integratedLoader(bool usb) {
     // Project+ 3.2.1 loader.dol (sdlaunch::loaderHash).
     static const Byte loader321[]={0x2e,0x03,0xaf,0xac,0x0c,0x83,0x28,0x96,0x60,0xf6,0xd3,0xc2,0x5b,0xa3,0x2b,0x1f,
@@ -29,13 +30,29 @@ static bool integratedLoader(bool usb) {
     static const Byte usbLoader[]={0x3f,0x14,0xeb,0x50,0x7e,0x0b,0x23,0x65,0x47,0xa4,0xd2,0x61,0xce,0x63,0x3c,0x7d,0x61,0xac,0x35,0x8b,0xec,0x48,0x6c,0x5b,0x4c,0x20,0x3d,0x37,0x16,0xfa,0x3c,0xc4};
     return matches("sd:/apps/brawl-wii-check/loader.dol",usb?usbLoader:loader321);
 }
+// v31: replace the USB-only package's RSBE01.GCT (USB driver that accepted failed d2x sector reads)
+// with the fixed one, only when the file is exactly the old package GCT. Writes a temp copy, checks
+// it, keeps the old file as RSBE01.v30, then renames. Returns true when the fixed GCT is in place.
+static bool upgradeUsbGct() {
+    static const Byte oldGct[]={0x3e,0x66,0xdc,0xbd,0x86,0x68,0xf0,0x18,0x39,0x07,0x3d,0x32,0x89,0x0c,0x21,0xbb,
+        0x81,0xf2,0x9b,0x90,0x84,0x07,0x7b,0xb1,0x86,0x29,0xca,0xd4,0xf9,0xa5,0x20,0x34};
+    const char *gct="sd:/Project+/RSBE01.GCT",*tmp="sd:/Project+/RSBE01.tmp",*old="sd:/Project+/RSBE01.v30";
+    if(!usbAsSd || !matches(gct,oldGct)) return false;
+    remove(tmp);
+    if(!writeExact(tmp,usbGct,sizeof usbGct) || !matches(tmp,usbGctSha)) {remove(tmp);return false;}
+    remove(old);
+    if(rename(gct,old)) {remove(tmp);return false;}
+    if(rename(tmp,gct)) {rename(old,gct);return false;}
+    return matches(gct,usbGctSha);
+}
 static bool compatible() {
     static const Byte boot[]={204,244,43,153,220,45,37,183,177,136,134,195,132,52,65,196,168,254,210,39,36,76,192,226,134,12,205,208,135,77,78,8}, code[]={189,62,207,243,31,110,68,233,77,25,29,216,214,228,234,140,21,115,98,52,240,56,135,43,96,189,247,200,29,191,229,37};
     static const Byte usbBoot[]={35,126,135,237,47,183,123,195,115,116,128,209,159,135,116,67,32,10,213,69,189,156,45,147,24,199,84,247,88,223,93,60}, usbCode[]={62,102,220,189,134,104,240,24,57,7,61,50,137,12,33,187,129,242,155,144,132,7,123,177,134,41,202,212,249,165,32,52};
     if(exists("sd:/Project+/NETPLAY.GCT") || exists("sd:/Project+/pf/plugins/bo-test.bin")) return false;
     // A bundled loader wins at launch, so never validate it via an unrelated boot.dol.
     if(exists("sd:/apps/brawl-wii-check/loader.dol"))
-        return matches("sd:/Project+/RSBE01.GCT",usbAsSd?usbCode:code) && integratedLoader(usbAsSd);
+        return (usbAsSd?(matches("sd:/Project+/RSBE01.GCT",usbCode) || matches("sd:/Project+/RSBE01.GCT",usbGctSha)):
+                matches("sd:/Project+/RSBE01.GCT",code)) && integratedLoader(usbAsSd);
     return usbAsSd ? (matches("sd:/apps/project+/boot.dol",usbBoot) && matches("sd:/Project+/RSBE01.GCT",usbCode)) :
                      ((matches("sd:/apps/project+/boot.dol",boot) || matches("sd:/apps/project+/boot.dol",guard::fixed)) &&
                       matches("sd:/Project+/RSBE01.GCT",code));
