@@ -131,6 +131,30 @@ int main() {
     usbMatch=false;
     resolve(true,false,true,false,Usb);
     assert(plan.issue && !plan.loader[0]);
+    usbMatch=true;
+    bad=absent=tiny=empty=0;
+    for(bool mapped:{true,false}) for(bool usb:{true,false}) for(bool sdImage:{true,false}) {
+        files=own=mapped?5:3;
+        resolve(mapped,mapped,true,false,sdImage?SdImage:Usb,usb);
+        assert(!plan.issue && plan.imageSD==sdImage && !strcmp(plan.game,"RSBE01"));
+        assert(device(plan.loader)==(mapped?(usb?1:4):(usb?2:1)));
+        assert(device(plan.gct)==device(plan.loader) && device(plan.pac)==device(plan.loader));
+        assert(device(argument(plan,0))==(usb?2:1));
+        assert(!strcmp(argument(plan,sdImage?1:2),usb?"-codespath=usb:/Project+":"-codespath=sd:/Project+"));
+        if(sdImage) assert(!strcmp(argument(plan,2),"-sdmode=1"));
+        assert(!strcmp(argument(plan,sdImage?3:1),"RSBE01"));
+        assert(!argument(plan,sdImage?4:3));
+    }
+    files=own=1;
+    resolve(true,false,true,false,Usb,1);
+    assert(!plan.issue);
+    resolve(true,false,true,false,Usb,0);
+    assert(plan.issue);
+    resolve(false,false,true,false,SdImage,0);
+    assert(!plan.issue);
+    resolve(false,false,false,true,SdImage,0);
+    assert(plan.issue);
+    puts("PASS: independent SD/USB image and loader, remaps, no fallback");
     puts("PASS: SD, USB, blank SD, legacy paths, fallback, missing/tiny files, read failures and pre-transfer recheck");
 }
 """

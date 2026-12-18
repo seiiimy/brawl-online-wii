@@ -5,7 +5,7 @@ on:
 permissions:
   contents: read
 env:
-  CHECK_BUILD: "34"
+  CHECK_BUILD: "35"
 jobs:
   smoke:
     runs-on: ubuntu-24.04

@@ -12,7 +12,7 @@ static bool writeExact(const char *path,const Byte *data,unsigned n) {
     bool ok=fwrite(data,1,n,f)==n;
     return fclose(f)==0 && ok;
 }
-#include "boot_choice.h"
+#include "sources.h"
 
 // Run in an empty disposable directory with an empty games/ folder.
 int main() {
@@ -55,6 +55,20 @@ int main() {
     usbapps::List list;
     list.scan(".");
     assert(list.opened && list.count==1 && strstr(list.show(-1),"games/boot.dol"));
+    assert(media::layout("card:/wbfs/RSBE01/RSBE01.iso",false));
+    assert(sources::current().image==sources::Disc);
+    assert(sources::turn(sources::Auto,false,true)==sources::SD);
+    assert(sources::turn(sources::SD,true,false)==sources::Disc);
+    assert(sources::pick(sources::Auto,1,1)==sources::USB);
+    assert(sources::pick(sources::Auto,0,1)==sources::SD);
+    assert(sources::pick(sources::USB,0,1)==sources::USB);
+    for(int i=0;i<4;i++) for(int j=0;j<3;j++) {
+        assert(sources::save({sources::Device(i),sources::Device(j)}));
+        assert(sources::current().image==i && sources::current().pack==j);
+    }
+    fail=true;
+    assert(!sources::save({sources::USB,sources::USB}));
+    assert(sources::current().image==sources::Disc && sources::current().pack==sources::SD);
     puts("PASS: USB Homebrew, source selection, saved choice and failed write");
 }
 

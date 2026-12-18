@@ -51,10 +51,10 @@ static bool verified=false,homebrewWarning=false;
 static bool consent=false,details=false,allowDetails=false;
 static const char *boot="Launcher / loader";
 static const char *sdInfo="",*usbInfo="",*loader="",*autoInfo="";
-enum PageId { Play, Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
+enum PageId { Play, Sources, Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
 struct Navigation {
     int focus=Play;
-    bool enabled[PageCount]={false,true};
+    bool enabled[PageCount]={false,false,true};
     bool visible=false,reports=false;
     int reportRow=0;
     void move(int direction) {
@@ -62,6 +62,9 @@ struct Navigation {
     }
 };
 static Navigation nav;
+static bool choosing=false;
+static int sourceRow=0;
+static const char *imageChoice="Auto",*packChoice="Auto";
 static int percent=-1;
 static const char* download=nullptr;
 static bool installing=false;
@@ -175,11 +178,19 @@ static void draw(const char* action,bool done=false) {
         if(!installing) centre(357,"Files are checked before installation.",192);
     } else if(!done) {
         centre(207,action,250,true);
+    } else if(choosing) {
+        centre(107,"Play sources",248,true);
+        row(154,"Brawl image",imageChoice,sourceRow==0);
+        row(214,"Project+ loader and files",packChoice,sourceRow==1);
+        centre(291,sources,222);
+        centre(328,action,247);
+        centre(378,"Auto prefers USB Brawl and the active Project+.",200);
+        footer="Up/Down  Row    Left/Right  Change    A Save    B Back";
     } else if(nav.visible) {
         // One title and one hint per PageId row. v23-v28 had seven titles for eight rows:
         // drawing Exit read past the array (DSI in ui::line, DAR 4147DFDE on a real Wii).
-        static const char *const titles[]={"Start","Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
-        static const char *const hints[]={"A   Start Brawl Online","A   View launcher and drive details","A   Check for updates now",
+        static const char *const titles[]={"Start","Sources","Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
+        static const char *const hints[]={"A   Start Brawl Online","A   Choose Brawl and Project+","A   View launcher and drive details","A   Check for updates now",
             "A   Choose what to share","A   Check for missing menu files",
             "A   Add a separate SD test app","A   Review USB Play setup","A   Return to Homebrew Channel"};
         static_assert(sizeof titles/sizeof *titles==PageCount,"one title per row");
@@ -227,7 +238,7 @@ static void draw(const char* action,bool done=false) {
         centre(350,guardHint?guardHint:"Local files only. Game launch untested.",202);
         centre(377,sources,196);
         centre(405,"Brawl Online by sarahkittyy    /    Wii port by Hero88go and Seimy",188);
-        footer="L/R Mode   Up/Down Apps   A Save/Review   B Back";
+        footer="Up/Down USB apps     B Back";
     } else {
         centre(111,restart?"Update installed":context?context:"Brawl Online for Wii",245,true);
         row(162,"Updates",pc[0]?pc:"Not checked",false);

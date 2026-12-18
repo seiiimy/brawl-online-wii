@@ -17,10 +17,17 @@ extern "C" void __exception_closeall(void) __attribute__((weak));
 namespace start {
 struct Plan {
     const char *issue="Not checked";
+    bool imageSD=false;
     char gct[160]={},pac[160]={};
     char argv0[48]={},game[16]={},codes[128]={},loader[48]={},where[24]={};
 };
 static Plan plan;
+// Use the existing SD launcher's order. Disc launches have no title ID.
+static const char* argument(const Plan& p,unsigned n) {
+    if(!n) return p.argv0;
+    if(p.imageSD) return n==1?p.codes:n==2?"-sdmode=1":n==3?p.game:nullptr;
+    return n==1?p.game:n==2?p.codes:nullptr;
+}
 // Seimy's integrated USB-only loader (loader_usb.dol from usb-only/scripts/patch_loader.py).
 static const Byte usbLoaderSha[]={0x3f,0x14,0xeb,0x50,0x7e,0x0b,0x23,0x65,0x47,0xa4,0xd2,0x61,0xce,0x63,0x3c,0x7d,
     0x61,0xac,0x35,0x8b,0xec,0x48,0x6c,0x5b,0x4c,0x20,0x3d,0x37,0x16,0xfa,0x3c,0xc4};
@@ -91,7 +98,7 @@ static bool localCodes(const char *codes,bool usbAsSd,bool cardMoved,char *out,s
     snprintf(out,n,"%s:%s",mount,colon+1);
     return true;
 }
-enum Method { Auto, Usb, Disc };
+enum Method { Auto, Usb, Disc, SdImage };
 // AHBPROT (0x0D800064 through the uncached mapping) reads all ones when Homebrew Channel gave
 // this app hardware access (<ahb_access/> in meta.xml). Project+'s loader.dol needs that access.
 #ifdef START_HOST_TEST
@@ -100,12 +107,12 @@ static unsigned ahbValue() { return START_HOST_TEST; }   // host tests: no Wii r
 static unsigned ahbValue() { return *(volatile unsigned*)0xCD800064; }
 #endif
 static bool ahbOpen() { return ahbValue()==0xFFFFFFFFu; }
-// usbGame: a US Brawl image the loader can find on USB. disc: a disc is inserted.
-static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method method) {
+// imageOk: a verified US image on the selected device. disc: a disc is inserted.
+static void resolve(bool usbAsSd,bool cardMoved,bool imageOk,bool disc,Method method,int packUsb=-1) {
     plan=Plan{};
     const char *failedRead=nullptr;
     // A USB selection must never silently become a disc launch.
-    const bool fromUsb=method==Usb || (method==Auto && usbGame);
+    const bool fromImage=method==SdImage || method==Usb || (method==Auto && imageOk);
     // Keep the candidate checks first so missing files remain visible.
     // Prefer the integrated loader on the active volume. Preserve legacy SD meta.xml order.
     const bool integratedUsb=usbAsSd && isFile("sd:/apps/brawl-wii-check/loader.dol");
@@ -113,6 +120,7 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
                         isFile("sd:/apps/project+/loader.dol");
     for(int pass=0;pass<2;++pass) {
         bool usb=(integratedUsb || localUsb) ? pass==0 : pass==1;
+        if(packUsb>=0 && int(usb)!=packUsb) continue;
         const char *mount=mountFor(usb,usbAsSd,cardMoved);
         if(!mount) continue;
         // One app: Project+'s loader.dol inside this app's folder (no Project+ launcher
@@ -130,7 +138,7 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
             return;
         }
         char codes[112],local[128],gct[160];
-        if(own) snprintf(codes,sizeof codes,"%s:/Project+",usb?"usb":"sd");
+        if(own || packUsb>=0) snprintf(codes,sizeof codes,"%s:/Project+",usb?"usb":"sd");
         else {
             codesPath(mount,usb,codes,sizeof codes);
             if(usb && usbAsSd && !strncasecmp(codes,"sd:/",4))
@@ -141,7 +149,7 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
             continue;
         }
         const char *region="RSBE01";
-        if(!fromUsb) for(const char *id:{"RSBP01","RSBJ01","RSBK01"}) {
+        if(!fromImage) for(const char *id:{"RSBP01","RSBJ01","RSBK01"}) {
             snprintf(gct,sizeof gct,"%s/%s.gct",local,id);
             if(isFile(gct)) {region=id;break;}
         }
@@ -166,12 +174,14 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         snprintf(plan.argv0,sizeof plan.argv0,"%s:/apps/%s/boot.dol",usb?"usb":"sd",app);
         snprintf(plan.codes,sizeof plan.codes,"-codespath=%s",codes);
         snprintf(plan.where,sizeof plan.where,"%s",usb?"Project+ on USB":"Project+ on SD");
-        if(method==Usb && !usbGame) {plan.issue="USB selected. Check WBFS and split files.";return;}
-        if(!fromUsb && !disc) {
+        plan.imageSD=method==SdImage;
+        if(plan.imageSD && !imageOk) {plan.issue="SD selected. Check WBFS or ISO parts.";return;}
+        if(method==Usb && !imageOk) {plan.issue="USB selected. Check WBFS and split files.";return;}
+        if(!fromImage && !disc) {
             plan.issue=method==Disc?"Disc selected. Insert the Brawl disc.":"Connect the USB drive with Brawl or insert the disc.";
             return;
         }
-        snprintf(plan.game,sizeof plan.game,"%s",fromUsb?region:"-sdmode=1");
+        snprintf(plan.game,sizeof plan.game,"%s",fromImage?region:"-sdmode=1");
         plan.issue=nullptr;
         // The first launch after v27 installs <ahb_access/>: Homebrew Channel read the old
         // meta.xml, so the loader would boot Brawl without USB access (disc error screen).
@@ -179,6 +189,10 @@ static void resolve(bool usbAsSd,bool cardMoved,bool usbGame,bool disc,Method me
         return;
     }
     if(failedRead) {plan.issue=failedRead;return;}
+    if(packUsb>=0) {
+        if(!strcmp(plan.issue,"Not checked")) plan.issue=packUsb?"USB Project+ loader.dol missing":"SD Project+ loader.dol missing";
+        return;
+    }
     if(!plan.loader[0] && !strcmp(plan.issue,"Not checked")) plan.issue="Project+ loader.dol not found on SD or USB";
     // The usual cause of that crash: Project+ copied to the USB drive while the stock loader
     // (codespath sd:/project+) reads the SD card.
@@ -217,9 +231,12 @@ static void boot(const char *self=nullptr) {
     if(usbLoader) {
         const unsigned data0=0x80CC4100u-0x1C4200u,code=0x80CF9D2Cu,call=0x80CF97DCu,store=0x80CF9C9Cu;
         u32 *callWord=(u32*)(execute+(call-data0));
-        if(*callWord==(0x48000001u|((store-call)&0x03FFFFFCu)) && size_t(size)>code-data0+sizeof usbHandoff) {
+        if(size_t(size)>=code-data0+sizeof usbHandoff && *callWord==(0x48000001u|((store-call)&0x03FFFFFCu))) {
             memcpy(execute+(code-data0),usbHandoff,sizeof usbHandoff);
             *callWord=0x48000001u|((code+usbHandoffEntry-call)&0x03FFFFFCu);
+        } else {
+            plan.issue="USB handoff mismatch. Check loader.dol.";
+            return;
         }
     }
     DCFlushRange(execute,size);
@@ -227,7 +244,8 @@ static void boot(const char *self=nullptr) {
     memset(a,0,sizeof *a);
     char *cmd=(char*)args+sizeof *a;
     int length=0,argc=0;
-    for(const char *s:{(const char*)plan.argv0,(const char*)plan.game,(const char*)plan.codes}) {
+    for(unsigned arg=0;arg<4;arg++) {
+        const char *s=argument(plan,arg);
         if(self) s=argc?nullptr:(usbAsSd?"usb:/apps/brawl-wii-check/boot.dol":self);
         if(!s) break;
         size_t n=strlen(s);

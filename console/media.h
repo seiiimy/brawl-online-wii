@@ -118,8 +118,10 @@ static bool rawComplete(const char* file) {
     return total==8511160320ull;
 }
 static bool layout(const char *path,bool wbfs=true) {
-    if(strncasecmp(path,"sd:/wbfs/",9)) return false;
-    const char *name=path+9,*slash=strchr(name,'/');
+    if(!strncasecmp(path,"card:/wbfs/",11)) path+=11;
+    else if(!strncasecmp(path,"sd:/wbfs/",9)) path+=9;
+    else return false;
+    const char *name=path,*slash=strchr(name,'/');
     const char *canonical=wbfs?"RSBE01.wbfs":"RSBE01.iso";
     const char *suffix=wbfs?"[RSBE01].wbfs":"[RSBE01].iso";
     if(!slash) return !strcasecmp(name,canonical) ||
@@ -199,7 +201,7 @@ static Result scan(const char *base,int &budget,Scan &info,int depth=0,bool name
                     info.selectedWbfs=wbfs;
                 }
                 if(named) info.autoName=true;
-                if(strncasecmp(path,"sd:/",4)) continue;
+                if(strncasecmp(path,"sd:/",4) && strncasecmp(path,"card:/",6)) continue;
                 SdState s=!layout(path,wbfs)?WrongPath:sized?Ready:wbfs?Incomplete:Iso;
                 if(s==Ready && sdState==Ready) sdState=Multiple;
                 else if(s>sdState) sdState=s;
