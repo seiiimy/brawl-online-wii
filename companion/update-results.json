@@ -1,0 +1,37 @@
+[
+  {
+    "case": "offline",
+    "sha256": "73d269abc354462a59a4fe51b9b58b64b7d1aa20d80b3e709410969fbca817a5",
+    "paired": true,
+    "report": false,
+    "metrics": "check=1 count=120 saveTicks=629140 restoreTicks=639512 failures=0"
+  },
+  {
+    "case": "partial",
+    "sha256": "73d269abc354462a59a4fe51b9b58b64b7d1aa20d80b3e709410969fbca817a5",
+    "paired": true,
+    "report": true,
+    "metrics": "check=1 count=120 saveTicks=629140 restoreTicks=639512 failures=0"
+  },
+  {
+    "case": "bad-signature",
+    "sha256": "73d269abc354462a59a4fe51b9b58b64b7d1aa20d80b3e709410969fbca817a5",
+    "paired": true,
+    "report": true,
+    "metrics": "check=1 count=120 saveTicks=629140 restoreTicks=639512 failures=0"
+  },
+  {
+    "case": "upgrade",
+    "sha256": "22cc721db3156f700e02142c1ffcb432ea70a47bce601b730c55f3a610ac3d72",
+    "paired": true,
+    "report": true,
+    "metrics": "check=1 count=120 saveTicks=629140 restoreTicks=639512 failures=0"
+  },
+  {
+    "case": "restart",
+    "sha256": "22cc721db3156f700e02142c1ffcb432ea70a47bce601b730c55f3a610ac3d72",
+    "paired": true,
+    "report": true,
+    "metrics": "check=2 count=120 saveTicks=629140 restoreTicks=639511 failures=0"
+  }
+]

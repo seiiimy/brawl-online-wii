@@ -1,0 +1,43 @@
+PROJECT+ 3.2.1 (LITE) + BRAWL ONLINE - USB ONLY, NO SD CARD
+==========================================================
+
+ENGLISH
+-------
+You need: a Wii with the Homebrew Channel and cIOS 249 (d2x), one FAT32 USB drive
+(MBR partition table, 512-byte sectors) that already has your Brawl backup in
+wbfs\ (for example wbfs\Super Smash Bros. Brawl [RSBE01]\RSBE01.wbfs).
+
+1. Take the SD card out of the Wii. It is not used any more.
+2. Copy everything in this folder (apps, Project+, private) to the ROOT of the
+   USB drive, next to the wbfs folder. Replace files if asked.
+   Result:  USB:\apps\project+\boot.dol
+            USB:\Project+\RSBE01.GCT
+            USB:\wbfs\...   (your game, unchanged)
+3. Make sure USB:\apps\project+\boot.elf and boot.dol are the ones from this folder
+   (the Homebrew Channel starts boot.elf first).
+4. Plug the drive into the same Wii USB port you use for your USB loader,
+   open Homebrew Channel > Project+ Launcher > Play.
+   Load method "Auto" or "USB" both work.
+
+Do not copy this folder to an SD card: these files only look for the USB drive.
+
+
+ESPAÑOL
+-------
+Necesitas: una Wii con Homebrew Channel y cIOS 249 (d2x), y un USB en FAT32
+(tabla de particiones MBR, sectores de 512 bytes) que ya tenga tu copia de Brawl en
+wbfs\ (por ejemplo wbfs\Super Smash Bros. Brawl [RSBE01]\RSBE01.wbfs).
+
+1. Saca la tarjeta SD de la Wii. Ya no se usa.
+2. Copia todo lo de esta carpeta (apps, Project+, private) a la RAIZ del USB,
+   junto a la carpeta wbfs. Reemplaza los archivos si te lo pide.
+   Resultado: USB:\apps\project+\boot.dol
+              USB:\Project+\RSBE01.GCT
+              USB:\wbfs\...   (tu juego, sin cambios)
+3. Asegurate de que USB:\apps\project+\boot.elf y boot.dol son los de esta carpeta
+   (el Homebrew Channel abre boot.elf primero).
+4. Conecta el USB al mismo puerto de la Wii que usas con tu USB loader,
+   abre Homebrew Channel > Project+ Launcher > Play.
+   El metodo de carga "Auto" o "USB" funcionan los dos.
+
+No copies esta carpeta a una SD: estos archivos solo buscan el USB.

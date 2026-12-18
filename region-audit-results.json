@@ -1,0 +1,742 @@
+{
+  "stagingRelSha256": "c790d8f3f31f715fb5c4aba41047d6980eee43d85b342fc41cd3c36d736386bd",
+  "offline": [
+    {
+      "moduleSections": 69,
+      "soundHeaps": 11,
+      "groups": 580,
+      "plugin": false,
+      "mailboxExcluded": false,
+      "regions": 124,
+      "bytes": 59962052,
+      "firstFrame": 323,
+      "lastFrame": 330,
+      "restoredFrames": 7,
+      "mirrorBytes": 59962112,
+      "peakUndoBytes": 588768,
+      "transitions": [
+        {
+          "blocks": 642,
+          "deltaBytes": 30576,
+          "windowBytes": 30576
+        },
+        {
+          "blocks": 1582,
+          "deltaBytes": 87720,
+          "windowBytes": 118296
+        },
+        {
+          "blocks": 1740,
+          "deltaBytes": 92284,
+          "windowBytes": 210580
+        },
+        {
+          "blocks": 1733,
+          "deltaBytes": 95320,
+          "windowBytes": 305900
+        },
+        {
+          "blocks": 1714,
+          "deltaBytes": 95076,
+          "windowBytes": 400976
+        },
+        {
+          "blocks": 1697,
+          "deltaBytes": 95032,
+          "windowBytes": 496008
+        },
+        {
+          "blocks": 1684,
+          "deltaBytes": 92760,
+          "windowBytes": 588768
+        }
+      ]
+    },
+    {
+      "moduleSections": 78,
+      "soundHeaps": 11,
+      "groups": 580,
+      "plugin": true,
+      "mailboxExcluded": true,
+      "regions": 132,
+      "bytes": 60005325,
+      "firstFrame": 60,
+      "lastFrame": 72,
+      "restoredFrames": 7,
+      "mirrorBytes": 60005376,
+      "peakUndoBytes": 378100,
+      "transitions": [
+        {
+          "blocks": 743,
+          "deltaBytes": 33568,
+          "windowBytes": 33568
+        },
+        {
+          "blocks": 950,
+          "deltaBytes": 46748,
+          "windowBytes": 80316
+        },
+        {
+          "blocks": 803,
+          "deltaBytes": 39444,
+          "windowBytes": 119760
+        },
+        {
+          "blocks": 788,
+          "deltaBytes": 39160,
+          "windowBytes": 158920
+        },
+        {
+          "blocks": 910,
+          "deltaBytes": 46240,
+          "windowBytes": 205160
+        },
+        {
+          "blocks": 853,
+          "deltaBytes": 40052,
+          "windowBytes": 245212
+        },
+        {
+          "blocks": 851,
+          "deltaBytes": 40184,
+          "windowBytes": 285396
+        },
+        {
+          "blocks": 855,
+          "deltaBytes": 40268,
+          "windowBytes": 292096
+        },
+        {
+          "blocks": 858,
+          "deltaBytes": 40504,
+          "windowBytes": 285852
+        },
+        {
+          "blocks": 874,
+          "deltaBytes": 40892,
+          "windowBytes": 287300
+        },
+        {
+          "blocks": 2278,
+          "deltaBytes": 84384,
+          "windowBytes": 332524
+        },
+        {
+          "blocks": 2282,
+          "deltaBytes": 91816,
+          "windowBytes": 378100
+        }
+      ]
+    },
+    {
+      "moduleSections": 78,
+      "soundHeaps": 11,
+      "groups": 580,
+      "plugin": true,
+      "mailboxExcluded": true,
+      "regions": 132,
+      "bytes": 60005325,
+      "firstFrame": 61,
+      "lastFrame": 73,
+      "restoredFrames": 7,
+      "mirrorBytes": 60005376,
+      "peakUndoBytes": 425208,
+      "transitions": [
+        {
+          "blocks": 705,
+          "deltaBytes": 32680,
+          "windowBytes": 32680
+        },
+        {
+          "blocks": 941,
+          "deltaBytes": 46816,
+          "windowBytes": 79496
+        },
+        {
+          "blocks": 793,
+          "deltaBytes": 39228,
+          "windowBytes": 118724
+        },
+        {
+          "blocks": 778,
+          "deltaBytes": 38968,
+          "windowBytes": 157692
+        },
+        {
+          "blocks": 911,
+          "deltaBytes": 46088,
+          "windowBytes": 203780
+        },
+        {
+          "blocks": 851,
+          "deltaBytes": 40184,
+          "windowBytes": 243964
+        },
+        {
+          "blocks": 855,
+          "deltaBytes": 40268,
+          "windowBytes": 284232
+        },
+        {
+          "blocks": 858,
+          "deltaBytes": 40504,
+          "windowBytes": 292056
+        },
+        {
+          "blocks": 874,
+          "deltaBytes": 40892,
+          "windowBytes": 286132
+        },
+        {
+          "blocks": 2278,
+          "deltaBytes": 84384,
+          "windowBytes": 331288
+        },
+        {
+          "blocks": 2282,
+          "deltaBytes": 91816,
+          "windowBytes": 384136
+        },
+        {
+          "blocks": 2272,
+          "deltaBytes": 87160,
+          "windowBytes": 425208
+        }
+      ]
+    },
+    {
+      "moduleSections": 78,
+      "soundHeaps": 11,
+      "groups": 580,
+      "plugin": true,
+      "mailboxExcluded": true,
+      "regions": 132,
+      "bytes": 60005325,
+      "repeatedFields": 1,
+      "firstFrame": 65,
+      "lastFrame": 77,
+      "restoredFrames": 7,
+      "mirrorBytes": 60005376,
+      "peakUndoBytes": 502320,
+      "transitions": [
+        {
+          "blocks": 934,
+          "deltaBytes": 46648,
+          "windowBytes": 46648
+        },
+        {
+          "blocks": 785,
+          "deltaBytes": 39016,
+          "windowBytes": 85664
+        },
+        {
+          "blocks": 778,
+          "deltaBytes": 38932,
+          "windowBytes": 124596
+        },
+        {
+          "blocks": 912,
+          "deltaBytes": 46204,
+          "windowBytes": 170800
+        },
+        {
+          "blocks": 874,
+          "deltaBytes": 40908,
+          "windowBytes": 211708
+        },
+        {
+          "blocks": 2279,
+          "deltaBytes": 84404,
+          "windowBytes": 296112
+        },
+        {
+          "blocks": 2284,
+          "deltaBytes": 91844,
+          "windowBytes": 387956
+        },
+        {
+          "blocks": 2273,
+          "deltaBytes": 87164,
+          "windowBytes": 428472
+        },
+        {
+          "blocks": 2100,
+          "deltaBytes": 72156,
+          "windowBytes": 461612
+        },
+        {
+          "blocks": 2130,
+          "deltaBytes": 79640,
+          "windowBytes": 502320
+        },
+        {
+          "blocks": 725,
+          "deltaBytes": 36376,
+          "windowBytes": 492492
+        },
+        {
+          "blocks": 722,
+          "deltaBytes": 36344,
+          "windowBytes": 487928
+        }
+      ]
+    }
+  ],
+  "native": [
+    {
+      "stage": 45,
+      "flags": [
+        "--stock",
+        "--new-accounts",
+        "--desktop",
+        "--desktop-menu",
+        "--stream",
+        "--both-pads",
+        "--stage-45",
+        "--wii-host",
+        "--unranked",
+        "--heap-audit",
+        "--classic"
+      ],
+      "construction": [
+        [
+          45,
+          0
+        ]
+      ],
+      "sampleAgreement": true,
+      "passed": false,
+      "desktopWarningPCs": [
+        "0x800ccebc",
+        "0x80145bb8",
+        "0x801491e8"
+      ],
+      "nativeFault": false,
+      "aborted": false,
+      "wordUsage": [
+        [
+          247,
+          15264,
+          32696,
+          73728
+        ],
+        [
+          547,
+          15264,
+          28920,
+          73728
+        ]
+      ],
+      "heapUsage": [
+        [
+          247,
+          1020
+        ],
+        [
+          547,
+          853
+        ]
+      ],
+      "fullHeapAudit": [
+        [
+          247,
+          687936,
+          168,
+          3019058,
+          7
+        ],
+        [
+          547,
+          687936,
+          134,
+          3012639,
+          7
+        ]
+      ],
+      "heapCosts": [
+        [
+          247,
+          218176,
+          21893
+        ],
+        [
+          547,
+          219072,
+          18786
+        ]
+      ],
+      "history": false,
+      "sessions": false,
+      "gameSet": false,
+      "fighterChecks": 1320,
+      "controllerChecks": 788,
+      "gamesObserved": 1
+    },
+    {
+      "stage": 33,
+      "flags": [
+        "--stock",
+        "--new-accounts",
+        "--desktop",
+        "--desktop-menu",
+        "--stream",
+        "--both-pads",
+        "--stage-33",
+        "--wii-host",
+        "--unranked",
+        "--heap-audit",
+        "--classic"
+      ],
+      "construction": [
+        [
+          33,
+          1
+        ]
+      ],
+      "sampleAgreement": true,
+      "passed": false,
+      "desktopWarningPCs": [
+        "0x800ccebc",
+        "0x80145bb8",
+        "0x801491e8"
+      ],
+      "nativeFault": false,
+      "aborted": false,
+      "wordUsage": [
+        [
+          247,
+          15264,
+          32980,
+          73728
+        ],
+        [
+          547,
+          15264,
+          30596,
+          73728
+        ]
+      ],
+      "heapUsage": [
+        [
+          247,
+          982
+        ],
+        [
+          547,
+          875
+        ]
+      ],
+      "fullHeapAudit": [
+        [
+          247,
+          687936,
+          147,
+          3024155,
+          7
+        ],
+        [
+          547,
+          687936,
+          127,
+          3052836,
+          7
+        ]
+      ],
+      "heapCosts": [
+        [
+          247,
+          225925,
+          21656
+        ],
+        [
+          547,
+          220263,
+          26588
+        ]
+      ],
+      "history": false,
+      "sessions": false,
+      "gameSet": false,
+      "fighterChecks": 1322,
+      "controllerChecks": 779,
+      "gamesObserved": 1
+    },
+    {
+      "stage": 45,
+      "flags": [
+        "--stock",
+        "--desktop",
+        "--desktop-menu",
+        "--new-accounts",
+        "--wii-host",
+        "--unranked",
+        "--stream",
+        "--both-pads",
+        "--full-set",
+        "--rematch",
+        "--stage-45",
+        "--check-companion",
+        "--classic",
+        "--save-countdown",
+        "--approach",
+        "--heap-audit"
+      ],
+      "construction": [
+        [
+          45,
+          0
+        ],
+        [
+          45,
+          0
+        ]
+      ],
+      "sampleAgreement": true,
+      "passed": false,
+      "desktopWarningPCs": [
+        "0x800ccebc",
+        "0x800cd284",
+        "0x800cf748",
+        "0x80145bb8",
+        "0x801491e8",
+        "0x8014bfb8"
+      ],
+      "nativeFault": false,
+      "aborted": false,
+      "wordUsage": [
+        [
+          247,
+          15264,
+          32648,
+          73728
+        ],
+        [
+          547,
+          15264,
+          31312,
+          73728
+        ],
+        [
+          847,
+          15264,
+          22068,
+          73728
+        ],
+        [
+          1147,
+          15264,
+          36456,
+          73728
+        ],
+        [
+          1447,
+          15264,
+          33916,
+          73728
+        ],
+        [
+          247,
+          15264,
+          31832,
+          73728
+        ],
+        [
+          547,
+          15264,
+          35804,
+          73728
+        ],
+        [
+          847,
+          15264,
+          19952,
+          73728
+        ],
+        [
+          1147,
+          15264,
+          30600,
+          73728
+        ],
+        [
+          1447,
+          15264,
+          35728,
+          73728
+        ]
+      ],
+      "heapUsage": [
+        [
+          247,
+          1030
+        ],
+        [
+          547,
+          956
+        ],
+        [
+          847,
+          673
+        ],
+        [
+          1147,
+          1212
+        ],
+        [
+          1447,
+          1110
+        ],
+        [
+          247,
+          992
+        ],
+        [
+          547,
+          1243
+        ],
+        [
+          847,
+          584
+        ],
+        [
+          1147,
+          941
+        ],
+        [
+          1447,
+          1162
+        ]
+      ],
+      "fullHeapAudit": [
+        [
+          247,
+          687936,
+          168,
+          3011386,
+          7
+        ],
+        [
+          547,
+          687936,
+          169,
+          3030080,
+          7
+        ],
+        [
+          847,
+          687936,
+          152,
+          3025620,
+          7
+        ],
+        [
+          1147,
+          687936,
+          232,
+          3041197,
+          7
+        ],
+        [
+          1447,
+          687936,
+          214,
+          3021504,
+          7
+        ],
+        [
+          247,
+          687936,
+          149,
+          3011423,
+          7
+        ],
+        [
+          547,
+          687936,
+          231,
+          3049182,
+          7
+        ],
+        [
+          847,
+          687936,
+          116,
+          3027053,
+          7
+        ],
+        [
+          1147,
+          687936,
+          194,
+          3027577,
+          7
+        ],
+        [
+          1447,
+          687936,
+          211,
+          3036780,
+          7
+        ]
+      ],
+      "heapCosts": [
+        [
+          247,
+          223729,
+          21996
+        ],
+        [
+          547,
+          217664,
+          20860
+        ],
+        [
+          847,
+          217883,
+          14766
+        ],
+        [
+          1147,
+          219851,
+          25291
+        ],
+        [
+          1447,
+          219075,
+          29329
+        ],
+        [
+          247,
+          224246,
+          26970
+        ],
+        [
+          547,
+          226130,
+          25476
+        ],
+        [
+          847,
+          218527,
+          12942
+        ],
+        [
+          1147,
+          218721,
+          20473
+        ],
+        [
+          1447,
+          218554,
+          24480
+        ]
+      ],
+      "history": true,
+      "sessions": true,
+      "gameSet": true,
+      "fighterChecks": 6838,
+      "controllerChecks": 3423,
+      "gamesObserved": 2
+    }
+  ]
+}

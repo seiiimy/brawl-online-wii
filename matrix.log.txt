@@ -1,0 +1,9 @@
+PC started=1 sync=4 submitted=240 received=240 acked=240 frames=240 compressed=120 plain=120
+PASS 32 GekkoLib sessions, 7680 frames, 400 drops, 458 duplicates
+PASS 64 GekkoLib sessions, 15360 frames, 810 drops, 909 duplicates
+PASS 96 GekkoLib sessions, 23040 frames, 1190 drops, 1407 duplicates
+PASS 128 GekkoLib sessions, 30720 frames, 1550 drops, 1927 duplicates
+PASS 160 GekkoLib sessions, 38400 frames, 1876 drops, 2453 duplicates
+PASS 192 GekkoLib sessions, 46080 frames, 2180 drops, 3004 duplicates
+PASS 224 GekkoLib sessions, 53760 frames, 2474 drops, 3566 duplicates
+PASS 256 GekkoLib sessions, 61440 frames, 2758 drops, 4173 duplicates

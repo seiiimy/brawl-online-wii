@@ -31,7 +31,7 @@ if [ "$1" = "all" ]; then
   $MK -s -C PPOnline clean
   $MK -s -C PPOnlineLoader clean
 fi
-$MK -C PPOnlineLoader
+$MK -C PPOnlineLoader WII_NATIVE="${WII_NATIVE:-0}"
 PY="${PYTHON:-$(command -v python || command -v python3)}"   # Debian/Ubuntu only have python3
 over=0
 $MK -C PPOnline WII_NATIVE="${WII_NATIVE:-0}"
@@ -44,6 +44,12 @@ $MK -C PPOnline WII_NATIVE="${WII_NATIVE:-0}"
 # pool and the Network heap are measured in (llvm-size's text+data+bss is ~10 KB less, and our
 # Windows toolchain has no llvm-size).
 size=$("$PY" ../tools/gamecode/plugin_asks.py --plugin-asks PPOnline/PPOnline.rel)
+# Native uses the game's Network heap, not the desktop plugin pool.
+# Two staging builds at 529220 and 581068 failed entering a match.
+# The exact boundary depends on the build, fighters and costumes.
+if [ "${WII_NATIVE:-0}" = 1 ] && [ "$size" -ge 519644 ]; then
+  echo "Warning: native REL at or above the 519644-byte match-entry failure observed in staging. Check costume decompression and match entry on the Network heap." >&2
+fi
 if [ "$size" -gt "$BUDGET" ]; then
   echo "PPOnline.rel: asks $size bytes, $((size - BUDGET)) OVER its budget of $BUDGET (build.sh)" >&2
   over=1

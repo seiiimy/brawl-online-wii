@@ -1,0 +1,739 @@
+[
+  {
+    "run": 35,
+    "mode": "Direct",
+    "host": "desktop",
+    "activeControllers": [
+      "PC"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 780,
+      "fighterChecks": 1202,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 725,
+      "firstMismatch": null,
+      "resimulated": 0
+    }
+  },
+  {
+    "run": 36,
+    "mode": "Direct",
+    "host": "desktop",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 783,
+      "fighterChecks": 1208,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "error": "short pass",
+      "desktopRollbacks": 22
+    }
+  },
+  {
+    "run": 37,
+    "mode": "Direct",
+    "host": "desktop",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 1577,
+      "fighterChecks": 2794,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 1459,
+      "firstMismatch": null,
+      "resimulated": 62
+    },
+    "unexpectedDesktopPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true
+  },
+  {
+    "run": 38,
+    "mode": "Unranked",
+    "host": "desktop",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 784,
+      "fighterChecks": 1210,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 719,
+      "firstMismatch": null,
+      "resimulated": 42
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc"
+    ],
+    "gameSet": false
+  },
+  {
+    "run": 39,
+    "mode": "Direct",
+    "host": "desktop",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 782,
+      "fighterChecks": 1206,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "error": "short pass"
+    },
+    "unexpectedDesktopPCs": [],
+    "gameSet": false
+  },
+  {
+    "run": 40,
+    "mode": "Unranked",
+    "host": "Wii",
+    "error": "Wii exception 2 before stage start with larger staging allocation"
+  },
+  {
+    "run": 41,
+    "mode": "Unranked",
+    "host": "Wii",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 781,
+      "fighterChecks": 1204,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 722,
+      "firstMismatch": null,
+      "resimulated": 66
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc"
+    ],
+    "gameSet": false
+  },
+  {
+    "run": 42,
+    "mode": "Direct",
+    "host": "Wii",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 783,
+      "fighterChecks": 1208,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 722,
+      "firstMismatch": null,
+      "resimulated": 89
+    },
+    "unexpectedDesktopPCs": [
+      "0x806bf3b8"
+    ],
+    "gameSet": false
+  },
+  {
+    "run": 44,
+    "mode": "Unranked",
+    "host": "Wii",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 1680,
+      "fighterChecks": 3002,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 1562,
+      "firstMismatch": null,
+      "resimulated": 42
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc",
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true,
+    "independentDesktopReport": true,
+    "historySessions": 4,
+    "nativeBadgeCount": 1,
+    "gameLogout": true
+  },
+  {
+    "run": 45,
+    "mode": "Direct",
+    "host": "desktop",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 180,
+      "last": 1494,
+      "fighterChecks": 2630,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 1315,
+      "firstRngDifference": [
+        180
+      ]
+    },
+    "padTrace": {
+      "compared": 1376,
+      "firstMismatch": null,
+      "resimulated": 50
+    },
+    "unexpectedDesktopPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true
+  },
+  {
+    "run": 43,
+    "mode": "Unranked",
+    "host": "desktop",
+    "control": "two installed desktop clients",
+    "unexpectedDesktopPCs": [
+      "0x800ccebc"
+    ],
+    "affectedSeats": 2
+  },
+  {
+    "run": 46,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "Classic",
+    "error": "setup layout difference, corrected in 47"
+  },
+  {
+    "run": 47,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "Classic",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 781,
+      "fighterChecks": 1322,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 722,
+      "firstMismatch": null,
+      "resimulated": 29
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc"
+    ],
+    "gameSet": false,
+    "controllerChecks": [
+      {
+        "tick": 600,
+        "repeatMiss": 50,
+        "helped": 49,
+        "hurt": 0,
+        "waited": 1,
+        "waitMs": 217,
+        "peakMs": 217,
+        "earlyUsed": 481,
+        "earlyQueued": 481
+      }
+    ]
+  },
+  {
+    "run": 48,
+    "mode": "Direct",
+    "host": "desktop",
+    "controller": "Classic",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 1506,
+      "fighterChecks": 2772,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 1388,
+      "firstMismatch": null,
+      "resimulated": 76
+    },
+    "unexpectedDesktopPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true,
+    "independentDesktopReport": true,
+    "historySessions": 4,
+    "nativeBadgeCount": 1,
+    "gameLogout": true,
+    "controllerChecks": [
+      {
+        "tick": 600,
+        "repeatMiss": 52,
+        "helped": 51,
+        "hurt": 0,
+        "waited": 1,
+        "waitMs": 11,
+        "peakMs": 11,
+        "earlyUsed": 481,
+        "earlyQueued": 481
+      },
+      {
+        "tick": 1200,
+        "repeatMiss": 102,
+        "helped": 101,
+        "hurt": 0,
+        "waited": 1,
+        "waitMs": 11,
+        "peakMs": 11,
+        "earlyUsed": 1081,
+        "earlyQueued": 1081
+      }
+    ]
+  },
+  {
+    "run": 49,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "Classic",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 784,
+      "fighterChecks": 1328,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 724,
+      "firstMismatch": null,
+      "resimulated": 71
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc"
+    ],
+    "gameSet": false,
+    "controllerChecks": [
+      {
+        "tick": 600,
+        "repeatMiss": 54,
+        "helped": 39,
+        "hurt": 0,
+        "waited": 220,
+        "waitMs": 2291,
+        "peakMs": 44,
+        "earlyUsed": 475,
+        "earlyQueued": 475
+      }
+    ],
+    "relay": {
+      "desktop": 2411,
+      "native": 3284,
+      "dropped": 112
+    }
+  },
+  {
+    "run": 50,
+    "mode": "Unranked",
+    "control": "two installed desktop clients",
+    "gameSet": true,
+    "gameSetFrame": 930,
+    "affectedSeats": 2,
+    "unexpectedDesktopPCs": [
+      "0x800ccebc",
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ]
+  },
+  {
+    "run": 51,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "Classic",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 1797,
+      "fighterChecks": 3354,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 1679,
+      "firstMismatch": null,
+      "resimulated": 14
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc",
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true,
+    "independentDesktopReport": true,
+    "historySessions": 4,
+    "nativeBadgeCount": 1,
+    "gameLogout": true,
+    "controllerChecks": [
+      {
+        "tick": 600,
+        "repeatMiss": 50,
+        "helped": 34,
+        "hurt": 0,
+        "waited": 280,
+        "waitMs": 3136,
+        "peakMs": 61,
+        "earlyUsed": 472,
+        "earlyQueued": 473
+      },
+      {
+        "tick": 1200,
+        "repeatMiss": 100,
+        "helped": 58,
+        "hurt": 0,
+        "waited": 771,
+        "waitMs": 9447,
+        "peakMs": 61,
+        "earlyUsed": 1045,
+        "earlyQueued": 1047
+      }
+    ],
+    "relay": {
+      "desktop": 5475,
+      "native": 8878,
+      "dropped": 284
+    }
+  },
+  {
+    "run": 52,
+    "mode": "Unranked",
+    "host": "desktop",
+    "controller": "Classic",
+    "stage": 33,
+    "variant": 6,
+    "error": "scheduler list 3 differed after matching setup"
+  },
+  {
+    "run": 53,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "Classic",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 1697,
+      "fighterChecks": 3154,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 1579,
+      "firstMismatch": null,
+      "resimulated": 150
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc",
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true,
+    "independentDesktopReport": true,
+    "historySessions": 4,
+    "nativeBadgeCount": 1,
+    "gameLogout": true,
+    "controllerChecks": [
+      {
+        "tick": 600,
+        "repeatMiss": 54,
+        "helped": 45,
+        "hurt": 0,
+        "waited": 99,
+        "waitMs": 836,
+        "peakMs": 69,
+        "earlyUsed": 481,
+        "earlyQueued": 481
+      },
+      {
+        "tick": 1200,
+        "repeatMiss": 104,
+        "helped": 80,
+        "hurt": 0,
+        "waited": 240,
+        "waitMs": 1605,
+        "peakMs": 69,
+        "earlyUsed": 1081,
+        "earlyQueued": 1082
+      }
+    ],
+    "relay": {
+      "desktop": 5177,
+      "native": 7238,
+      "dropped": 244
+    },
+    "companionHistoryViews": 2
+  },
+  {
+    "run": 54,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "GC",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 781,
+      "fighterChecks": 1322,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 722,
+      "firstMismatch": null,
+      "resimulated": 46
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc"
+    ],
+    "gameSet": false,
+    "controllerChecks": [],
+    "stage": 33,
+    "variant": 0
+  },
+  {
+    "run": 55,
+    "mode": "Unranked",
+    "host": "Wii",
+    "controller": "GC",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 783,
+      "fighterChecks": 1326,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 723,
+      "firstMismatch": null,
+      "resimulated": 37
+    },
+    "unexpectedDesktopPCs": [
+      "0x800ccebc"
+    ],
+    "gameSet": false,
+    "controllerChecks": [],
+    "stage": 33,
+    "variant": 6
+  },
+  {
+    "run": 56,
+    "mode": "Direct",
+    "host": "desktop",
+    "controller": "GC",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 784,
+      "fighterChecks": 1328,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 720,
+      "firstMismatch": null,
+      "resimulated": 108
+    },
+    "unexpectedDesktopPCs": [],
+    "gameSet": false,
+    "controllerChecks": [],
+    "stage": 33,
+    "variant": 6
+  },
+  {
+    "run": 57,
+    "mode": "Direct",
+    "host": "desktop",
+    "controller": "Classic",
+    "activeControllers": [
+      "PC",
+      "Wii"
+    ],
+    "fighterTrace": {
+      "first": 121,
+      "last": 1599,
+      "fighterChecks": 2958,
+      "missingFrames": 0,
+      "differences": 0,
+      "firstDifference": [],
+      "rngDifferences": 0,
+      "firstRngDifference": []
+    },
+    "padTrace": {
+      "compared": 1481,
+      "firstMismatch": null,
+      "resimulated": 69
+    },
+    "unexpectedDesktopPCs": [
+      "0x800cd284",
+      "0x800cf748",
+      "0x8014bfb8"
+    ],
+    "gameSet": true,
+    "independentDesktopReport": true,
+    "historySessions": 4,
+    "nativeBadgeCount": 1,
+    "gameLogout": true,
+    "controllerChecks": [
+      {
+        "tick": 600,
+        "repeatMiss": 52,
+        "helped": 32,
+        "hurt": 0,
+        "waited": 281,
+        "waitMs": 2148,
+        "peakMs": 34,
+        "earlyUsed": 478,
+        "earlyQueued": 478
+      },
+      {
+        "tick": 1200,
+        "repeatMiss": 102,
+        "helped": 67,
+        "hurt": 0,
+        "waited": 410,
+        "waitMs": 2933,
+        "peakMs": 34,
+        "earlyUsed": 1078,
+        "earlyQueued": 1078
+      }
+    ],
+    "relay": {
+      "desktop": 5111,
+      "native": 6976,
+      "dropped": 238
+    },
+    "stage": 33,
+    "variant": 6,
+    "companionHistoryViews": 2
+  }
+]

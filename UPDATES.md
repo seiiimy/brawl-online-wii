@@ -1,0 +1,123 @@
+[Wii Check 16](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g3-c16) · [Handoff para Hero](HERO-HANDOFF.md) · [USB Play](USB-PLAY-CHECK.md)
+
+Abre **Homebrew Channel → Brawl Online Wii Check** con internet. Deja conectados la SD y el USB. Si pide reiniciar, sal con HOME o START y vuelve a abrir la aplicación. Usa − o L para repetir la consulta. Check 16 actualiza el menú, el progreso de descarga y la ficha de Homebrew. La pantalla negra de Project+ sigue en investigación.
+
+## Historical setup notes
+
+For current publication follow [AGENTS.md](AGENTS.md). The downloads and manual signing notes below refer to earlier releases.
+
+# Brawl Online Wii setup preview 10
+
+Brawl Online by sarahkittyy
+Wii port by Hero88go and Seimy
+
+Download **BrawlWiiSetupCheck.exe**. Let any old backup finish and close
+the previous app. The game stays on USB. This release updates Windows
+setup and Wii Check. Game 2 is unchanged. Public play and Wii chat are
+unfinished. Test with a backed-up card.
+
+- **Already paired** keeps the SD and USB in the Wii. Use the same PC and address.
+- **First setup** selects Brawl is on USB or disc, then the FAT32 SD and
+  **Back up, install and pair**. Wait for safe ejection. New cards get the
+  official Project+ 3.2.1 Wii Lite download automatically unless Full is chosen.
+  Both editions include the same launcher for disc and USB.
+- **On Wii** leave the PC window open on the same network. Open Homebrew
+  Channel and Wii Check. After a self-update reopen it once. Follow the TV.
+  Wii Check applies signed builds before you start Project+ Launcher.
+- **Open backups** opens the PC folder. Keep the files directory together
+  with the .bws lists. Use More options and Restore to an empty folder.
+  Backups and pairing files must stay private. Optional timing reports
+  remain on the PC. There is no automatic crash forwarding.
+- The guided flow validates the launcher, loader, texture and codeset hashes
+  plus the configuration and plugin folder before reusing an existing mod.
+  This preserves custom content and does not verify the rest of that build.
+  Stop on incompatible files and use a spare SD. Never delete an old build.
+  More options keeps the manual backup, second drive, restore and Hackless tools.
+- The display distinguishes bundled or cached files from private GitHub
+  downloads. The latter require a signed-in GitHub CLI with repository access.
+  The Windows EXE includes checker 4 and game 2 for offline distribution.
+
+## SHA-256
+
+- BrawlWiiSetupCheck.exe 78c0854e6740ea8a80c8658388baf1608fc9dcdca441b5b24e52a080b329baf8
+- game.bwg 3606c1357e3f9909cc94b13347b0cb35f1613b786e0dedb5de51b912a7249151
+- checker.bwc f31907a9afdaac4491ee98c8cad7f56977505ba152bfee020ef1362e6b3f5c1c
+- NOTICES.txt b48603a6979ee52474e1c0f339ee42abab19f7c60c3fc990a01969f0817e1e68
+
+## Preview 10 verification
+
+Windows smoke and 35 unit tests passed. Both official archives were installed
+in temporary directories with simulated card selection, then a compatible
+customized setup was reused without another download. No hardware USB test.
+A local PC comparison with 1200 unique 8196-byte files took 16.38 seconds
+before and 2.20 seconds after, yielding identical snapshot manifests. The
+backup reads small files once and uses up to three PC writers with a bounded
+queue and read-back checks. Large files still use the streaming path.
+[The combined update](companion/checker4-results.json) ran from checker 3
+to 4 on a disposable FAT32 Project+ image in Dolphin. Both timing reports
+arrived. The installed game module matched game 2 byte for byte.
+
+The logo is from sarahkittyy/brawlonline.net launcher/src/renderer/app/shell/images/logo.png.
+See companion/LAUNCHER-NOTICE.txt and LAUNCHER-LICENSE.txt. Generate the UI
+assets with console/ui_assets.ps1 before running console/build.sh. Package
+companion/logo.png at the root alongside game.bwg and the combined notices.
+Use the console build directory for signed checker assets as before.
+
+## Maintainers
+
+Each launch checks the paired PC before you open Project+. There is no
+background service on the console. The Windows EXE is never self-replaced.
+The checker only writes the fixed PPOnline.rel path after checking launcher
+and GCT hashes and excluding NETPLAY.GCT and bo-test.bin. An unrecognized
+or modified existing REL stops the install. Keep the signed receipt game.bwg
+in the checker folder. prior.bin contains the previous plugin after an
+upgrade. Use the original full backup to restore a test card. FAT32 changes
+are not power-loss atomic.
+
+For a new release run the compatibility check from this repo on Windows.
+
+    py -3.12 companion/publish_wii.py PATH_TO_SARAH_CLONE
+
+This uses a disposable index and checks all four patches. Review changes to
+game, launcher, server or rollback code before advancing BASE. Build from
+the tested upstream commit with wii-native.patch and WII_NATIVE=1, with
+WII_STAGING unset. Use controlled Direct and Unranked runs for compatibility.
+Only the trusted signing PC holds the nonexportable key. Never sign staging
+fixtures or reuse a version for different bytes. Sign game and checker
+separately with console/sign.ps1 -Game ABSOLUTE_REL_PATH -Version N or
+console/sign.ps1 -Version N for console/build/boot.dol. The game package
+is REL_PATH.bwg. A checker package is BWC1, big-endian uint32 version,
+64-byte signature, then boot.dol. Update the bundled checker pin in
+console_check.py after signing. Package the signed game.bwg and NOTICES.txt
+with the Windows app. Run its --smoke and the disposable image checks.
+
+    py -3.12 companion/verify_game_update.py CLEAN_RAW OLD_BWG NEW_BWG NEW_OUTPUT --live-feed
+    py -3.12 companion/publish_wii.py PATH_TO_SARAH_CLONE --release VERIFIED_DIRECTORY
+
+With --live-feed the upgrade step requires a matching signed package from
+the private release. Omit the flag before publication to validate the new
+candidate from local files. Keep the checker panel closed while the test
+runs so the temporary server can use TCP 43281 on the test PC.
+
+The directory contains game.bwg, checker.bwc, NOTICES.txt, notes.md with
+all four SHA-256 values and dist/BrawlWiiSetupCheck.exe. The release command
+pushes the clean branch and creates a private wii-321- release. Ordinary
+source pushes never install executable files. The client verifies P-256
+signatures on Windows and Wii under separate product identifiers. Keep
+private testing output out of Git because it contains pairing data.
+
+## Verification
+
+[Four game boots](companion/game-update-results.json) used a disposable
+stock Wii Lite image. First install, invalid signature rejection, upgrade
+with backup and downgrade refusal passed. A second run with --live-feed
+retrieved game 2 from the private GitHub release through the companion
+without a bundled or cached source. Both runs produced identical version,
+pairing and installed SHA-256 records across all four boots. The updated image was copied
+without REL injection for wii_disc_boot.py --installed --press. Stock
+Dolphin loaded the 405536-byte PPOnline plugin with 100 hook thunks.
+disc_evidence.boot_matches returned true. The strict boot still returned
+failure for 120 warnings identical to the untouched launcher before plugin
+load. [Five checker boots](companion/checker3-results.json) verified the
+2 to 3 transition and restart. This does not establish retail console
+behavior or successful matchmaking against Sarah's newest desktop build.

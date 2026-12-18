@@ -1,0 +1,1050 @@
+{
+  "pieces17-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 5,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 5,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": false,
+    "wiiModule": "69251f3bf074f0812b320a4b1418ee8c78dc83b563ac63f7a87a9463493c684f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 3096,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1550,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1391,
+          "helped": 74,
+          "hurt": 0
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 3020,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1512,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1340,
+          "helped": 55,
+          "hurt": 0
+        }
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "pieces17-unranked": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 45,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 6,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": false,
+    "wiiModule": "69251f3bf074f0812b320a4b1418ee8c78dc83b563ac63f7a87a9463493c684f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 7388,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 3696,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 3553,
+          "helped": 178,
+          "hurt": 0
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 6112,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 3058,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 2760,
+          "helped": 115,
+          "hurt": 0
+        }
+      }
+    ],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "clean17-direct": {
+    "exitCode": 0,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 5,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": false,
+    "wiiModule": "69251f3bf074f0812b320a4b1418ee8c78dc83b563ac63f7a87a9463493c684f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 3092,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1548,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1391,
+          "helped": 64,
+          "hurt": 1
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 2730,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1367,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1215,
+          "helped": 46,
+          "hurt": 0
+        }
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": true,
+      "accountThroughResults": true,
+      "strictMatrixPassed": false
+    }
+  },
+  "clean17-unranked": {
+    "exitCode": 0,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 45,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": false,
+    "wiiModule": "69251f3bf074f0812b320a4b1418ee8c78dc83b563ac63f7a87a9463493c684f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 4644,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 2324,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 2053,
+          "helped": 74,
+          "hurt": 0
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 5770,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 2887,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 2767,
+          "helped": 168,
+          "hurt": 0
+        }
+      }
+    ],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": true,
+      "accountThroughResults": true,
+      "strictMatrixPassed": false
+    }
+  },
+  "replay17-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 5,
+    "starts": 0,
+    "gameSet": false,
+    "sessions": false,
+    "history": false,
+    "aborted": false,
+    "sampleAgreement": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": true,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "d73e7ed2cc07425d66ef00f74c7fabb2d2701e1e81ae06c20e7eb31ea16c9d0c",
+    "peerTimeout": false,
+    "games": [],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": false,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "replay17-unranked": {
+    "exitCode": 1,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 45,
+    "starts": 0,
+    "gameSet": false,
+    "sessions": false,
+    "history": false,
+    "aborted": false,
+    "sampleAgreement": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": true,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "d73e7ed2cc07425d66ef00f74c7fabb2d2701e1e81ae06c20e7eb31ea16c9d0c",
+    "peerTimeout": false,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": false,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "reuse17-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 5,
+    "starts": 1,
+    "gameSet": false,
+    "sessions": false,
+    "history": false,
+    "aborted": false,
+    "sampleAgreement": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": true,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "fd7b5cb290fabb5d7357ce833e36ded40e1cfe70210cf5b1a0dbb94097b76fce",
+    "peerTimeout": true,
+    "games": [],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": false,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "reuse17-unranked": {
+    "exitCode": 1,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 45,
+    "starts": 1,
+    "gameSet": false,
+    "sessions": false,
+    "history": false,
+    "aborted": false,
+    "sampleAgreement": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": true,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "fd7b5cb290fabb5d7357ce833e36ded40e1cfe70210cf5b1a0dbb94097b76fce",
+    "peerTimeout": true,
+    "games": [],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": false,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "split17-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 5,
+    "starts": 1,
+    "gameSet": false,
+    "sessions": false,
+    "history": false,
+    "aborted": true,
+    "sampleAgreement": false,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "60771db2711f9da49b906207752048565455fe63fde39dd07649c0b534f5ae1f",
+    "peerTimeout": false,
+    "games": [],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "split17-unranked": {
+    "exitCode": 0,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 45,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "60771db2711f9da49b906207752048565455fe63fde39dd07649c0b534f5ae1f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 2938,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1471,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1276,
+          "helped": 58,
+          "hurt": 2
+        },
+        "liveCorrections": {
+          "predicted": 63,
+          "replayed": 7,
+          "peakTicks": 915734,
+          "port": 1
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 2802,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1403,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1197,
+          "helped": 54,
+          "hurt": 2
+        },
+        "liveCorrections": {
+          "predicted": 147,
+          "replayed": 12,
+          "peakTicks": 915755,
+          "port": 1
+        }
+      }
+    ],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": true,
+      "accountThroughResults": true,
+      "strictMatrixPassed": false
+    }
+  },
+  "redo17-direct": {
+    "exitCode": 0,
+    "desktopInstalledRel": null,
+    "desktopTestRel": "501752f75c7d3fbc40b63b8d6b5bf10483ce143a6ca868a0b40ee5f9d2ec9fb7",
+    "stage": 5,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 0,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "60771db2711f9da49b906207752048565455fe63fde39dd07649c0b534f5ae1f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 4530,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 2267,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 2087,
+          "helped": 105,
+          "hurt": 0
+        },
+        "liveCorrections": {
+          "predicted": 169,
+          "replayed": 11,
+          "peakTicks": 894717,
+          "port": 0
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 4600,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 2302,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 2012,
+          "helped": 81,
+          "hurt": 1
+        },
+        "liveCorrections": {
+          "predicted": 272,
+          "replayed": 18,
+          "peakTicks": 878952,
+          "port": 0
+        }
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": true,
+      "accountThroughResults": true,
+      "strictMatrixPassed": false
+    }
+  },
+  "retail17-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 5,
+    "starts": 2,
+    "gameSet": false,
+    "sessions": false,
+    "history": false,
+    "aborted": false,
+    "sampleAgreement": false,
+    "desktopWarningCount": 5,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "60771db2711f9da49b906207752048565455fe63fde39dd07649c0b534f5ae1f",
+    "peerTimeout": true,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 2944,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1474,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1285,
+          "helped": 66,
+          "hurt": 0
+        },
+        "liveCorrections": {
+          "predicted": 151,
+          "replayed": 14,
+          "peakTicks": 889020,
+          "port": 0
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 570,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 1,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 287,
+          "firstMismatch": null
+        },
+        "timing": {},
+        "liveCorrections": {
+          "predicted": 44,
+          "replayed": 4,
+          "peakTicks": 852504,
+          "port": 0
+        },
+        "captureError": "incomplete sparse capture"
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "retail17-unranked": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 45,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 6,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "60771db2711f9da49b906207752048565455fe63fde39dd07649c0b534f5ae1f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 5506,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 2755,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 2434,
+          "helped": 99,
+          "hurt": 2
+        },
+        "liveCorrections": {
+          "predicted": 367,
+          "replayed": 27,
+          "peakTicks": 901223,
+          "port": 1
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 5630,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 2817,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 2476,
+          "helped": 104,
+          "hurt": 1
+        },
+        "liveCorrections": {
+          "predicted": 368,
+          "replayed": 25,
+          "peakTicks": 910688,
+          "port": 1
+        }
+      }
+    ],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "retry17-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 5,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": false,
+    "history": false,
+    "aborted": false,
+    "sampleAgreement": false,
+    "desktopWarningCount": 5,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "60771db2711f9da49b906207752048565455fe63fde39dd07649c0b534f5ae1f",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 3396,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1700,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1522,
+          "helped": 75,
+          "hurt": 1
+        },
+        "liveCorrections": {
+          "predicted": 128,
+          "replayed": 2,
+          "peakTicks": 859401,
+          "port": 0
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 2708,
+          "differences": 6,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": [
+            [
+              1027,
+              1
+            ]
+          ],
+          "firstDifferenceFields": {
+            "damageBits": {
+              "desktop": 0,
+              "wii": 1065353216
+            }
+          }
+        },
+        "pads": {
+          "compared": 1356,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1199,
+          "helped": 51,
+          "hurt": 0
+        },
+        "liveCorrections": {
+          "predicted": 149,
+          "replayed": 14,
+          "peakTicks": 883173,
+          "port": 0
+        }
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "zone17-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 5,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 5,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "c3d0e6ce7905a0f20fbadd943bbf5e622ff07bb8de78358bf4d2c9bdd2a61284",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 2998,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1501,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1341,
+          "helped": 67,
+          "hurt": 0
+        },
+        "trialError": "no complete late correction"
+      },
+      {
+        "trace": {
+          "fighterChecks": 2932,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1468,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1331,
+          "helped": 59,
+          "hurt": 0
+        },
+        "trialError": "no complete late correction"
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "zone17-unranked": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 45,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 6,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "c3d0e6ce7905a0f20fbadd943bbf5e622ff07bb8de78358bf4d2c9bdd2a61284",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 3036,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1520,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1346,
+          "helped": 61,
+          "hurt": 1
+        },
+        "liveCorrections": {
+          "predicted": 43,
+          "replayed": 2,
+          "peakTicks": 865943,
+          "port": 1
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 2908,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1456,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1278,
+          "helped": 67,
+          "hurt": 0
+        },
+        "liveCorrections": {
+          "predicted": 68,
+          "replayed": 3,
+          "peakTicks": 908082,
+          "port": 1
+        }
+      }
+    ],
+    "disc": {
+      "mode": "unranked",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  },
+  "stage117-direct": {
+    "exitCode": 1,
+    "desktopInstalledRel": "b4174561134553588db740f1e5bcd19a70e15774c85e8cdf6cd156706aac7fd2",
+    "desktopTestRel": null,
+    "stage": 1,
+    "starts": 2,
+    "gameSet": true,
+    "sessions": true,
+    "history": true,
+    "aborted": false,
+    "sampleAgreement": true,
+    "desktopWarningCount": 5,
+    "wiiWarnings": 120,
+    "passed": false,
+    "nativeFault": false,
+    "taskMismatch": false,
+    "predictionRequested": true,
+    "wiiModule": "c3d0e6ce7905a0f20fbadd943bbf5e622ff07bb8de78358bf4d2c9bdd2a61284",
+    "peerTimeout": false,
+    "games": [
+      {
+        "trace": {
+          "fighterChecks": 2914,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1459,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1268,
+          "helped": 50,
+          "hurt": 1
+        },
+        "liveCorrections": {
+          "predicted": 116,
+          "replayed": 6,
+          "peakTicks": 855574,
+          "port": 0
+        }
+      },
+      {
+        "trace": {
+          "fighterChecks": 2708,
+          "differences": 0,
+          "rngDifferences": 0,
+          "missingFrames": 0,
+          "firstDifference": []
+        },
+        "pads": {
+          "compared": 1356,
+          "firstMismatch": null
+        },
+        "timing": {
+          "earlyTaken": 1212,
+          "helped": 61,
+          "hurt": 0
+        },
+        "liveCorrections": {
+          "predicted": 55,
+          "replayed": 3,
+          "peakTicks": 854483,
+          "port": 0
+        }
+      }
+    ],
+    "disc": {
+      "mode": "direct",
+      "rounds": 2,
+      "companionSignIn": true,
+      "stockBootWarningsOnly": true,
+      "matched": false,
+      "accountThroughResults": false,
+      "strictMatrixPassed": false
+    }
+  }
+}

@@ -1,0 +1,30 @@
+[
+  {
+    "case": "install",
+    "fromVersion": 0,
+    "version": 1,
+    "sha256": "1274220bf6de9942994f5ed75b7888d5447d13cfe88ab0a34e39bbfcb9580d3a",
+    "paired": true
+  },
+  {
+    "case": "invalid",
+    "fromVersion": 1,
+    "version": 1,
+    "sha256": "1274220bf6de9942994f5ed75b7888d5447d13cfe88ab0a34e39bbfcb9580d3a",
+    "paired": true
+  },
+  {
+    "case": "upgrade",
+    "fromVersion": 1,
+    "version": 2,
+    "sha256": "89c1ecca76024e83689e2b7ae60ecf297f3c80df03173b90d564aac4eccb6562",
+    "paired": true
+  },
+  {
+    "case": "downgrade",
+    "fromVersion": 2,
+    "version": 2,
+    "sha256": "89c1ecca76024e83689e2b7ae60ecf297f3c80df03173b90d564aac4eccb6562",
+    "paired": true
+  }
+]

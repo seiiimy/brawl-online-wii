@@ -31,6 +31,29 @@ struct Writer {
     }
 };
 }
+// core/src/Online/Matchmaking.cpp, EncodeConnectCode. Limit the Wii keypad
+// to the ASCII letters, digits and separator supported by Direct.
+unsigned lookupBytes(const char* code, unsigned char* out, unsigned capacity) {
+    if (!code || !out) return 0;
+    unsigned n = 0;
+    bool separator = false;
+    for (; *code; ++code) {
+        if (n + 2 > capacity || n >= 32) return 0;
+        unsigned char ch = *code, lead = 0x82, tail;
+        if (ch >= '0' && ch <= '9') tail = 0x4f + ch - '0';
+        else if (!separator && ch >= 'A' && ch <= 'Z') tail = 0x60 + ch - 'A';
+        else if (!separator && ch >= 'a' && ch <= 'z') tail = 0x81 + ch - 'a';
+        else if (ch == '#' && !separator && n && code[1]) {
+            separator = true;
+            lead = 0x81;
+            tail = 0x94;
+        } else return 0;
+        out[n++] = lead;
+        out[n++] = tail;
+    }
+    return separator ? n : 0;
+}
+
 unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
                 const char* lan, const unsigned char* code, unsigned count) {
     if (!out || !capacity) return 0;
@@ -47,6 +70,18 @@ unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
     w.raw(R"(,"playKey":)"); w.quote(id.playKey);
     if (kind == Hello) {
         w.raw(R"(},"gameAlive":true)");
+        if(id.chatKey) {
+            for(unsigned i=0;i<64;++i) {
+                const char c=id.chatKey[i];
+                if(!((c>='0' && c<='9') || (c>='a' && c<='f'))) {
+                    *out=0;
+                    return 0;
+                }
+            }
+            if(id.chatKey[64]) { *out=0; return 0; }
+            w.raw(R"(,"chatKey":)");
+            w.quote(id.chatKey);
+        }
     } else {
         w.raw(R"(,"connectCode":)"); w.quote(id.connectCode);
         w.raw(R"(,"displayName":)"); w.quote(id.displayName);

@@ -1,0 +1,383 @@
+[
+  {
+    "stage": 6,
+    "mode": "unranked",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1659,
+        "fighterChecks": 3078,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1699,
+        "fighterChecks": 3158,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1541,
+        "firstMismatch": null,
+        "resimulated": 52
+      },
+      {
+        "compared": 1581,
+        "firstMismatch": null,
+        "resimulated": 6
+      }
+    ],
+    "relay": [
+      [
+        10104,
+        15365,
+        504
+      ]
+    ],
+    "classic": [
+      [
+        "1200",
+        "1068",
+        "1069"
+      ],
+      [
+        "1200",
+        "1072",
+        "1072"
+      ]
+    ],
+    "waits": [
+      [
+        "653",
+        "6059",
+        "251"
+      ],
+      [
+        "683",
+        "5836",
+        "44"
+      ]
+    ],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true
+  },
+  {
+    "stage": 33,
+    "mode": "direct",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1484,
+        "fighterChecks": 2728,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1482,
+        "fighterChecks": 2724,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1366,
+        "firstMismatch": null,
+        "resimulated": 54
+      },
+      {
+        "compared": 1364,
+        "firstMismatch": null,
+        "resimulated": 0
+      }
+    ],
+    "relay": [],
+    "classic": [],
+    "waits": [],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true
+  },
+  {
+    "stage": 33,
+    "mode": "direct",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1544,
+        "fighterChecks": 2848,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1497,
+        "fighterChecks": 2754,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1426,
+        "firstMismatch": null,
+        "resimulated": 17
+      },
+      {
+        "compared": 1379,
+        "firstMismatch": null,
+        "resimulated": 4
+      }
+    ],
+    "relay": [
+      [
+        9155,
+        14028,
+        458
+      ]
+    ],
+    "classic": [
+      [
+        "1200",
+        "1068",
+        "1069"
+      ],
+      [
+        "1200",
+        "1073",
+        "1074"
+      ]
+    ],
+    "waits": [
+      [
+        "674",
+        "6681",
+        "66"
+      ],
+      [
+        "598",
+        "4657",
+        "75"
+      ]
+    ],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true,
+    "powerPCJournal": [
+      {
+        "windows": 150,
+        "blocks": 10,
+        "peakTicks": 28170
+      },
+      {
+        "windows": 150,
+        "blocks": 31,
+        "peakTicks": 20574
+      }
+    ]
+  },
+  {
+    "stage": 6,
+    "mode": "unranked",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1672,
+        "fighterChecks": 3104,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1638,
+        "fighterChecks": 3036,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1554,
+        "firstMismatch": null,
+        "resimulated": 164
+      },
+      {
+        "compared": 1520,
+        "firstMismatch": null,
+        "resimulated": 6
+      }
+    ],
+    "relay": [
+      [
+        10033,
+        14657,
+        488
+      ]
+    ],
+    "classic": [
+      [
+        "1200",
+        "1081",
+        "1081"
+      ],
+      [
+        "1200",
+        "1069",
+        "1069"
+      ]
+    ],
+    "waits": [
+      [
+        "285",
+        "2211",
+        "263"
+      ],
+      [
+        "651",
+        "5399",
+        "242"
+      ]
+    ],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true,
+    "powerPCJournal": [
+      {
+        "windows": 150,
+        "blocks": 31,
+        "peakTicks": 28651
+      },
+      {
+        "windows": 150,
+        "blocks": 14,
+        "peakTicks": 26437
+      }
+    ]
+  },
+  {
+    "stage": 33,
+    "mode": "direct",
+    "platform": "stock Dolphin and installed desktop",
+    "games": 2,
+    "fighters": [
+      {
+        "first": 121,
+        "last": 1586,
+        "fighterChecks": 2932,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      },
+      {
+        "first": 121,
+        "last": 1767,
+        "fighterChecks": 3294,
+        "missingFrames": 0,
+        "differences": 0,
+        "firstDifference": [],
+        "rngDifferences": 0,
+        "firstRngDifference": []
+      }
+    ],
+    "pads": [
+      {
+        "compared": 1468,
+        "firstMismatch": null,
+        "resimulated": 25
+      },
+      {
+        "compared": 1649,
+        "firstMismatch": null,
+        "resimulated": 0
+      }
+    ],
+    "relay": [],
+    "classic": [],
+    "waits": [],
+    "verified": [
+      "desktop reports",
+      "cumulative history",
+      "Wii badge",
+      "companion history",
+      "independent logout",
+      "Friends UI and Direct codes"
+    ],
+    "strictPass": false,
+    "unexpectedDesktopWarning": true,
+    "powerPCJournal": [
+      {
+        "windows": 150,
+        "blocks": 14,
+        "peakTicks": 25155
+      },
+      {
+        "windows": 180,
+        "blocks": 211,
+        "peakTicks": 21571
+      }
+    ]
+  }
+]

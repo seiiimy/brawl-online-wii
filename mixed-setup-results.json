@@ -1,0 +1,118 @@
+{
+  "scope": "Selected local setup comparisons only. No shared gameplay. Desktop 0.2.26 vs stock Dolphin emulating Wii. Sarahkittyy Brawl Online with Project+ 3.2.1.",
+  "runs": [
+    {
+      "mode": "direct",
+      "host": "desktop",
+      "stage": 1,
+      "desktopSmallPackets": false,
+      "desktopInputSuggestions": true,
+      "setupBytes": 457,
+      "matchingHash": "9f796214604fb203",
+      "desktopWarnings": [
+        "0x801491e8",
+        "0x80145bb8"
+      ],
+      "variantApplied": false,
+      "setupOnlyPassed": true,
+      "synchronizedGameplay": false,
+      "fixtureBuild": "before variant handling",
+      "roleSelected": false
+    },
+    {
+      "mode": "unranked",
+      "host": "wii",
+      "stage": 1,
+      "desktopSmallPackets": false,
+      "desktopInputSuggestions": true,
+      "setupBytes": 457,
+      "matchingHash": "b099e5724239cc66",
+      "desktopWarnings": [
+        "0x801491e8",
+        "0x80145bb8",
+        "0x800ccebc"
+      ],
+      "variantApplied": false,
+      "setupOnlyPassed": false,
+      "synchronizedGameplay": false,
+      "fixtureBuild": "with variant handling",
+      "roleSelected": false
+    },
+    {
+      "mode": "unranked",
+      "host": "wii",
+      "stage": 1,
+      "desktopSmallPackets": false,
+      "desktopInputSuggestions": true,
+      "setupBytes": 457,
+      "matchingHash": "b099e5724239cc66",
+      "desktopWarnings": [
+        "0x801491e8",
+        "0x80145bb8",
+        "0x800ccebc"
+      ],
+      "variantApplied": false,
+      "setupOnlyPassed": false,
+      "synchronizedGameplay": false,
+      "fixtureBuild": "with variant handling",
+      "roleSelected": false
+    },
+    {
+      "mode": "unranked",
+      "host": "wii",
+      "stage": 1,
+      "desktopSmallPackets": false,
+      "desktopInputSuggestions": true,
+      "setupBytes": 457,
+      "matchingHash": "b099e5724239cc66",
+      "desktopWarnings": [
+        "0x801491e8",
+        "0x80145bb8",
+        "0x800ccebc"
+      ],
+      "variantApplied": false,
+      "setupOnlyPassed": false,
+      "synchronizedGameplay": false,
+      "fixtureBuild": "with variant handling",
+      "roleSelected": false
+    },
+    {
+      "mode": "unranked",
+      "host": "desktop",
+      "stage": 13,
+      "desktopSmallPackets": false,
+      "desktopInputSuggestions": true,
+      "setupBytes": 457,
+      "matchingHash": "93838f283ff6f971",
+      "desktopWarnings": [
+        "0x801491e8",
+        "0x80145bb8",
+        "0x800ccebc"
+      ],
+      "variantApplied": true,
+      "setupOnlyPassed": false,
+      "synchronizedGameplay": false,
+      "fixtureBuild": "with variant handling",
+      "roleSelected": true
+    },
+    {
+      "mode": "direct",
+      "host": "wii",
+      "stage": 1,
+      "desktopSmallPackets": false,
+      "desktopInputSuggestions": true,
+      "setupBytes": 457,
+      "matchingHash": "96bab33b62795e82",
+      "desktopWarnings": [
+        "0x801491e8",
+        "0x80145bb8",
+        "0x806bf3b8"
+      ],
+      "variantApplied": false,
+      "setupOnlyPassed": false,
+      "synchronizedGameplay": false,
+      "fixtureBuild": "with variant handling",
+      "roleSelected": true
+    }
+  ]
+}

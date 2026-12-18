@@ -1,0 +1,311 @@
+{
+  "scope": "Isolated Direct invites and Unranked practice with scripted controllers and a patched desktop in Dolphin",
+  "trials": [
+    {
+      "trial": "invite46",
+      "wiiSHA256": "c446ca7a9cd1cc8b2479b70aab460e8e87d11acec67ae3629704080549250ec2",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 1,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": true,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": false,
+      "sessions": false,
+      "passed": false,
+      "stageLoads": 1,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 25
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": false,
+        "matched": false,
+        "accountThroughResults": false,
+        "strictMatrixPassed": false,
+        "nativeReturn": false
+      }
+    },
+    {
+      "trial": "invite47",
+      "wiiSHA256": "4b478139efbe4801762f9a9b588fb7b98d07a9bf8e75731d91e5800c5fe7ffd1",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 1,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": true,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": false,
+      "sessions": false,
+      "passed": false,
+      "stageLoads": 1,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 30
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": false,
+        "matched": false,
+        "accountThroughResults": false,
+        "strictMatrixPassed": false,
+        "nativeReturn": false
+      }
+    },
+    {
+      "trial": "training48",
+      "wiiSHA256": "891c6e414d22e39e0f5374b6033a9bb483e1b95824b2bed380c04d766564cd94",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": true,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": false,
+      "sessions": false,
+      "passed": false,
+      "stageLoads": 1,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 48
+        }
+      ],
+      "evidence": {
+        "mode": "unranked",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": false,
+        "matched": false,
+        "accountThroughResults": false,
+        "strictMatrixPassed": false,
+        "nativeReturn": false
+      }
+    },
+    {
+      "trial": "invite49",
+      "wiiSHA256": "f11e2554f9d6fa56466e9174676d298a0f984f21c9fac70a7ac9c51a1db3be81",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 1,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": false,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": false,
+      "sessions": false,
+      "passed": false,
+      "stageLoads": 2,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 37
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": false,
+        "accountThroughResults": false,
+        "strictMatrixPassed": false,
+        "nativeReturn": false
+      }
+    },
+    {
+      "trial": "training49",
+      "wiiSHA256": "f11e2554f9d6fa56466e9174676d298a0f984f21c9fac70a7ac9c51a1db3be81",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": false,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": true,
+      "sessions": true,
+      "passed": false,
+      "stageLoads": 2,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 37
+        }
+      ],
+      "evidence": {
+        "mode": "unranked",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": false,
+        "accountThroughResults": false,
+        "strictMatrixPassed": false,
+        "nativeReturn": false
+      }
+    },
+    {
+      "trial": "invite50",
+      "wiiSHA256": "57fac446dac1d78d27b8dfcdb1c91e5e69b208723c46ce4efb32ff951aceeedd",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 1,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": false,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": true,
+      "sessions": true,
+      "passed": false,
+      "stageLoads": 1,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 31
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": false,
+        "accountThroughResults": false,
+        "strictMatrixPassed": false,
+        "nativeReturn": true
+      }
+    },
+    {
+      "trial": "training50",
+      "wiiSHA256": "57fac446dac1d78d27b8dfcdb1c91e5e69b208723c46ce4efb32ff951aceeedd",
+      "desktopTestRel": "63a63db8a566497c1fb3caf3736169b958aab83f5a999900c7fec5afd2e54056",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": false,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": true,
+      "sessions": true,
+      "passed": false,
+      "stageLoads": 1,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 47
+        }
+      ],
+      "evidence": {
+        "mode": "unranked",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": true,
+        "accountThroughResults": true,
+        "strictMatrixPassed": false,
+        "nativeReturn": true
+      }
+    },
+    {
+      "trial": "invite51",
+      "wiiSHA256": "57fac446dac1d78d27b8dfcdb1c91e5e69b208723c46ce4efb32ff951aceeedd",
+      "desktopTestRel": "bd9dbcc9a99cd70ae93898d65a2501460c6ad1ac9d8c2e79f30dd5cb3c239fb4",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": false,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": true,
+      "sessions": true,
+      "passed": false,
+      "stageLoads": 1,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 36
+        }
+      ],
+      "evidence": {
+        "mode": "direct",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": true,
+        "accountThroughResults": true,
+        "strictMatrixPassed": false,
+        "nativeReturn": true
+      }
+    },
+    {
+      "trial": "training51",
+      "wiiSHA256": "57fac446dac1d78d27b8dfcdb1c91e5e69b208723c46ce4efb32ff951aceeedd",
+      "desktopTestRel": "bd9dbcc9a99cd70ae93898d65a2501460c6ad1ac9d8c2e79f30dd5cb3c239fb4",
+      "desktopWarningCount": 0,
+      "wiiWarnings": 120,
+      "sampleAgreement": true,
+      "nativeFault": false,
+      "aborted": false,
+      "failedStarts": 0,
+      "starts": 1,
+      "gameSet": true,
+      "history": true,
+      "sessions": true,
+      "passed": false,
+      "stageLoads": 1,
+      "games": [
+        {
+          "compared": 3696,
+          "fighters": 7388,
+          "replayed": 38
+        }
+      ],
+      "evidence": {
+        "mode": "unranked",
+        "rounds": 1,
+        "companionSignIn": true,
+        "stockBootWarningsOnly": true,
+        "matched": true,
+        "accountThroughResults": true,
+        "strictMatrixPassed": false,
+        "nativeReturn": true
+      }
+    }
+  ]
+}

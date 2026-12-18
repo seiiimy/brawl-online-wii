@@ -1,0 +1,47 @@
+Real-hardware answers, from source (main session, 2026-12-14)
+
+(b) HBC: boot.elf or boot.dol?
+HBC prefers boot.elf. channel/channelapp/source/appentry.c (fail0verflow/hbc, master):
+  line 173  sprintf(tmp, "%s/%s/%s", app_path, dirname, app_fn_boot_elf);
+  line 175  if (stat(tmp, &st)) {            // only if boot.elf is missing ...
+  line 176      type = AET_BOOT_DOL;          // ... does it use boot.dol
+=> A leftover USB:\apps\project+\boot.elf wins over our boot.dol. INSTALL step 3 (delete boot.elf)
+   is required. Safer: ship our BML build as BOTH names (or ship boot.elf only) so a stray old
+   file can't take over.
+   https://github.com/fail0verflow/hbc/blob/master/channel/channelapp/source/appentry.c
+
+(a) d2x cIOS 249: can the running game IOS_Open("/dev/usb2") and use UMS ioctls?
+NO for IOS_Open. YES for ioctls on an fd opened before the game started.
+1. source/ehci-module/loop.c (davebaol/d2x-cios, master), IOS_OPEN handler:
+     /* Block opening request if a title is running */
+     ret = Stealth_CheckRunningTitle(NULL);
+     if (ret) { ret = IPC_ENOENT; break; }
+   Stealth_CheckRunningTitle = Swi_GetRunningTitle() (source/cios-lib/stealth.c).
+2. The flag is set by the ES plugin when the loader launches the game:
+     source/es-plugin/plugin.c, IOCTL_ES_DIVERIFY:  Swi_SetRunningTitle(!ret);
+   Only an IOS reload resets it.
+3. The UMS ioctls in loop.c (USB_IOCTL_UMS_INIT / GET_CAPACITY / READ_SECTORS / WRITE_SECTORS)
+   have NO stealth check. IOS_CLOSE is also unchecked.
+=> An in-game IOS_Open("/dev/usb2") from the Gecko driver returns IPC_ENOENT (-6) on a real Wii.
+   Workaround: the patched loader.dol must IOS_Open("/dev/usb2") and send USB_IOCTL_UMS_INIT AFTER
+   its last IOS reload and BEFORE ES_DIVerify. It must not close that fd. It writes the fd to a
+   fixed, game-safe address the usbdrv code reads (for example a free word in the 0x80001800
+   loader area, or with the GCT). The in-game driver then uses ioctlv on that fd only.
+   Make the driver fall back cleanly (SD path) if the fd is missing or <0.
+   Dolphin's emulation won't show this: make the emulated /dev/usb2 refuse IOS_Open after
+   DIVerify so the test matches hardware.
+   UMS mode is tied to the fd that sent UMS_INIT (ums_mode = fd); while ums_mode is set,
+   per-device opens are refused. DIP keeps working: the dip-plugin reads through the module
+   internally (USB_IOCTL_WBFS_* / its own calls), not through a PPC fd.
+
+Buffers for READ_SECTORS:
+- loop.c passes vector[2].data straight to USBStorage_Read_Sectors -> __cycle ->
+  __USB_BlkMsgTimeout (ehci-module/tinyehci/usbstorage.c). There is no bounce copy in the module,
+  so EHCI DMAs straight into the PPC buffer.
+- Use 32-byte-aligned buffers, flush and invalidate the cache around the call, and keep them in
+  MEM2 (0x90000000+). libogc's own cIOS usb2storage bounces non-MEM2 buffers through MEM2 for this
+  reason. MAX_TRANSFER_SIZE in the module is 4096 per USB transfer, but it chunks larger requests
+  itself (__cycle loop), so multi-sector reads are fine.
+  https://github.com/davebaol/d2x-cios/blob/master/source/ehci-module/loop.c
+  https://github.com/davebaol/d2x-cios/blob/master/source/es-plugin/plugin.c
+  https://github.com/davebaol/d2x-cios/blob/master/source/cios-lib/stealth.c

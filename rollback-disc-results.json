@@ -1,0 +1,370 @@
+{
+  "predict-08": {
+    "exitCode": 1,
+    "passed": false,
+    "gameSet": true,
+    "aborted": true,
+    "nativeFault": false,
+    "sessions": false,
+    "history": false,
+    "wiiWarnings": 120,
+    "sampleAgreement": false,
+    "desktopWarningCount": 0,
+    "rel": "4e71524fd194deb0ebbf02aad233cf3495b7e9b72d743768a055a98b1aa30842",
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "games": [
+      {
+        "trace": {
+          "first": 121,
+          "last": 1577,
+          "fighterChecks": 2914,
+          "missingFrames": 0,
+          "differences": 1,
+          "firstDifference": [
+            [
+              1112,
+              1
+            ]
+          ],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1458,
+          "firstMismatch": null,
+          "resimulated": 464
+        },
+        "timing": {
+          "ticks": 1458,
+          "setting": -2,
+          "pingMs": 81,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1284,
+          "earlyQueued": 1260,
+          "hints": 137,
+          "sent": 1237,
+          "repeatMisses": 130,
+          "misses": 59,
+          "helped": 73,
+          "hurt": 2,
+          "startupMs": 27,
+          "peakAfterStartMs": 56,
+          "waitedAfterStart": 1082,
+          "waitAfterStartMs": 13600,
+          "atLeast17": 263,
+          "atLeast34": 40
+        },
+        "liveCorrections": null,
+        "checkpoints": null,
+        "captureError": null,
+        "trialError": "no complete late correction"
+      }
+    ]
+  },
+  "predict-09": {
+    "exitCode": 1,
+    "passed": false,
+    "gameSet": true,
+    "aborted": false,
+    "nativeFault": false,
+    "sessions": false,
+    "history": false,
+    "wiiWarnings": 120,
+    "sampleAgreement": false,
+    "desktopWarningCount": 0,
+    "rel": "87998e15ef234d390d86cab5374ef788ad4228e8628f7bad9fd11610e476c7dd",
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-5",
+      "--pc-host",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--friends",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "games": [
+      {
+        "trace": {
+          "first": 121,
+          "last": 1554,
+          "fighterChecks": 2868,
+          "missingFrames": 0,
+          "differences": 1,
+          "firstDifference": [
+            [
+              1097,
+              1
+            ]
+          ],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1436,
+          "firstMismatch": null,
+          "resimulated": 194
+        },
+        "timing": {
+          "ticks": 1436,
+          "setting": -2,
+          "pingMs": 89,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1291,
+          "earlyQueued": 1279,
+          "hints": 103,
+          "sent": 1250,
+          "repeatMisses": 106,
+          "misses": 48,
+          "helped": 58,
+          "hurt": 0,
+          "startupMs": 18,
+          "peakAfterStartMs": 45,
+          "waitedAfterStart": 931,
+          "waitAfterStartMs": 10300,
+          "atLeast17": 207,
+          "atLeast34": 8
+        },
+        "liveCorrections": {
+          "predicted": 118,
+          "replayed": 5,
+          "peakTicks": 887022,
+          "port": 0
+        },
+        "checkpoints": {
+          "scans": 121,
+          "skipped": 135
+        },
+        "captureError": null,
+        "trialError": null
+      },
+      {
+        "trace": {
+          "first": 121,
+          "last": 1428,
+          "fighterChecks": 2616,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1310,
+          "firstMismatch": null,
+          "resimulated": 282
+        },
+        "timing": {
+          "ticks": 1310,
+          "setting": -2,
+          "pingMs": 82,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1177,
+          "earlyQueued": 1170,
+          "hints": 110,
+          "sent": 1143,
+          "repeatMisses": 100,
+          "misses": 21,
+          "helped": 79,
+          "hurt": 0,
+          "startupMs": 48,
+          "peakAfterStartMs": 50,
+          "waitedAfterStart": 455,
+          "waitAfterStartMs": 4206,
+          "atLeast17": 71,
+          "atLeast34": 1
+        },
+        "liveCorrections": {
+          "predicted": 71,
+          "replayed": 2,
+          "peakTicks": 862969,
+          "port": 0
+        },
+        "checkpoints": {
+          "scans": 74,
+          "skipped": 182
+        },
+        "captureError": null,
+        "trialError": null
+      }
+    ]
+  },
+  "predict-10": {
+    "exitCode": 0,
+    "passed": false,
+    "gameSet": true,
+    "aborted": false,
+    "nativeFault": false,
+    "sessions": true,
+    "history": true,
+    "wiiWarnings": 120,
+    "sampleAgreement": true,
+    "desktopWarningCount": 0,
+    "rel": "87998e15ef234d390d86cab5374ef788ad4228e8628f7bad9fd11610e476c7dd",
+    "flags": [
+      "--stock",
+      "--new-accounts",
+      "--desktop",
+      "--desktop-menu",
+      "--stream",
+      "--both-pads",
+      "--stage-45",
+      "--wii-host",
+      "--unranked",
+      "--desktop-test-rel",
+      "--approach",
+      "--check-companion",
+      "--lose-sync",
+      "--private-bridge",
+      "--wii-disc",
+      "--wii-delay=-2",
+      "--classic",
+      "--jitter",
+      "--rematch",
+      "--full-set"
+    ],
+    "games": [
+      {
+        "trace": {
+          "first": 121,
+          "last": 1645,
+          "fighterChecks": 3050,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1527,
+          "firstMismatch": null,
+          "resimulated": 253
+        },
+        "timing": {
+          "ticks": 1527,
+          "setting": -2,
+          "pingMs": 98,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1321,
+          "earlyQueued": 1295,
+          "hints": 115,
+          "sent": 1371,
+          "repeatMisses": 116,
+          "misses": 67,
+          "helped": 50,
+          "hurt": 1,
+          "startupMs": 838,
+          "peakAfterStartMs": 55,
+          "waitedAfterStart": 1088,
+          "waitAfterStartMs": 13592,
+          "atLeast17": 291,
+          "atLeast34": 29
+        },
+        "liveCorrections": {
+          "predicted": 169,
+          "replayed": 11,
+          "peakTicks": 915137,
+          "port": 1
+        },
+        "checkpoints": {
+          "scans": 172,
+          "skipped": 148
+        },
+        "captureError": null,
+        "trialError": null
+      },
+      {
+        "trace": {
+          "first": 121,
+          "last": 1731,
+          "fighterChecks": 3222,
+          "missingFrames": 0,
+          "differences": 0,
+          "firstDifference": [],
+          "rngDifferences": 0,
+          "firstRngDifference": []
+        },
+        "pads": {
+          "compared": 1613,
+          "firstMismatch": null,
+          "resimulated": 455
+        },
+        "timing": {
+          "ticks": 1613,
+          "setting": -2,
+          "pingMs": 80,
+          "frames": 3,
+          "lead": 2,
+          "early": 1,
+          "earlyTaken": 1364,
+          "earlyQueued": 1336,
+          "hints": 141,
+          "sent": 1404,
+          "repeatMisses": 118,
+          "misses": 49,
+          "helped": 70,
+          "hurt": 1,
+          "startupMs": 38,
+          "peakAfterStartMs": 49,
+          "waitedAfterStart": 1219,
+          "waitAfterStartMs": 14062,
+          "atLeast17": 272,
+          "atLeast34": 21
+        },
+        "liveCorrections": {
+          "predicted": 236,
+          "replayed": 10,
+          "peakTicks": 882976,
+          "port": 1
+        },
+        "checkpoints": {
+          "scans": 237,
+          "skipped": 83
+        },
+        "captureError": null,
+        "trialError": null
+      }
+    ]
+  }
+}

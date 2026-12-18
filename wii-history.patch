@@ -1,0 +1,119 @@
+diff --git a/launcher/src/accounts/types.ts b/launcher/src/accounts/types.ts
+index 1424d5a..150e281 100644
+--- a/launcher/src/accounts/types.ts
++++ b/launcher/src/accounts/types.ts
+@@ -301,6 +301,8 @@ export type MatchHistoryFilter = "all" | "ranked" | "unranked" | "rooms" | "twos
+ 
+ export type MatchHistoryPlayer = {
+   uid: string;
++  /** Self-reported for this match, absent on older servers. */
++  platform?: "wii";
+   /** Empty for a deleted account. */
+   displayName: string;
+   connectCode: string;
+diff --git a/launcher/src/renderer/pages/match_history/match_history_page.test.tsx b/launcher/src/renderer/pages/match_history/match_history_page.test.tsx
+index 7f8a932..ac8523f 100644
+--- a/launcher/src/renderer/pages/match_history/match_history_page.test.tsx
++++ b/launcher/src/renderer/pages/match_history/match_history_page.test.tsx
+@@ -122,6 +122,18 @@ describe("MatchRow", () => {
+     expect(cells[4]).toBe("bobBOB#21500.0 -16.0");
+   });
+ 
++  it("marks only the Wii reporter and clears the badge for older history", () => {
++    const direct: MatchHistoryItem = { ...rankedSet, mode: "direct", ranked: false };
++    const wii: MatchHistoryItem = {
++      ...direct,
++      players: direct.players.map((p) => (p.uid === "me" ? { ...p, platform: "wii" } : p)),
++    };
++    const view = render(inTable(<MatchRow item={wii} myUid="me" />));
++    expect(view.getAllByText("Wii")).toHaveLength(1);
++    view.rerender(inTable(<MatchRow item={direct} myUid="me" />));
++    expect(view.queryByText("Wii")).toBeNull();
++  });
++
+   it("shows Unranked and Direct matches without ratings", () => {
+     const direct: MatchHistoryItem = {
+       ...rankedSet,
+diff --git a/launcher/src/renderer/pages/match_history/match_history_page.tsx b/launcher/src/renderer/pages/match_history/match_history_page.tsx
+index a7a49f9..9512c24 100644
+--- a/launcher/src/renderer/pages/match_history/match_history_page.tsx
++++ b/launcher/src/renderer/pages/match_history/match_history_page.tsx
+@@ -384,6 +384,22 @@ const PlayerCell = ({
+           showBadge={true}
+           profileLink={player.displayName !== ""}
+         />
++        {player.platform === "wii" && player.displayName !== "" && (
++          <span
++            style={{
++              marginLeft: 6,
++              border: "1px solid currentColor",
++              borderRadius: 5,
++              padding: "1px 5px",
++              color: "var(--text-secondary)",
++              fontSize: 12,
++              fontWeight: 700,
++              lineHeight: 1.2,
++            }}
++          >
++            Wii
++          </span>
++        )}
+         {showPlace && player.place != null && (
+           <span style={{ marginLeft: 8, fontWeight: "bold", whiteSpace: "nowrap" }}>{formatPlace(player.place)}</span>
+         )}
+diff --git a/server/crates/accounts/src/history.rs b/server/crates/accounts/src/history.rs
+index 2ab1416..28b1518 100644
+--- a/server/crates/accounts/src/history.rs
++++ b/server/crates/accounts/src/history.rs
+@@ -209,6 +209,9 @@ impl Key {
+ #[serde(rename_all = "camelCase")]
+ pub struct MatchPlayer {
+     pub uid: Uuid,
++    /// Self-reported for this match only. Not a verified account attribute.
++    #[serde(skip_serializing_if = "Option::is_none")]
++    pub platform: Option<&'static str>,
+     /// Empty for a deleted account.
+     pub display_name: String,
+     pub connect_code: String,
+@@ -307,8 +310,8 @@ pub struct MatchPage {
+     pub next: Option<String>,
+ }
+ 
+-/// A `game_reports` row: match, game, reporter, winner, time.
+-type ReportRow = (String, i32, Uuid, Option<Uuid>, DateTime<Utc>);
++/// A game report: match, game, reporter, winner, time, Wii engine.
++type ReportRow = (String, i32, Uuid, Option<Uuid>, DateTime<Utc>, bool);
+ 
+ #[derive(Debug, sqlx::FromRow)]
+ struct Row {
+@@ -383,7 +386,8 @@ pub async fn matches(
+ 
+     let ids: Vec<String> = rows.iter().map(|r| r.match_id.clone()).collect();
+     let reports: Vec<ReportRow> = sqlx::query_as(
+-        "SELECT match_id, game_index, reporter, winner, created_at FROM game_reports WHERE match_id = ANY($1)",
++        "SELECT match_id, game_index, reporter, winner, created_at, engine = 'wii-native'
++         FROM game_reports WHERE match_id = ANY($1)",
+     )
+     .bind(&ids)
+     .fetch_all(&mut *tx)
+@@ -472,7 +476,11 @@ pub async fn matches(
+     tx.commit().await?;
+ 
+     let mut games: HashMap<String, Vec<GameReport>> = HashMap::new();
+-    for (id, g, reporter, winner, at) in reports {
++    let mut wii = std::collections::HashSet::new();
++    for (id, g, reporter, winner, at, on_wii) in reports {
++        if on_wii {
++            wii.insert((id.clone(), reporter));
++        }
+         games.entry(id).or_default().push(GameReport { game_index: g.max(0) as u32, reporter, winner, at });
+     }
+     let mut leaves: HashMap<String, Vec<LeaveReport>> = HashMap::new();
+@@ -541,6 +549,7 @@ pub async fn matches(
+                     let event = rated.filter(|_| placed);
+                     MatchPlayer {
+                         uid: *p,
++                        platform: wii.contains(&(r.match_id.clone(), *p)).then_some("wii"),
+                         display_name: name,
+                         connect_code: code.unwrap_or_default(),
+                         wins,

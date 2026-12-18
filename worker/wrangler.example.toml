@@ -1,0 +1,20 @@
+name = "brawl-wii-updates"
+main = "worker.js"
+compatibility_date = "2026-06-01"
+workers_dev = true
+preview_urls = false
+[[rules]]
+type = "Data"
+globs = ["**/*.bin"]
+fallthrough = true
+[[kv_namespaces]]
+binding = "REPORTS"
+id = "YOUR_PRIVATE_REPORT_KV_ID"
+
+[[durable_objects.bindings]]
+name = "RELEASES"
+class_name = "WiiPublisher"
+
+[[migrations]]
+tag = "publisher-v1"
+new_sqlite_classes = ["WiiPublisher"]

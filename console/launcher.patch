@@ -1,0 +1,49 @@
+diff --git a/Launcher/source/Audio/brstmplayer.cpp b/Launcher/source/Audio/brstmplayer.cpp
+index e5ddd3f..617704e 100644
+--- a/Launcher/source/Audio/brstmplayer.cpp
++++ b/Launcher/source/Audio/brstmplayer.cpp
+@@ -6 +6 @@
+-#include "BrstmPlayer.h"
++#include "brstmplayer.h"
+diff --git a/Launcher/source/Graphics/MainMenuScene.cpp b/Launcher/source/Graphics/MainMenuScene.cpp
+index a72e059..04adc6d 100644
+--- a/Launcher/source/Graphics/MainMenuScene.cpp
++++ b/Launcher/source/Graphics/MainMenuScene.cpp
+@@ -207 +207,2 @@ void CMainMenuScene::HandleInputs(u32 gcPressed, s8 dStickX, s8 dStickY, s8 cSti
+-				m_eNextScreen = SCENE_UPDATE;
++				// Never enter the legacy patcher. Return to Homebrew for Wii Check.
++				m_eNextScreen = SCENE_EXIT;
+@@ -298 +299 @@ void CMainMenuScene::Draw()
+-		drawInfoBox(yPos + offset, 36.0F, L"Check for updates.");
++		drawInfoBox(yPos + offset, 36.0F, L"Exit, then open Brawl Online Wii Check for updates.");
+diff --git a/Launcher/source/main.cpp b/Launcher/source/main.cpp
+index 802af3d..bbb4591 100644
+--- a/Launcher/source/main.cpp
++++ b/Launcher/source/main.cpp
+@@ -22 +22 @@
+-#include "Audio/BrstmPlayer.h"
++#include "Audio/brstmplayer.h"
+@@ -681,0 +682,8 @@ int main(int argc, char **argv)
++    // Direct DOL boots in Dolphin do not supply Homebrew Channel arguments.
++    static char app[]="sd:/apps/project+/boot.dol";
++    static char codes[]="codespath=sd:/Project+";
++    static char* defaults[]={app,codes,nullptr};
++    if(argc<1 || !argv || !argv[0] || !strchr(argv[0],'/')) {
++        argv=defaults;
++        argc=2;
++    }
+@@ -738,7 +746 @@ Menu:
+-    if (useNetwork)
+-    {
+-        Network_Init();
+-        Network_Start();
+-        g_networkStarted = true;
+-    }
+-
++    // Wii Check handles signed updates and networking.
+@@ -852 +854 @@ Menu:
+-                    g_pCurrentScene = new CUpdateScene(fScreenWidth, fScreenHeight);;
++                    g_pCurrentScene = new CMainMenuScene(fScreenWidth, fScreenHeight);
+@@ -913 +915 @@ Menu:
+-    if (useNetwork){ Network_Stop(); }
++    if (g_networkStarted){ Network_Stop(); }

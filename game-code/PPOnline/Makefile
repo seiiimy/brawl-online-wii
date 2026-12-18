@@ -1,6 +1,9 @@
 # PPOnline: Slippi-style online menus for P+ (Syriinge 0.6 plugin). Based on Brawlback-Online/Makefile;
 # the dependency rule is fixed so incremental builds work (upstream writes the linked object into the .d file).
 include $(TOPDIR)/lib/base_rules
+ifeq ($(WII_NATIVE),1)
+.DEFAULT_GOAL := $(if $(filter build,$(notdir $(CURDIR))),$(OUTPUT).rel,build)
+endif
 
 #---------------------------------------------------------------------------------
 # Clear the implicit built in rules
@@ -23,6 +26,18 @@ SOURCES		:=	source $(filter-out source/wii,$(wildcard source/*)) ../lib/BrawlHea
 INCLUDES	:=	include
 ifeq ($(WII_NATIVE),1)
 SOURCES += source/wii
+ENET_DIR := $(TOPDIR)/../dolphin/Externals/enet/enet
+ifeq ($(wildcard $(ENET_DIR)/protocol.c),)
+$(error Initialize the dolphin/Externals/enet/enet submodule for WII_NATIVE=1)
+endif
+ENET_UNITS := host list packet peer protocol
+ENET_FLAGS := -Oz -I$(TOPDIR)/PPOnline/include/wii/compat -I$(ENET_DIR)/include
+ifeq ($(BUILD),$(notdir $(CURDIR)))
+$(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))): wii_enet_%.o: $(ENET_DIR)/%.c
+	$(CC) $(CCFLAGS) $(ENET_FLAGS) -MMD -MP -MF $(DEPSDIR)/wii_enet_$*.d -c $< -o $@
+endif
+ticket.o: CXXFLAGS += $(ENET_FLAGS)
+udp.o dwc_udp.o response.o mm.o lobby.o setup.o link.o stage_session.o: CXXFLAGS += -Oz
 endif
 
 #---------------------------------------------------------------------------------
@@ -40,6 +55,58 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
 # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
 CXXFLAGS	:= $(CCFLAGS)
+ifeq ($(WII_NATIVE),1)
+dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
+menu.o live_log.o player.o: CXXFLAGS += -Oz
+ifeq ($(WII_PLAYER),1)
+ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS)),)
+$(error Player gameplay cannot include staging fixtures or scripted controls)
+endif
+CXXFLAGS += -DWII_PLAYER=1
+WII_SPARSE_AUDIT := 1
+WII_CORRECTION_TEST := 1
+WII_PREDICT_TEST := 1
+endif
+ifneq ($(filter 1,$(WII_STAGING) $(WII_PLAYER)),)
+ifeq ($(WII_STAGING),1)
+CXXFLAGS += -DWII_STAGING=1
+endif
+ifeq ($(WII_TRAINING_TEST),1)
+staging.o online_menu.o: CXXFLAGS += -DWII_TRAINING_TEST=1
+endif
+ifeq ($(WII_HAND_TEST),1)
+staging.o match_hud.o: CXXFLAGS += -DWII_HAND_TEST=1
+endif
+ifeq ($(WII_GC_AGE_TEST),1)
+ifneq ($(WII_SPARSE_AUDIT),1)
+staging.o: CXXFLAGS += -DWII_GC_AGE_TEST=1
+else
+$(error GC timing must use confirmed input only)
+endif
+endif
+ifeq ($(WII_SPARSE_AUDIT),1)
+CXXFLAGS += -DWII_SPARSE_AUDIT=1
+ifeq ($(WII_CORRECTION_TEST),1)
+CXXFLAGS += -DWII_CORRECTION_TEST=1
+ifeq ($(WII_PREDICT_TEST),1)
+CXXFLAGS += -DWII_PREDICT_TEST=1
+endif
+endif
+ifeq ($(WII_SPARSE_STRESS),1)
+CXXFLAGS += -DWII_SPARSE_STRESS=1
+endif
+endif
+staging.o: CXXFLAGS += -Oz -I$(TOPDIR)/PPOnline/include/wii/hash_compat
+ifeq ($(BUILD),$(notdir $(CURDIR)))
+# The REL loader aligns sections to 32 bytes. xxHash's scalar PPC
+# implementation requires only eight. Keep the pinned submodule pristine.
+staging.o: wii_xxhash.h
+wii_xxhash.h: $(TOPDIR)/../dolphin/Externals/xxhash/xxHash/xxhash.h
+	sed 's/XXH_ALIGN(64) static const xxh_u8 XXH3_kSecret/XXH_ALIGN(8) static const xxh_u8 XXH3_kSecret/' $< > $@
+	grep -q 'XXH_ALIGN(8) static const xxh_u8 XXH3_kSecret' $@
+endif
+endif
+endif
 LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
 
 #---------------------------------------------------------------------------------
@@ -70,7 +137,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
 #---------------------------------------------------------------------------------
 
 export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
-export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
+export OFILES_SOURCES := $(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
 export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
 
 export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
@@ -80,7 +147,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
 export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
 # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
 # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
-export DOL_NAMES	:= $(patsubst DOL(%),%,$(filter-out DOL(name),$(filter DOL(%),$(shell cat $(CURDIR)/source/dol_calls.cpp))))
+export DOL_NAMES	:= $(patsubst DOL(%),%,$(filter-out DOL(name),$(filter DOL(%),$(shell cat $(CURDIR)/source/dol_calls.cpp $(if $(filter 1,$(WII_NATIVE)),$(CURDIR)/include/wii/dol.inc)))))
 export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
 export LCF			:= $(TOPDIR)/rel.lcf
 
@@ -139,7 +206,7 @@ $(OFILES_SOURCES) : $(HFILES)
 # a link-time -mattr does not change that (each function carries its own target features).
 # Switching modes removes objects from the link, which make cannot detect by timestamp.
 MODE_STAMP := $(DEPSDIR)/wii-mode.stamp
-MODE_NOW := $(if $(filter 1,$(WII_NATIVE)),native,desktop)
+MODE_NOW := $(if $(filter 1,$(WII_PLAYER)),player,$(if $(filter 1,$(WII_NATIVE)),native,desktop))
 ifneq ($(strip $(shell cat '$(MODE_STAMP)' 2>/dev/null)),$(MODE_NOW))
 $(shell printf '%s' '$(MODE_NOW)' > '$(MODE_STAMP)')
 endif

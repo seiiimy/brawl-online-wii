@@ -1,0 +1,110 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; style-src 'unsafe-inline'; script-src 'unsafe-inline'; connect-src 'none'">
+<title>Project+ · SD Lab</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#0b1520;color:#e8f1fd;font:16px/1.52 system-ui}main{max-width:710px;margin:5vh auto;padding:22px}h1{font-size:clamp(28px,6vw,42px);line-height:1.12;margin:22px 0 12px}header{display:flex;align-items:center;justify-content:space-between;color:#71e1cd;font-weight:700;letter-spacing:.09em;font-size:13px}section{border:1px solid #394d61;border-radius:18px;background:#142434;padding:22px;margin:22px 0}p,li{color:#c2d1e1}code{color:#92e8da;overflow-wrap:anywhere}button,select{border:0;border-radius:9px;padding:12px 16px;font:inherit;font-weight:650;background:#73e7ce;color:#0c2530;cursor:pointer}select{background:#213449;color:white;padding:6px}button:disabled{opacity:.45;cursor:default}input{display:block;margin:14px 0;max-width:100%;color:#bdd0e4}output{display:block;color:#ffda90;margin:14px 0}li{margin-bottom:10px}h2{font-size:18px}small{color:#a5bacf}
+</style>
+<main>
+<header>PROJECT+  /  WII 3.2.1 <select aria-label="Language" id="lang"><option value="es">Español</option><option value="en" selected>English</option></select></header>
+<h1 data-t="title"></h1><p data-t="intro"></p>
+<section><strong data-t="pick"></strong><br><code>apps/project+/loader.dol</code>
+<input type="file" id="file" accept=".dol" aria-label="loader.dol">
+<output id="msg" aria-live="polite"></output><button disabled id="save" data-t="save"></button></section>
+<details><summary data-t="inspect" style="cursor:pointer;color:#73e7ce"></summary>
+<p data-t="local"></p><input type="file" id="game" multiple aria-label="ISO / WBFS"><output id="result" aria-live="polite"></output></details>
+<h2 data-t="test"></h2><ol><li data-t="one"></li><li data-t="two"></li><li data-t="three"></li></ol>
+<small data-t="foot"></small></main>
+<script>
+const words={
+inspect:["Comprobar una ISO o WBFS (opcional)","Check an ISO or WBFS (optional)"],
+local:["Selecciona una ISO o el archivo .wbfs junto con todas sus partes .wbf1, .wbf2… Se revisan nombres, tamaños y cabecera en este equipo. El juego queda fuera del ZIP.","Select one ISO or the .wbfs file with all its .wbf1, .wbf2… parts. Names, sizes and header are checked locally. The game stays out of the ZIP."],
+gap:["Falta el .wbfs principal o hay partes vacías, repetidas o con saltos. Selecciona todas las partes de un solo juego.","Missing main .wbfs or empty, duplicate or nonconsecutive parts. Select all parts for a single game."],
+split:["Cabecera RSBE01 y numeración consecutiva. Esto no confirma que esté la última parte ni que el juego arranque.","RSBE01 header and consecutive numbering. This cannot verify the final part is present or confirm boot."],
+oversize:["El archivo supera el límite de FAT32. No lo copies a la SD.","This file exceeds the FAT32 limit. Do not copy it to the SD."],
+us:["Cabecera de Brawl de EE. UU. (RSBE01). No confirma que el juego esté completo ni que arranque.","US Brawl header (RSBE01). Completeness and boot remain unverified."],
+region:["El identificador no es RSBE01. Esta prueba requiere Brawl de EE. UU.","ID mismatch. This test requires US Brawl (RSBE01)."],
+invalid:["No se pudo reconocer la cabecera. Selecciona la ISO o el archivo .wbfs principal.","Header not recognized. Choose the ISO or the main .wbfs file."],
+title:["Probar Brawl desde la SD","Try Brawl from SD"],
+intro:["Prueba experimental para una Wii física. Genera una entrada independiente de Homebrew Channel con tu propio cargador. Esta página funciona sin conexión y no escribe en tu tarjeta.","Experimental test for a physical Wii. Build a separate Homebrew Channel entry with your own loader. This page runs offline and does not write to the card."],
+pick:["Selecciona el cargador de Project+ de tu copia de prueba.","Choose the Project+ loader from your test copy."],
+wait:["Se comprobará la huella SHA-256. No selecciones la ISO.","The SHA-256 digest will be checked. Do not select your ISO."],
+bad:["No coincide con el cargador oficial de Wii 3.2.1. No se generó el ZIP.","This is not the expected Wii 3.2.1 loader. No ZIP created."],
+error:["No se pudo leer el archivo o comprobar su huella. Prueba con Edge o Chrome.","Could not read or verify the file. Try Edge or Chrome."],
+ok:["Cargador verificado. El arranque en Wii aún no está confirmado.","Loader verified. Wii boot remains unconfirmed."],
+save:["Guardar ZIP de prueba","Save test ZIP"],
+test:["Haz una copia de seguridad antes de probar","Back up your SD before testing"],
+one:["Usa una copia sana de Project+ 3.2.1 con Brawl de EE. UU. (RSBE01) en la carpeta wbfs. FAT32 no admite archivos de 4 GiB o más. Una ISO demasiado grande no funcionará. Si ya tienes un WBFS dividido, conserva todas las partes juntas.","Use a healthy copy of Project+ 3.2.1 with US Brawl (RSBE01) under wbfs. FAT32 cannot hold files of 4 GiB or more. An oversized ISO will not work. Keep all parts of an existing split WBFS together."],
+two:["Descomprime en la PC. Copia solo la carpeta brawl-sd-test dentro de apps en la SD de prueba. Si ya existe, detente. No reemplaces archivos.","Extract on the PC. Copy only brawl-sd-test into apps on the test SD. Stop if it already exists. Never overwrite files."],
+three:["Sin disco ni USB, abre Homebrew Channel y elige Brawl SD Test. Si falla, anota la última pantalla. No aceptes formatear ni actualizar. El launcher habitual sigue disponible.","With no disc or USB connected, open Homebrew Channel and choose Brawl SD Test. If it fails, note the last screen. Decline formatting and update prompts. The usual launcher remains available."],
+foot:["Este ZIP solo contiene una copia local del cargador y sus parámetros. No instala Project+, no convierte imágenes ni descarga el juego. No lo redistribuyas.","The ZIP contains only a local loader copy and launch arguments. It does not install Project+, convert images or download the game. Keep it private."]};
+const enc=new TextEncoder();
+const meta=enc.encode(`<?xml version="1.0" encoding="UTF-8"?>
+<app version="1"><name>Brawl SD Test</name><coder>Brawl Mod Loader contributors</coder>
+<short_description>Experimental SD boot for US Brawl</short_description>
+<arguments><arg>-codespath=sd:/Project+</arg><arg>-sdmode=1</arg><arg>RSBE01</arg></arguments>
+<ahb_access/></app>`);
+async function verified(data){
+ if(data.byteLength!==2460032)return false;
+ const hash=await crypto.subtle.digest("SHA-256",data);
+ return Array.from(new Uint8Array(hash),b=>b.toString(16).padStart(2,"0")).join("")==="2e03afac0c83289660f6d3c25ba32b1fc0c1c83aadaf378e3b88a182d74e9edd";
+}
+function archive(data){
+ const files=[],index=[];let at=0,total=0;
+ const le=(v,n=2)=>Array.from({length:n},(_,i)=>(v>>>(8*i))&255);
+ for(const [name,bytes] of [["meta.xml",meta],["boot.dol",data]]){
+  const path=enc.encode("apps/brawl-sd-test/"+name);
+  let crc=-1;for(const b of bytes){crc^=b;for(let i=0;i<8;i++)crc=(crc>>>1)^((crc&1)?0xedb88320:0);}
+  const fields=[20,0,0,0,0,0,0,0,33,0,...le(~crc,4),...le(bytes.length,4),...le(bytes.length,4),...le(path.length),0,0];
+  const local=new Uint8Array([80,75,3,4,...fields,...path]);
+  const entry=new Uint8Array([80,75,1,2,20,0,...fields,...Array(10).fill(0),...le(at,4),...path]);
+  files.push(local,bytes);index.push(entry);at+=local.length+bytes.length;total+=entry.length;
+ }
+ return new Blob([...files,...index,new Uint8Array([80,75,5,6,0,0,0,0,2,0,2,0,...le(total,4),...le(at,4),0,0])],{type:"application/zip"});
+}
+async function inspectGame(f){
+ if(f.size>=4294967296)return "oversize";
+ let h=new Uint8Array(await f.slice(0,32).arrayBuffer());
+ if(/\.wbfs$/i.test(f.name)){
+  if(h.length!==32||String.fromCharCode(...h.slice(0,4))!=="WBFS"||h[8]<9||h[8]>16||h[9]<15||h[9]>26||!h[12])return "invalid";
+  const pos=2**h[8];
+  if(pos+32>f.size)return "invalid";
+  h=new Uint8Array(await f.slice(pos,pos+32).arrayBuffer());
+ }else if(!/\.iso$/i.test(f.name))return "invalid";
+ if(h.length!==32||new DataView(h.buffer).getUint32(24)!==0x5d1c9ea3)return "invalid";
+ return String.fromCharCode(...h.slice(0,6))==="RSBE01"?"us":"region";
+}
+async function inspectParts(files){
+ if(files.some(f=>f.size>=4294967296))return "oversize";
+ if(files.length===1&&!/\.wbf\d+$/i.test(files[0].name))return inspectGame(files[0]);
+ const base=files.filter(f=>/\.wbfs$/i.test(f.name));
+ if(base.length!==1)return "gap";
+ const stem=base[0].name.slice(0,-5).toLowerCase(),names=new Set(files.map(f=>f.name.toLowerCase()));
+ if(files.some(f=>!f.size)||names.size!==files.length)return "gap";
+ for(let i=1;i<files.length;i++)if(!names.has(stem+".wbf"+i))return "gap";
+ const status=await inspectGame(base[0]);
+ return status==="us"?"split":status;
+}
+const game=document.querySelector("#game"),result=document.querySelector("#result");
+let gameState="",gameGeneration=0;
+game.onchange=async()=>{
+ const n=++gameGeneration,files=Array.from(game.files);gameState="";render();if(!files.length)return;
+ try{const status=await inspectParts(files);if(n===gameGeneration)gameState=status;}
+ catch{if(n===gameGeneration)gameState="error";}
+ render();
+};
+const file=document.querySelector("#file"),save=document.querySelector("#save"),lang=document.querySelector("#lang"),msg=document.querySelector("#msg");
+let data=null,state="wait",generation=0;
+function render(){document.documentElement.lang=lang.value;for(const e of document.querySelectorAll("[data-t]"))e.textContent=words[e.dataset.t][lang.selectedIndex];msg.textContent=words[state][lang.selectedIndex];result.textContent=gameState?words[gameState][lang.selectedIndex]:'';save.disabled=!data;}
+lang.onchange=render;render();
+file.onchange=async()=>{
+ const token=++generation,f=file.files[0];data=null;state="wait";render();if(!f)return;
+ try{
+  const value=f.size===2460032?new Uint8Array(await f.arrayBuffer()):new Uint8Array();
+  const ok=await verified(value);if(token!==generation)return;
+  if(ok)data=value;state=ok?"ok":"bad";
+ }catch{if(token!==generation)return;state="error";}
+ render();
+};
+save.onclick=()=>{if(!data)return;const a=document.createElement("a");a.href=URL.createObjectURL(archive(data));a.download="Brawl-SD-Test.zip";a.click();setTimeout(()=>URL.revokeObjectURL(a.href),30000);};
+</script></html>
