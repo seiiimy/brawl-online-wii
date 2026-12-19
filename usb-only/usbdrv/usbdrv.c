@@ -40,9 +40,8 @@ typedef struct { void *base; u32 len; } IOVec;
 #define UMS_WRITE       (UMS_BASE + 0x4)
 
 #define SECT 512
-#define BOUNCE_SECT 16
+#define BOUNCE_SECT 8    /* v40: 4 KiB per UMS read = d2x MAX_TRANSFER_SIZE (Seimy R50) */
 
-static const char msg_ok[] = "[USBFS] fd %d: %u sectors %p\n";
 
 static s32 g_fd = -1;
 static const u32 g_white = 0xffffffff, g_red = 0xff0000ff;
@@ -158,7 +157,13 @@ static int usb_open(void)
                 break;
             }
     }
-    OSReport(msg_ok, fd, g_sectors, g_bounce);
+    /* v40: three slot-light blinks when the in-game driver has the USB: proves the driver ran
+     * and the light is visible before any read can hang. */
+    for (n = 0; n < 6; n++) {
+        *(volatile u32 *)0xCD0000C0 ^= 0x20;
+        for (fd = 0; fd < 60; fd++)
+            pause5ms();
+    }
     return 0;
 }
 
