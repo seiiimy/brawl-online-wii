@@ -1,0 +1,75 @@
+SyrBoot
+51:24:745 common2.pac (size:2583219
+51:24:802 pc=8057f28c r3=921623e0
+51:24:802 pc=803eea0c
+51:26:400 lr=817c96fc
+51:27:552 lr=817c9730
+51:29:012 /pluglab/AsyncRSP.rel
+51:29:015 lr=817c95e0
+51:29:891 /pluglab/lavaInjectLoader.rel
+51:29:891 lr=817c95e0
+51:30:777 /pluglab/lavaNeutralSpawns.rel
+51:30:777 lr=817c95e0
+51:31:693 /pluglab/PPOnline.rel
+51:31:698 /pluglab/PPOnline.rel
+51:31:700 pc=90f583d8
+51:31:705 [PPOnline] plugin PPOnline linked at 90f2e9c0
+51:31:705 lr=817c95e0
+51:32:608 lr=817c9748
+51:34:435 pc=90f41f28
+Loader MMU warnings 60
+Specific to the observed addresses in Hero Dolphin. Confirm Online separately.
+
+SyrDay
+58:31:371 common2.pac (size:2583219
+58:31:426 pc=8057f28c r3=921623e0
+58:31:426 pc=803eea0c
+58:33:053 lr=817c96fc
+58:34:198 lr=817c9730
+58:35:615 /pluglab/AsyncRSP.rel
+58:35:618 lr=817c95e0
+58:36:527 /pluglab/lavaInjectLoader.rel
+58:36:527 lr=817c95e0
+58:37:434 /pluglab/lavaNeutralSpawns.rel
+58:37:435 lr=817c95e0
+58:38:337 /pluglab/PPOnline.rel
+58:38:341 /pluglab/PPOnline.rel
+58:38:343 pc=90f583d8
+58:38:348 [PPOnline] plugin PPOnline linked at 90f2e9c0
+58:38:349 lr=817c95e0
+58:39:244 lr=817c9748
+58:41:030 pc=90f41f28
+Loader MMU warnings 60
+Specific to the observed addresses in Hero Dolphin. Confirm Online separately.
+
+SyrFuture
+56:55:589 common2.pac (size:2583219
+56:55:644 pc=8057f28c r3=921623e0
+56:55:644 pc=803eea0c
+56:57:279 lr=817c96fc
+56:58:433 lr=817c9730
+56:59:854 /pluglab/AsyncRSP.rel
+56:59:857 lr=817c95e0
+57:00:755 /pluglab/lavaInjectLoader.rel
+57:00:755 lr=817c95e0
+57:01:656 /pluglab/lavaNeutralSpawns.rel
+57:01:657 lr=817c95e0
+57:02:559 /pluglab/PPOnline.rel
+57:02:564 /pluglab/PPOnline.rel
+57:02:566 pc=90f583d8
+57:02:571 [PPOnline] plugin PPOnline linked at 90f2e9c0
+57:02:571 lr=817c95e0
+57:03:469 lr=817c9748
+57:05:279 pc=90f41f28
+Loader MMU warnings 60
+Specific to the observed addresses in Hero Dolphin. Confirm Online separately.
+
+(0, 0, 0, 0) -> (0, 0, 0)
+(0, 0, 0, 60750) -> (60750, 1, 0)
+(4294967280, 500, 0, 32) -> (32, 500, 48)
+(1000, 15, 99, 1000) -> (1000, 15, 99)
+(1000, 15, 0, 999) -> (999, 70714, 3045)
+(0, 0, 0, 4294967295) -> (4294967295, 70699, 3045)
+(0, 4294967295, 60749, 1) -> (1, 0, 0)
+(0, 0, 0, 2147483648) -> (2147483648, 35349, 31898)
+12000 frames and 8 boundary cases passed
