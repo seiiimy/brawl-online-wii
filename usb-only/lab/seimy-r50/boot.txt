@@ -1,0 +1,13 @@
+DefaultISO = 
+WiiSDCard = False
+WiiSDCardAllowWrites = False
+WiiSDCardEnableFolderSync = False
+WiiSDCardPath = 
+11:05:445 Core\HLE\HLE_Misc.cpp:738 N[OSREPORT]: PROBE pc=80bd18a8 r3=00000000 r4=ffff8000 r5=00000003 lr=80bd18a8 r30=00000000 r31=810f4a58 [r31+18ea]=6f74
+11:05:552 Core\HLE\HLE_Misc.cpp:738 N[OSREPORT]: PROBE pc=80bd18a8 r3=00000000 r4=d3008000 r5=00000003 lr=80bd18a8 r30=ffff8000 r31=810f4a58 [r31+18ea]=6f74
+11:05:983 Core\HLE\HLE_Misc.cpp:738 N[OSREPORT]: PROBE pc=80bd18a8 r3=00000000 r4=ffff8000 r5=00000003 lr=80bd18a8 r30=00000000 r31=810f4a58 [r31+18ea]=6164
+11:06:087 Core\HLE\HLE_Misc.cpp:738 N[OSREPORT]: PROBE pc=80bd18a8 r3=00000000 r4=d3008000 r5=00000003 lr=80bd18a8 r30=ffff8000 r31=810f4a58 [r31+18ea]=6164
+11:06:088 Core\IOS\DI\DI.cpp:263 N[IOS_DI]: IOCTL_DI_SETFRAG: inserted USB WBFS disc RSBE01
+11:10:534 Core\HW\EXI\EXI_DeviceIPL.cpp:307 N[OSREPORT]: File Read  (SD): /Project+/pf/system/common2.pac (size:2583219 byte, adr:0x92cd3640) at 1
+11:10:655 Core\HW\EXI\EXI_DeviceIPL.cpp:307 N[OSREPORT]: [PPOnline] plugin PPOnline linked at 90f2f3c0 (Network heap), 113 hook thunks
+11:18:211 Core\HW\EXI\EXI_DeviceIPL.cpp:307 N[OSREPORT]: File Read  (SD): /Project+/pf/menu/boot/Boot.pac (size:64768 byte, adr:0x92691500) at 317

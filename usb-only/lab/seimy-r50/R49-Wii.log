@@ -1,0 +1,28 @@
+Completed initialization of USB devices
+Initializing SD card
+Loading config files
+	Loading config...done
+MountGamePartition()
+	WBFS_OpenPart: filesystem: FAT32, start sector 36224, sector count: 241791616
+	Disc_Init
+Boot Game: Super Smash Bros. Brawl (RSBE01)
+Requested IOS: 36
+Boot with IOS: 249 base 56
+Settings.partition: 0
+Ocarina: Searching codes...usb1:/apps/bo-ramtest-48/RSBE01.gct
+Ocarina: Codes found.
+Loading fragment list...0
+Calling WDVD_SetFragList, frag list size 60
+Reading ID after setting fraglist: RSBE01 (expected: RSBE01)
+USB set to game
+Disc_Open()...0
+Loading BCA data...0
+Block IOS Reload patched with d2x method to IOS249; result: 0
+Game Boot
+Booting partition IOS 249 r65535
+
+Apploader_Run() started
+
+Apploader Initialized.
+This Apploader built Dec  6 2007 12:45:59 for RVL
+Shutting down devices...

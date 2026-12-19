@@ -1,0 +1,10 @@
+PASS bounds, overlap, re-install, 96 sector limit
+recover ('OK', 35)
+normal ('OK', 4)
+mark ('BO USB no USB from loader', 0)
+cap ('BO USB capacity', 0)
+fail ('BO USB read error', 32)
+hang ('IOS pending (simulated)', 1)
+oom ('BO USB no MEM2', 0)
+mem1 ('BO USB no MEM2', 0)
+alignment ('OK', 4)
