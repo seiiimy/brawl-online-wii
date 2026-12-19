@@ -158,7 +158,7 @@ def repair_base(root,volume,usb,edition,cache,progress,*,backup=True):
     return count
 
 def next_step(kind,current,offered):
-    if kind==b"BWG1":
+    if kind in (b"BWG1",b"BWG3"):
         if offered and current<offered:
             return f"Sending game {offered}. Wait for the Wii to confirm installation. Then exit and open Project+ Launcher."
         if current:

@@ -11,6 +11,22 @@ class Updates(unittest.TestCase):
         body=struct.pack(">4sI8s4I",kind,v,b"12345678",count,0,0,0)
         return body+hmac.digest(self.key,body,"sha256")
 
+    def test_wide_updates(self):
+        self.assertEqual(c.MAX_PAYLOAD,4*1024*1024)
+        for size in (1048576,1048577,1514080+64,c.MAX_PAYLOAD,c.MAX_PAYLOAD+1):
+            payload=b"x"*size
+            game=b"BWG1"+(5).to_bytes(4,"big")+payload
+            for kind in (b"BWU1",b"BWU2",b"BWL1",b"BWL3",b"BWG1",b"BWG3"):
+                request=self.request(1,kind)
+                if size>c.MAX_PAYLOAD:
+                    with self.assertRaises(ValueError):
+                        c.response(request,self.key,(42,payload),lambda _:None,game)
+                    continue
+                reply=c.response(request,self.key,(42,payload),lambda _:None,game)
+                old=kind in (b"BWU1",b"BWL1",b"BWG1")
+                self.assertEqual(reply[20:-32],b"" if old and size>1048576 else payload)
+                self.assertEqual(reply[-32:],hmac.digest(self.key,reply[:-32],"sha256"))
+
     def test_game(self):
         game=b"BWG1"+(4).to_bytes(4,"big")+b"g"*400
         for v in (0,1,3,4,5):
@@ -36,6 +52,22 @@ class Updates(unittest.TestCase):
             bad[index]^=1
             with self.assertRaises(ValueError): u.verify(bytes(bad),b"BWC1")
         with self.assertRaises(ValueError): u.verify(b"BWG1"+signed[4:],b"BWG1")
+
+    def test_bridge_cache(self):
+        with tempfile.TemporaryDirectory() as tmp, patch.object(u,"verify",side_effect=lambda blob,kind:blob[7]):
+            base=Path(tmp)
+            source=base/"dist"
+            source.mkdir()
+            bridge=b"BWC1"+(41).to_bytes(4,"big")+bytes(1024*1024)
+            large=b"BWC1"+(42).to_bytes(4,"big")+bytes(1514080+64)
+            (base/"checker.bwc").write_bytes(bridge)
+            (source/"checker.bwc").write_bytes(large)
+            for _ in range(2):
+                server=SimpleNamespace()
+                u.refresh(server,False,base,source,online=False)
+                self.assertEqual(server.small_checker,(41,bridge[8:]))
+                self.assertEqual(server.checker,(42,large[8:]))
+                (source/"checker.bwc").unlink(missing_ok=True)
 
     def test_cache(self):
         with tempfile.TemporaryDirectory() as tmp, patch.object(u,"latest",return_value={}), \

@@ -16,13 +16,13 @@ static uint64_t start;
 static int receive(void* ctx,unsigned char* p,size_t n) {
     if(ticks_to_millisecs(gettime()-start)>24000) return -1;
     int k=net_read(*(int*)ctx,p,n);
-    if(k>0) start=gettime();   // v32: 24 s without data, not 24 s total (1 MiB over slow Wi-Fi)
+    if(k>0) start=gettime();   // v32: 24 s without data, not 24 s total (including slow Wi-Fi)
     return k>0?k:-1;
 }
 static int send(void* ctx,const unsigned char* p,size_t n) {
     if(ticks_to_millisecs(gettime()-start)>24000) return -1;
     int k=net_write(*(int*)ctx,p,n);
-    if(k>0) start=gettime();   // v32: 24 s without data, not 24 s total (1 MiB over slow Wi-Fi)
+    if(k>0) start=gettime();   // v32: 24 s without data, not 24 s total (including slow Wi-Fi)
     return k>0?k:-1;
 }
 static int stage=0;
@@ -79,7 +79,7 @@ static bool request(Byte* msg) {
     stage=7;
     if(len>wire::Max) return false;
     unsigned last=0;
-    const char *item=!memcmp(msg,"BWG2",4)?"Game update":
+    const char *item=!memcmp(msg,"BWG3",4)?"Game update":
         !memcmp(msg,"BWL2",4)?"Launcher update":"Wii Check";
     bool show=len && memcmp(msg,"BWM1",4);
     if(show) ui::progress(0,len+32,last,item);
@@ -96,7 +96,7 @@ static bool request(Byte* msg) {
 }
 static bool pull(bool game,unsigned v) {
     Byte msg[64]={};
-    memcpy(msg,game?"BWG2":"BWU1",4); wire::store(msg+4,v);
+    memcpy(msg,game?"BWG3":"BWU2",4); wire::store(msg+4,v);
     uint64_t t=gettime();
     memcpy(msg+8,&t,8);
     return request(msg);

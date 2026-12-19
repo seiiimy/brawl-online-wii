@@ -33,6 +33,7 @@
 #include "online.h"
 #include "online_menu.h"
 #include "ppom.h"
+#include "final_smash.h"
 #include "red_flash.h"
 #include "stage_legal.h"
 #include "training_room.h"
@@ -93,11 +94,23 @@ namespace OnlineMatch {
     // so the CSS comes back with this player's own character and not the host's.
     static u8 s_savedSel[4 * PLAYER_SIZE];
     static u8 s_savedTeams = 0;
+    static u8 s_savedCss[4];
     static bool s_haveSaved = false;
     // gmSelCharData+0x33: the CSS's team battle switch; sqVsMelee's setup copies it into the
     // match (gmMeleeInitData.m_isTeams, sora_scene text+0x219A4). Each player's team is its
     // record's +0x0B, which the setup copies too.
     static const u32 SEL_TEAMS = 0x33;
+    // gmSelCharData+0x0A + slot * 4: the CSS id on each slot's coin (the stage select's strip
+    // draws its icons from it; sssRecords).
+    static const u32 SEL_CSS = 0x0A;
+    static void saveSel(const u8* sel)
+    {
+        if (s_haveSaved) return;
+        memcpy(s_savedSel, sel + SEL_PLAYERS, sizeof(s_savedSel));
+        s_savedTeams = sel[SEL_TEAMS];
+        for (int i = 0; i < 4; i++) s_savedCss[i] = sel[SEL_CSS + i * 4];
+        s_haveSaved = true;
+    }
     static u16 s_pickedStage = 0xFFFF;
     static u16 s_pickedAsl = 0;   // PPOM::aslWord's
     // The buttons held at the last A/START press on the online stage select (noteSssButtons). P+'s
@@ -430,6 +443,44 @@ namespace OnlineMatch {
         OnlineMenu::setSlotColours(colour);
     }
 
+    // Each present player's name tag from their lock-in's port values into the player records at
+    // `players` (gmPlayerInitData +0x0C, 5 UTF-16 characters and a 0; zeros without a tag). The name
+    // is another machine's bytes and the HUD prints it as a format string, so '%' and control
+    // characters become spaces.
+    static void putNames(const PPOM::Session& se, u8* players)
+    {
+        for (int i = 0; i < se.numPlayers && i < 4; i++) {
+            if (!se.players[i].present) continue;
+            u16* name = (u16*)(players + i * PLAYER_SIZE + MM_NAME);
+            const PPOM::PortValues& pv = se.players[i].pv;
+            int n = 0;
+            for (; (pv.flags & PPOM::PV_TAG) && n < PPOM::TAG_CHARS && pv.tag[n]; n++) {
+                u16 c = pv.tag[n];
+                name[n] = (c < 0x20 || c == '%') ? (u16)' ' : c;
+            }
+            for (; n <= PPOM::TAG_CHARS; n++) name[n] = 0;
+        }
+    }
+
+    // The names are in the match players while the setup runs, too (bug report #699). P+'s "BOSS
+    // Characters in Special Modes" (Project+/Boss.asm, a hook at 0x806DF2D4 at the end of the Special
+    // setup's per-player loop) reads every match player's name: when one is ＢＯＳＳ, ｂｏｓｓ, Ｂｏｓｓ
+    // or ボス, only that player keeps the special rows (size, gravity, stamina, ...) and the others
+    // are set back to plain. Written only after the setup, every name was empty there: nobody was the
+    // boss and every player got the special rows. Both setups (Versus 0x806DCE94, Special 0x806DEE98)
+    // first make the match players from the CSS's records with fn_8005033C, which starts each one
+    // empty and takes its name only from this machine's save, through the record's tag index (0x78,
+    // none, online); a name in the CSS's record is not read. So the names go in right after it,
+    // while setupMatch runs a setup (s_namesFor), the same on every machine.
+    typedef void (*MatchPlayersFn)(u8* mm);
+    static MatchPlayersFn s_origMatchPlayers = NULL;
+    static const PPOM::Session* s_namesFor = NULL;
+    static void hkMatchPlayers(u8* mm)
+    {
+        s_origMatchPlayers(mm);
+        if (s_namesFor && mm && mm == gg(0x08)) putNames(*s_namesFor, mm + MM_PLAYERS);
+    }
+
     // Fill gmSelCharData from SESSION and run the Versus setup.
     static bool setupMatch(u8* seq)
     {
@@ -467,11 +518,7 @@ namespace OnlineMatch {
                 return false;
             }
         }
-        if (!s_haveSaved) {
-            memcpy(s_savedSel, sel + SEL_PLAYERS, sizeof(s_savedSel));
-            s_savedTeams = sel[SEL_TEAMS];
-            s_haveSaved = true;
-        }
+        saveSel(sel);
         // Every player record starts from the same fixed template on every machine: the empty
         // record the online CSS starts with (no character, no name tag: m_nameIndex 0x78), so
         // that nothing of this machine's own CSS (a name tag and its controls, rumble) gets into
@@ -602,7 +649,9 @@ namespace OnlineMatch {
         u32* unlocks = record ? (u32*)(record + RECORD_UNLOCKS) : NULL;
         const u32 savedUnlocks = unlocks ? *unlocks : 0;
         if (unlocks) *unlocks = savedUnlocks | ASSIST_UNLOCKS;
+        s_namesFor = &se;   // hkMatchPlayers: the names go in as the setup makes the players
         ((VsSetupFn)(special ? SP_SETUP : VS_SETUP))(seq, se.stageKind);
+        s_namesFor = NULL;
         if (unlocks) *unlocks = savedUnlocks;
         // The match's controller numbers follow the in-game ports on both machines: the pad + 1
         // (gmPlayerInitData +0x07: GameCube 1-4, Wii Remotes 5-8).
@@ -614,19 +663,9 @@ namespace OnlineMatch {
         // (gmPlayerInitData +0x0C, 5 UTF-16 characters and a 0), which the HUD renders into the
         // tag over the fighter (fn_800E10B0; match_hud.cpp makes sure it is drawn). The tag index
         // (+0x18) stays 0x78: nothing reads this machine's save for another player's tag, and no
-        // tag records are written. The name is another machine's bytes and the HUD prints it as a
-        // format string, so '%' and control characters become spaces.
-        for (int i = 0; i < se.numPlayers && i < 4; i++) {
-            if (!se.players[i].present) continue;
-            u16* name = (u16*)(mm + MM_PLAYERS + i * PLAYER_SIZE + MM_NAME);
-            const PPOM::PortValues& pv = se.players[i].pv;
-            int n = 0;
-            for (; (pv.flags & PPOM::PV_TAG) && n < PPOM::TAG_CHARS && pv.tag[n]; n++) {
-                u16 c = pv.tag[n];
-                name[n] = (c < 0x20 || c == '%') ? (u16)' ' : c;
-            }
-            for (; n <= PPOM::TAG_CHARS; n++) name[n] = 0;
-        }
+        // tag records are written. They went in as the setup made the players (hkMatchPlayers, for
+        // P+'s BOSS tags) and are written again here, as the setup leaves them.
+        putNames(se, mm + MM_PLAYERS);
         // Stock control (the rules' stockControl, in a stock match or with regen as FRAME CONTROL:
         // set rule +5 = 2, applyRules):
         // each player's count, picked on their panel's STOCKS box and carried by their lock-in's
@@ -708,10 +747,62 @@ namespace OnlineMatch {
         if (sel && s_haveSaved) {
             memcpy(sel + SEL_PLAYERS, s_savedSel, sizeof(s_savedSel));
             sel[SEL_TEAMS] = s_savedTeams;
+            for (int i = 0; i < 4; i++) sel[SEL_CSS + i * 4] = s_savedCss[i];
         }
         s_haveSaved = false;
         OnlineMenu::restoreCss();
         memoryChangeTo(seq, 1, 0xD);
+    }
+
+    // The players as the stage select shows them. Brawl's own stage select has a strip with the
+    // mode, the stocks and each port's character (P1-P4): a port whose record (+0x01) is a player,
+    // with the icon of the CSS id on its coin (gmSelCharData+0x0A + port * 4). P+ hides it, Combo
+    // Mode 1.2.1 shows it (board card, 2026-12-13). The online CSS's are not the match's: record 0
+    // is this player's own whatever their port, a room's CSS marks 1-3 players
+    // (RoomCss::prepareRecords), and the coins stay 0, Mario's id, so the strip showed Mario for
+    // the others. So each port is the player who plays there, as far as this machine knows before
+    // the match: a room's slots (their lock-ins), Ranked's players (GameStep pv), else the last
+    // game's (SESSION); RANDOM's icon for a player on RANDOM (nobody sees the character before
+    // the match), none for a port nobody plays from. The CSS's are saved first and come back with
+    // it (backToCss); the match's setup writes the records again.
+    static void sssRecords(u8* sel)
+    {
+        saveSel(sel);
+        const PPOM::Session& se = PPOM::g_block.session;
+        const PPOM::GameStep* st = OnlineMenu::rankedStep();
+        const bool room = OnlineMenu::roomCss();
+        for (int i = 0; i < 4; i++) {
+            int kind = -1, costume = 0;
+            const PPOM::SessionPlayer& pl = se.players[i];
+            if (room) {
+                if ((pl.roomSlot & PPOM::SLOT_READY) && !(pl.roomSlot & PPOM::SLOT_SITTING_OUT) && pl.roomChar != 0xFF) {
+                    kind = pl.roomChar;
+                    costume = pl.roomCostume;
+                }
+            } else if (st && st->pvCount) {
+                for (int k = 0; k < st->pvCount && k < 2; k++) {
+                    if (st->pvPortOf(k) == i && st->pv[k].present) {
+                        kind = st->pv[k].charKind;
+                        costume = st->pv[k].costume;
+                    }
+                }
+            } else if (i < se.numPlayers && pl.present) {
+                kind = pl.charKind;
+                costume = pl.costume;
+            }
+            const int css = kind >= 0 && OnlineMenu::selectableCharKind(kind) ? Build::cssOfKind(kind) : -1;
+            u8* p = sel + SEL_PLAYERS + i * PLAYER_SIZE;
+            if (css >= 0) {
+                p[0x00] = (u8)kind;
+                p[0x01] = 0;                 // human
+                p[0x05] = (u8)(costume & PPOM::COSTUME_COLOUR);
+                sel[SEL_CSS + i * 4] = (u8)((costume & PPOM::COSTUME_RANDOM) ? Build::CSS_RANDOM : css);
+            } else {
+                p[0x00] = 0x28;
+                p[0x01] = 3;                 // none
+                sel[SEL_CSS + i * 4] = (u8)Build::CSS_NONE;
+            }
+        }
     }
 
     typedef void (*SetNextSceneFn)(void* mgr, const char* name, int arg);
@@ -719,6 +810,13 @@ namespace OnlineMatch {
 
     int onSelStage(u8* seq)
     {
+        // The CSS left for the waiting room, but the search's match was set up and armed while the
+        // CSS was still fading out (OnlineMenu::tickConnected): that match, and no room (bug report
+        // #628). The room's state 5 would have been taken by onSetup's match anyway, and the
+        // room, never built and never ended, stayed armed through the match: back on the CSS
+        // after it, the CSS left for the room, and the player waited there for good while the
+        // opponent waited on the CSS for the next game.
+        if (g_onlineCss && g_onlineMatchGame) TrainingRoom::skipForMatch();
         // The CSS left for the waiting room (Unranked / Ranked search): Brawl's room setup.
         if (g_onlineCss && TrainingRoom::onSelStage(seq)) return 1;
         if (g_onlineCss && g_onlinePickStage && !g_onlineMatchGame) {
@@ -733,6 +831,7 @@ namespace OnlineMatch {
             // every CSS entry), 0 Versus (sqVsMelee state 3). The stage select runs its Wi-Fi
             // paths on 0x10 even when opened with 0.
             sel[4] = 0;
+            sssRecords(sel);
             ((VoidFn)0x806F882C)();
             ((SetNextSceneFn)0x8002D5AC)(mgr, "scSelStage", 0);
             *(u32*)(seq + 8) = 4;
@@ -893,8 +992,9 @@ namespace OnlineMatch {
     static const u32 SET_DAMAGE = 0x8081BDCC;
     // A desynced game played again (setupMatch): every fighter exists by game frame 92 of the
     // countdown, and the rollback session starts at 120 (Gprb DEFAULT_START_FRAME): the restored
-    // damage and the players out of the game are applied between the two, on the same frame on
-    // every machine, before anything can be rolled back.
+    // damage is applied between the two, on the same frame on every machine, before anything can
+    // be rolled back. The players out of the game leave from that frame on as a dropped player
+    // does, which is at GO (canLeaveYet).
     static const u32 RESTORE_FRAME = 100;
     static const u32 STATUS_OUT = 0x10B;
 
@@ -921,6 +1021,31 @@ namespace OnlineMatch {
         return isPtr(st) ? *(s32*)(st + 0x34) : -1;
     }
 
+    // Whether a fighter can be taken out of the match yet (bug report #776, R+ in a room of
+    // four: a player who dropped at the barrier was gone from the session's first frame, game
+    // frame 120, and the game crashed in setDead). Brawl never KOs a fighter before GO: until
+    // then the fighters make their entrance (status 0x10E), and ftManager::setDead's dead event
+    // removes the fighter's entrance article (Fighter's module enumeration +0x84, the article
+    // manage module, with the id from a per-kind table at 0x80AD8904: Mario's pipe, the Arwing,
+    // Wario's bike, Peach's article 0, ...) as a wnSimple (__dynamic_cast, sora_melee
+    // text+0x18C9B0), then calls it without a check. R+'s Peach's is no wnSimple: a jump to
+    // address 0. So a fighter leaves from GO on, the moment the game itself could first KO it:
+    // stOperatorReadyGo (scMelee+0x48, the task "OperatorGo"; below, at the pair room) at state 4
+    // (GO!) or 5 (over), and the fighter out of its entrance. A scene without that operator
+    // counts as past GO. The operator and the status are the match's rolled-back state: every
+    // machine and every resimulation takes the fighter out on the same frame.
+    static const s32 STATUS_ENTRY = 0x10E;
+    static bool canLeaveYet(u32 fighter)
+    {
+        if (fighterStatus(fighter) == STATUS_ENTRY) return false;
+        u32 mgr = *(u32*)0x805A0060;
+        u32 scene = isPtr(mgr) ? *(u32*)(mgr + 4) : 0;
+        u32 op = isPtr(scene) ? *(u32*)(scene + 0x48) : 0;
+        u32 name = isPtr(op) ? *(u32*)op : 0;   // gfTask::m_taskName
+        if (!isPtr(name) || strcmp((const char*)name, "OperatorGo") != 0) return true;
+        return ((const u8*)op)[0x40] >= 4;
+    }
+
     // Every frame of an online match (also resimulated ones), at the start of the frame
     // (gfPadSystem::updateSystem, before the frame's game code), from the rolled-back state only,
     // so every machine and every resimulation does the same on the same frame:
@@ -930,7 +1055,7 @@ namespace OnlineMatch {
     //    it so: the stock count, no KO credited to anyone), then the fighter's status 0x10B, which
     //    a fighter out of stocks stays in (setDead alone left it standing on the stage). Its HUD
     //    panel breaks as on any elimination; the game ends by itself once one player or team is
-    //    left (Brawl's own game set).
+    //    left (Brawl's own game set). Not before GO (canLeaveYet): a port gone earlier leaves at GO.
     //    In a match on the clock (time, coin) the fighter is put in status 0x10B and kept there
     //    (no setDead: nothing is counted, and the game would bring it back as after any fall);
     //    its score stays what it was, and the others play on to the time limit.
@@ -1093,7 +1218,12 @@ namespace OnlineMatch {
                 // TEST_GONE_KO_ONLY: the port loses its last stock but is not gone, and only
                 // while it has 2 or more (not again in the sudden death after a double KO).
                 bool tested = ((test >> p) & 1) && (!testKoOnly || *stocks >= 2);
-                if ((se.gone[p] || quit || out || tested) && isPtr(fighter)) {
+                bool leaving = (se.gone[p] || quit || out || tested) && isPtr(fighter);
+                if (leaving && !canLeaveYet(fighter)) {
+                    leaving = false;
+                    dbg.scratch[13] |= 0x10000u << p;   // tests: this port's removal waited for GO
+                }
+                if (leaving) {
                     if (tested && !testKoOnly) se.gone[p] = 1;
                     // Left (dropped or quit) with stocks: a 2v2 leaver's loss (docs/design/2v2.md);
                     // one already out of stocks never gets here.
@@ -2072,6 +2202,7 @@ namespace OnlineMatch {
         api->syReplaceFuncRel(0x002466C0, reinterpret_cast<void*>(hkReadyGoProcess),
                               (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
         RedFlash::install(api);
+        FinalSmash::install(api);
         MatchHud::install(api);
         TrainingRoom::install(api);
         api->sySimpleHookRel(0x00036F64, reinterpret_cast<void*>(hookState3), 1 /* SORA_SCENE */);
@@ -2080,6 +2211,7 @@ namespace OnlineMatch {
         api->sySimpleHookRel(0x00037580, reinterpret_cast<void*>(hookState10), 1);
         api->sySimpleHook(0x80110550, reinterpret_cast<void*>(hookPadConfigSet));
         api->syReplaceFunc(0x80110368, reinterpret_cast<void*>(hkPlayerRumble), (void**)&s_origPlayerRumble);
+        api->syReplaceFunc(0x8005033C, reinterpret_cast<void*>(hkMatchPlayers), (void**)&s_origMatchPlayers);
         api->sySimpleHook(0x800F16DC, reinterpret_cast<void*>(hookSnapshot));
         api->sySimpleHookRel(0x00256EF0, reinterpret_cast<void*>(hookPauseResult), 27 /* SORA_MELEE */);
     }

@@ -29,6 +29,7 @@
 #include "stage_switch.h"
 #include "room_rules.h"
 #include "rules_button.h"
+#include "room_bar.h"
 #include "rules_rebuild.h"
 #include "word_buttons.h"
 #include "labels.h"
@@ -70,6 +71,9 @@ extern "C" {
     extern u8 g_onlinePickStage;
 }
 
+#ifdef WII_NATIVE
+namespace RoomCss { void prepareSingles(); void singlesPeer(const PanelView&); }
+#endif
 namespace OnlineMenu {
 
     enum Phase { PH_IDLE = 0, PH_SEARCHING = 1, PH_CONNECTING = 2, PH_CONNECTED = 3, PH_ERROR = 4 };
@@ -490,6 +494,9 @@ namespace OnlineMenu {
         if (css < 0) return css;
         int form = Build::subSlotCss(css, *(const int*)(area + 0x1F0));
         if (form != css && Build::playableCharKind(Build::charKindOf(form))) return form;
+        // Combo Mode's extra fighters on RANDOM (Olimar, Ven, Greninja: Build::randomExtraForm).
+        form = Build::randomExtraForm(area, css);
+        if (form != css) return form;
         return Build::cardForm(area, css);
     }
 
@@ -791,7 +798,18 @@ namespace OnlineMenu {
         int coin = lockChar();
         // Brawl's own Samus played as ZSS: shield held on the START that locks in (vBrawl's
         // character select does it as it is left, which the online one never is; bug report #556).
+        // Cobalt's L-loads likewise: L held on that START (its exit's table; bug report #631).
         if (picked >= 0 && coin == picked) coin = picked = Build::shieldForm(playerArea(), picked);
+        // A banned L-load (Giga Bowser, Wario-Man) locks in as its slot (placedForm); its panel
+        // goes back to the slot's own entry too (and the CSS's record of it), or the build's own
+        // conversions on the way out of the CSS play the sub-slot: Combo Mode's waiting room
+        // loaded Giga Bowser, and Wario-Man's slot, which has no fighter there (Build::subSlotBanned).
+        if (u8* area = picked >= 0 ? playerArea() : NULL) {
+            if (Build::subSlotBanned(picked, *(const int*)(area + 0x1F0))) {
+                *(int*)(area + 0x1F0) = 0;
+                Build::sendPanelChar(area);
+            }
+        }
         int css = resolveCss(coin);
         if (css < 0) return;
         // A costume number of the character's list (bug report #575): an opponent's Charizard came
@@ -840,6 +858,22 @@ namespace OnlineMenu {
         s.lockedGame = 0;
         s.lockStage = 0xFFFF;
         OnlineMatch::clearPickedStage();
+    }
+
+    // Back from the stage select with the pick (the loser's, Direct's and a room's): the lock-in
+    // START made, with the stage. Not a new lock-in from the panel: no shield is held by then, so
+    // vBrawl's Zero Suit Samus came back as Samus (bug report #789: in a room where the loser
+    // picks, ZSS played as Samus whenever its player was the one to pick; Cobalt's L-loads the
+    // same), and RANDOM drew again. A new lock-in only when that one is gone.
+    static void lockInPick(int game, u16 pick, u16 asl)
+    {
+        const PPOM::LockIn& l = PPOM::g_block.local.lockIn;
+        if (l.ready && l.game == (u8)game && s.lockedGame == game && l.stagePick == PPOM::STAGE_PENDING) {
+            PPOM::setLockInStage(pick, asl);
+            s.lockStage = pick;
+            return;
+        }
+        lockIn(game, pick, asl);
     }
 
     // Keep the current set's lock-in fallback when leaving for a match or the stage select.
@@ -948,6 +982,10 @@ namespace OnlineMenu {
         // 2v2: the party's CSS between searches, the plain one while its four play (a session).
         if (s.mode == PPOM::MODE_TWOS)
             s.roomEntry = PPOM::g_block.local.state >= PPOM::LS_CONNECTING ? ROOM_ENTRY_NONE : ROOM_ENTRY_TWOS;
+#ifdef WII_NATIVE
+        if (s.mode==PPOM::MODE_DIRECT || s.mode==PPOM::MODE_UNRANKED) RoomCss::prepareSingles();
+        else
+#endif
         if (roomCss() || s.mode == PPOM::MODE_TWOS) RoomCss::prepareRecords();   // (2v2: its four)
         if (s.mode >= 0) restoreTag();
     }
@@ -1351,17 +1389,7 @@ namespace OnlineMenu {
     {
         int pad = panelPad(area);
         if (pad < 0 || nobodyPlaysHere()) return;
-        int css = placedForm(area);
-        if (css < 0) {
-            s_coinAlt[slot] = 0;
-            return;
-        }
-        int colour = *(int*)(area + 0x1BC);
-        if (colour < 0 || colour > PPOM::COSTUME_COLOUR) return;
         const PPOM::CssPick& last = PPOM::g_block.local.cssPicks[pad];
-        if (alt >= 0) s_coinAlt[slot] = (u8)alt;
-        else if (last.css != css || (last.costume & PPOM::COSTUME_COLOUR) != colour) s_coinAlt[slot] = 0;
-
         u8 slotColour = last.slotColour;
         u32* line = slotColourLine(slot);
         if (line && line[2] < PPOM::SLOT_COLOURS) {
@@ -1372,6 +1400,24 @@ namespace OnlineMenu {
                 slotColour = line[2] == line[4] ? 0 : (u8)(line[2] + 1);
             }
         }
+
+        int css = placedForm(area);
+        if (css < 0) {
+            // L/R and Z still change the player box with the coin in hand. Keep the
+            // last placed fighter and costume, including any alternate load.
+            if (last.present == 1 && slotColour != last.slotColour) {
+                PPOM::CssPick pick = last;
+                pick.slotColour = slotColour;
+                PPOM::rememberCssPick(pad, pick);
+            }
+            s_coinAlt[slot] = 0;
+            return;
+        }
+        int colour = *(int*)(area + 0x1BC);
+        if (colour < 0 || colour > PPOM::COSTUME_COLOUR) return;
+        if (alt >= 0) s_coinAlt[slot] = (u8)alt;
+        else if (last.css != css || (last.costume & PPOM::COSTUME_COLOUR) != colour) s_coinAlt[slot] = 0;
+
         PPOM::CssPick pick = {1, (u8)css, (u8)(colour | s_coinAlt[slot]), slotColour};
         PPOM::rememberCssPick(pad, pick);
     }
@@ -1441,6 +1487,9 @@ namespace OnlineMenu {
             coin = 0x28;
             return;
         }
+        s_ownSlotColour = (int)pick.slotColour - 1;
+        s_restoredColour = s_ownSlotColour;
+        cssSlotColours();
         // A restricted roster can omit a previous choice. Shield forms share their base icon, and
         // so do L-loads (the panel's initCharKind, which REX's SlotEx hooks, puts a sub-slot's CSS
         // id back as its slot with that sub-slot, as the game's own way back from a match does).
@@ -1454,6 +1503,11 @@ namespace OnlineMenu {
         if (pick.css != Build::CSS_RANDOM && !Build::rosterHas(task, icon) && Build::formSlot(icon) >= 0) {
             icon = Build::formSlot(icon);
         }
+        // Combo Mode's extra fighters are on RANDOM's icon: its initCharKind puts the coin back as
+        // RANDOM with the fighter's index.
+        if (pick.css != Build::CSS_RANDOM && !Build::rosterHas(task, icon) && Build::randomExtra(icon)) {
+            icon = Build::CSS_RANDOM;
+        }
         if (pick.css != Build::CSS_RANDOM && !Build::rosterHas(task, icon)) {
             coin = Build::CSS_NONE;
             return;
@@ -1465,9 +1519,6 @@ namespace OnlineMenu {
         rec[5] = pick.costume & PPOM::COSTUME_COLOUR;
         s_coinAlt[slot] = pick.costume & PPOM::COSTUME_ALTS;
         s.startAlt = s_coinAlt[slot];
-        s_ownSlotColour = (int)pick.slotColour - 1;
-        s_restoredColour = s_ownSlotColour;
-        cssSlotColours();
         PPOM::g_block.debug.scratch[12] = 0x10000 | ((u32)coin << 8) | rec[5];
     }
 
@@ -1715,8 +1766,15 @@ namespace OnlineMenu {
             r[8] = ru.timeMinutes;                         // time limit, every style (P+)
             r[9] = ru.teamAttack ? 1 : 0;
             r[0xA] = ru.pause ? 1 : 0;                     // 1 normal, 0 hold START
-            r[0xB] = ru.autoLCancel ? 1 : 0;
-            r[0xC] = ru.inputAssist ? 1 : 0;
+            const PPOM::Special& sp = PPOM::g_block.session.special;
+            if (Build::lCancelRules()) {
+                r[0xB] = ru.autoLCancel ? 1 : 0;
+                r[0xC] = ru.inputAssist ? 1 : 0;
+            } else {
+                // Brawl's SCORE DISPLAY and DAMAGE GAUGE there (vBrawl, Combo Mode): the rules'
+                r[0xB] = sp.scoreDisplay ? 1 : 0;
+                r[0xC] = sp.hideDamage ? 0 : 1;
+            }
             // P+'s STOCK CONTROL (+5, `m_handicap`: 2 on), stock matches only as its menu has it
             // (with regen its FRAME CONTROL, any style); each player's count is their match
             // player's +0x26 (OnlineMatch::setupMatch).
@@ -1724,7 +1782,6 @@ namespace OnlineMenu {
             // P+'s Special Versus box (v9, docs/design/special-rules.md): the set rule's
             // +0x18..+0x1F, which Brawl's Special setup (OnlineMatch::setupMatch) and P+'s
             // special codes read; with stamina, P+'s STAMINA TYPE in the stage choice byte (+7).
-            const PPOM::Special& sp = PPOM::g_block.session.special;
             for (int i = 0; i < PPOM::SPECIAL_ROWS; i++) r[SPECIAL_ROWS_AT + i] = sp.rows[i] <= 2 ? sp.rows[i] : 0;
             if (sp.rows[PPOM::SR_STAMINA] == 2 && sp.staminaType >= 1 && sp.staminaType <= 5 && Build::pplusSpecial())
                 r[7] = sp.staminaType - 1;
@@ -1737,7 +1794,10 @@ namespace OnlineMenu {
             r[0xA] = (s.mode == PPOM::MODE_DIRECT) ? 1 : 0;   // m_allowPause
             // Auto L-cancel: the build's (layout.h; Cobalt's on), which its matches play too. This
             // is what the waiting room plays: it is set up from here, before any ticket's rules.
-            r[0xB] = g_autoLCancelDefault ? 1 : 0;
+            r[0xB] = g_autoLCancelDefault && Build::lCancelRules() ? 1 : 0;
+            // Where +0xC is Brawl's DAMAGE GAUGE (vBrawl, Combo Mode), PPLUS_RULE's 0 hid every
+            // player's damage (bug report #528): ON, Brawl's default.
+            if (!Build::lCancelRules()) r[0xC] = 1;
             m[0] = 0;                                          // item frequency: none
             memcpy(m + ITEM_SWITCH, PPLUS_ITEM_SWITCH, sizeof(PPLUS_ITEM_SWITCH));
             if (st) st[HAZARD] = 1;                            // hazards off
@@ -1747,9 +1807,6 @@ namespace OnlineMenu {
             r[4] = stocks;
             r[8] = stockTime;
         }
-        // Where +0xC is still Brawl's DAMAGE GAUGE (vBrawl), the rules' input assist is not a rule
-        // of the build and 0 hid every player's damage (bug report #528): the gauge is ON.
-        if (!Build::damageAlwaysShown()) r[0xC] = 1;
         // (On the CSS, as when a room's rules menu opens, P1's line has the player's colour.)
         if (strcmp(Online::currentSceneName(), "scSelctCharacter") == 0) noteOwnSlotColour();
         int lines = codeMenuLines(1);                      // every Code Menu line at its default
@@ -2140,12 +2197,22 @@ namespace OnlineMenu {
     {
         return queueCss() && s.gamesCount > 1 && !searchMatched() && !CodeEntry::active();
     }
+    static int roomVisibility(const PPOM::Session& se);
+    // In an invite-only room (rooms.md §1.5): the top window shows nothing.
+    static bool inInviteOnlyRoom()
+    {
+        const PPOM::Session& se = PPOM::g_block.session;
+        return roomCss() && (se.roomFlags & PPOM::RF_IN) && PPOM::g_block.local.room == PPOM::RP_IN &&
+               roomVisibility(se) == 3;
+    }
     static const char* ownText()
     {
         if (roomCss()) {
             // The room's code where Direct shows the player's own: "KFQB Public" / "KFQB Private"
-            // (rooms.md #5, #17). Not in a room: the player's own connect code, as Direct.
+            // (rooms.md #5, #17). An invite-only room (rooms.md §1.5): nothing, its code lets nobody
+            // in. Not in a room: the player's own connect code, as Direct.
             const PPOM::Session& se = PPOM::g_block.session;
+            if (inInviteOnlyRoom()) return "";
             if ((se.roomFlags & PPOM::RF_IN) && PPOM::g_block.local.room == PPOM::RP_IN) {
                 int n = 0;
                 for (int i = 0; i < 4; i++) {
@@ -2221,8 +2288,19 @@ namespace OnlineMenu {
             s.roomBtnsShown = false;
             printCssStatus();
         }
-        const char* text = ownText();
-        if (!s.cssMsg || !text[0]) return;
+        const char* ownTextNow = ownText();
+        RoomBar::code(roomCss() ? ownTextNow : "");
+        // (the room's bar shows the code: the window has nothing)
+        const char* text = RoomBar::on() && ownTextNow[0] ? " " : ownTextNow;
+        if (!s.cssMsg) return;
+        if (!text[0]) {
+            // The room became invite only: its code goes (other empty texts keep what is shown).
+            if (s.ownShown && s.ownPrinted[0] && inInviteOnlyRoom()) {
+                s.cssMsg->printf(OWN_WINDOW, "%s", " ");
+                s.ownPrinted[0] = 0;
+            }
+            return;
+        }
         if (s.ownShown) {
             if (ownLook(ownWindow(), text) || strcmp(text, s.ownPrinted) != 0) {
                 s.cssMsg->printf(OWN_WINDOW, "%s", text);
@@ -2243,8 +2321,8 @@ namespace OnlineMenu {
         u32 bufs = isPtr((u32)message) ? *(u32*)(message + 0x1D8) : 0;
         if (!isPtr(mdl) || !isPtr(bufs) || *(u32*)((u8*)m + 0x10) <= OWN_WINDOW) return;
         float size = *(float*)(*(u32*)bufs + 0x28);   // window 0's (Message::attachMsgBuf)
-        typedef void (*AttachFn)(MuMsg*, u32, u32 scnMdl, u32 node, float size);
-        ((AttachFn)0x800B8C90)(m, OWN_WINDOW, mdl, 0, size);   // MuMsg::attachScnMdlSimple
+        // (Again after the places changed: taken off the model first, bug report #812.)
+        Online::attachMsgWindow(m, OWN_WINDOW, mdl, 0, size);   // MuMsg::attachScnMdlSimple
         WindowSetting* ws = (WindowSetting*)(*(u32*)((u8*)m + 0xC) + 0x48 * OWN_WINDOW);
         const float* place = cssPlace();
         ws->x1 = place[4];
@@ -2305,7 +2383,8 @@ namespace OnlineMenu {
         // tests: the layout << 24 | the text's width in font units
         PPOM::g_block.debug.scratch[14] = ((u32)layout << 24) |
                                           ((u32)statusWidths(s.status, (int)strlen(s.status), NULL) & 0xFFFFFF);
-        s.cssMsg->printf(s.cssWindow, "%s", text);
+        RoomBar::status(s.status, s.statusRed);
+        s.cssMsg->printf(s.cssWindow, "%s", RoomBar::on() ? " " : text);   // (the room's bar shows it)
     }
 
     // ----------------------------------------------------------------------------------------
@@ -2970,7 +3049,7 @@ namespace OnlineMenu {
             } else if (pick != 0xFFFF) {
                 // Back from the stage select: locked in with the stage (ExitSSSUponStageSelect).
                 // The pick is for this game only.
-                lockIn(game, pick, OnlineMatch::pickedAsl());
+                lockInPick(game, pick, OnlineMatch::pickedAsl());
                 OnlineMatch::clearPickedStage();
             } else if (PPOM::g_block.local.remoteReady) {
                 g_onlinePickStage = 1;
@@ -3174,8 +3253,7 @@ namespace OnlineMenu {
             u32 bufs = isPtr((u32)message) ? *(u32*)(message + 0x1D8) : 0;
             if (!isPtr(mdl) || !isPtr(bufs) || *(u32*)((u8*)m + 0x10) <= GAMES_WINDOW) return;
             float size = *(float*)(*(u32*)bufs + 0x28);
-            typedef void (*AttachFn)(MuMsg*, u32, u32 scnMdl, u32 node, float size);
-            ((AttachFn)0x800B8C90)(m, GAMES_WINDOW, mdl, 0, size);
+            Online::attachMsgWindow(m, GAMES_WINDOW, mdl, 0, size);
             s_gamesLineLook[0] = s_gamesLineLook[1] = -1.0f;
             s.gamesPrinted[0] = 1;   // not printed yet
             s.gamesShown = true;
@@ -3880,7 +3958,7 @@ namespace OnlineMenu {
         if (pick == OnlineMatch::PICK_CANCELLED) {
             unlock();
         } else if (pick != 0xFFFF) {
-            lockIn(game, pick, OnlineMatch::pickedAsl());
+            lockInPick(game, pick, OnlineMatch::pickedAsl());
             OnlineMatch::clearPickedStage();
             // Not locked in with the pick (no character): unlocked, START again, rather than the
             // stage select again at once.
@@ -3936,12 +4014,15 @@ namespace OnlineMenu {
     // "team set"): which of the character's costumes of the team's colour (tickRoom).
     static int s_teamShade = 0;
 
-    // The room's PUBLIC / FRIENDS / PRIVATE as ROOM_PUBLIC takes it: 1 public, 2 friends only (listed
-    // to the friends of its players, docs/design/friends.md), 0 private.
+    // The room's PUBLIC / FRIENDS / INVITE / PRIVATE as ROOM_PUBLIC takes it: 1 public, 2 friends
+    // only (listed to the friends of its players, docs/design/friends.md), 3 invite only (joinable
+    // only through a launcher invite, rooms.md §1.5: RF_PUBLIC and RF_FRIENDS together), 0 private.
     static int roomVisibility(const PPOM::Session& se)
     {
-        if (se.roomFlags & PPOM::RF_PUBLIC) return 1;
-        return (se.roomFlags & PPOM::RF_FRIENDS) ? 2 : 0;
+        const bool pub = (se.roomFlags & PPOM::RF_PUBLIC) != 0, friends = (se.roomFlags & PPOM::RF_FRIENDS) != 0;
+        if (pub && friends) return 3;
+        if (pub) return 1;
+        return friends ? 2 : 0;
     }
 
     static int roomTeamsKind(const PPOM::Session& se)
@@ -3952,12 +4033,38 @@ namespace OnlineMenu {
         return colours ? 2 : 1;
     }
 
+    // The ruleset's and the host's lines for the room's bar's tags (room_bar.h), as roomButtons has
+    // them for its windows.
+    static void roomBarText(bool in, bool host)
+    {
+        const PPOM::Session& se = PPOM::g_block.session;
+        char play[192];
+        play[0] = 0;
+        char hostName[RoomCss::NAME_SIZE];
+        hostName[0] = 0;
+        if (in) {
+            char side[2][RoomCss::NAME_SIZE];
+            for (int i = 0; i < 2; i++) {
+                u8 port = se.play.sides[i];
+                side[i][0] = 0;
+                if (port < PPOM::SESSION_PLAYERS) u16Name(side[i], se.players[port].name);
+                if (!side[i][0]) strcpy(side[i], i ? "P2" : "P1");
+            }
+            RoomPlay::cssLine(play, sizeof(play), side[0], side[1]);
+            if (se.roomHost < PPOM::SESSION_PLAYERS) u16Name(hostName, se.players[se.roomHost].name);
+        }
+        RoomBar::play(play);
+        RoomBar::host(host, hostName);
+    }
+
     static void roomButtons(bool in, bool host)
     {
         const PPOM::Session& se = PPOM::g_block.session;
+        roomBarText(in, host);
         RoomCss::headerButtons(in ? roomVisibility(se) : 0, in ? roomTeamsKind(se) : 0);
         WordButtons::header(in, in ? roomVisibility(se) : 0, in ? roomTeamsKind(se) : 0);   // (a CSS without the art)
         ButtonArt::header(in);
+        RoomBar::header(in, in ? roomVisibility(se) : 0, in ? roomTeamsKind(se) : 0, host);
         MuMsg* m = s.cssMsg;
         if (!m || !s.haveWindow) return;
         if (!s.roomBtnsShown) {
@@ -3968,8 +4075,7 @@ namespace OnlineMenu {
             u32 bufs = isPtr((u32)message) ? *(u32*)(message + 0x1D8) : 0;
             if (!isPtr(mdl) || !isPtr(bufs) || *(u32*)((u8*)m + 0x10) <= ROOM_PLAY_WINDOW) return;
             float size = *(float*)(*(u32*)bufs + 0x28);
-            typedef void (*AttachFn)(MuMsg*, u32, u32 scnMdl, u32 node, float size);
-            ((AttachFn)0x800B8C90)(m, ROOM_HOST_WINDOW, mdl, 0, size);
+            Online::attachMsgWindow(m, ROOM_HOST_WINDOW, mdl, 0, size);
             WindowSetting* ws = (WindowSetting*)(*(u32*)((u8*)m + 0xC) + 0x48 * ROOM_HOST_WINDOW);
             const float* place = cssPlace();
             ws->x1 = place[7];
@@ -3983,7 +4089,7 @@ namespace OnlineMenu {
             m->setAlignMode(ROOM_HOST_WINDOW, MuMsg::Align_Left);
             m->setFontColor(ROOM_HOST_WINDOW, roomTextColour(0), roomTextColour(1), roomTextColour(2), 0xFF);
             s.roomBtnPrinted[0][0] = 1;   // not printed yet
-            ((AttachFn)0x800B8C90)(m, ROOM_PLAY_WINDOW, mdl, 0, size);
+            Online::attachMsgWindow(m, ROOM_PLAY_WINDOW, mdl, 0, size);
             WindowSetting* wp = (WindowSetting*)(*(u32*)((u8*)m + 0xC) + 0x48 * ROOM_PLAY_WINDOW);
             wp->x1 = place[10];
             wp->x2 = place[11];
@@ -4008,6 +4114,7 @@ namespace OnlineMenu {
             }
             RoomPlay::cssLine(play, sizeof(play), side[0], side[1]);
         }
+        if (RoomBar::on()) play[0] = 0;   // (the room's bar's tags show it: roomBarText)
         // One line ("Ruleset: X   Bo3: a 1 - 0 b") when it fits, else two.
         char* nl = NULL;   // (the DOL has no strchr)
         for (char* q = play; *q && !nl; q++) if (*q == '\n') nl = q;
@@ -4080,6 +4187,7 @@ namespace OnlineMenu {
             if (se.roomHost < PPOM::SESSION_PLAYERS) u16Name(hostName, se.players[se.roomHost].name);
             if (host) strcpy(text, "A: open/close\nHold A: kick");
             else sprintf(text, "Host:\n%s", hostName);
+            if (RoomBar::on()) text[0] = 0;   // (the room's bar's tags show it: roomBarText)
         }
         if (strcmp(text, s.roomBtnPrinted[0]) == 0) return;
         m->printf(ROOM_HOST_WINDOW, "%s", text);
@@ -4249,6 +4357,7 @@ namespace OnlineMenu {
         const bool party = twosParty();
         RoomCss::setTwos(party);
         if (party) {
+            RoomBar::tick(false, false);   // (the 2V2 CSS: its own lines)
             tickTwosParty(pressed, held, in);
             return;
         }
@@ -4278,6 +4387,18 @@ namespace OnlineMenu {
         const bool maySitOut = in && me >= 0 && se.roomStatus != 1 && !meInGame && !g_onlineMatchGame && !setOn &&
                                !ownGame;
         SitOutButton::tick(in, maySitOut, sitting);
+        // The room's own bar and tags (room_bar.h) instead of the build's bar's lines and buttons;
+        // the windows those were printed in are printed again (blank, or back) when it comes or goes.
+        RoomBar::tick(in, CodeEntry::active());
+        static bool s_barOn = false;
+        if (RoomBar::on() != s_barOn) {
+            s_barOn = RoomBar::on();
+            if (s.cssMsg && s.haveWindow) {
+                s.ownShown = false;
+                s.roomBtnsShown = false;
+                printCssStatus();
+            }
+        }
         // The ruleset and the set on the RULES page's RULESET / SET lines (room_play.cpp).
         RoomPlay::tick(in, host);
         // rules.md #5: a change of the rules or of the ruleset (its set length) took back every ready
@@ -4403,11 +4524,15 @@ namespace OnlineMenu {
             // through FFA / TEAMS and Public / Private with it (a player's report, 2026-10-21).
             // Nor does L on a build whose L steps the panel's character to its L-loads (REX,
             // Raturdays: placedForm) while the panel's character has some: a host stepping Mario
-            // to Metal Mario would make the room private too. ITEM with A still switches it.
+            // to Metal Mario would make the room private too. Nor where L held on START plays
+            // the slot's L-load (Cobalt: Build::shieldForm), nor on RANDOM where L+X / L+Y step it
+            // to its extra fighters (Combo Mode: Build::randomExtraForm). ITEM with A still switches it.
             bool teamsSwitch = false;
             const bool colourBox = RoomCss::handOnMyPlayerBox();
             u8* area = playerArea();
-            const bool lLoad = area && Build::hasSubSlots(*(const int*)(area + 0x1B8));
+            const int areaCss = area ? *(const int*)(area + 0x1B8) : -1;
+            const bool lLoad = area && (Build::hasSubSlots(areaCss) || Build::hasShieldForm(areaCss) ||
+                                        (areaCss == Build::CSS_RANDOM && Build::hasRandomExtras()));
             bool publicSwitch = (pressed & BTN_L) && !colourBox && !lLoad;
             if ((pressed & BTN_R) && host && waiting && !colourBox) s.roomRHeld = true;
             if (s.roomRHeld && (pressed & BTN_START)) s.roomRHeld = false;
@@ -4422,8 +4547,9 @@ namespace OnlineMenu {
             }
             if (RulesButton::pressed()) RoomRules::open(!waiting);   // host edits, others view; End set
             if (publicSwitch && host) {
-                // PUBLIC, then FRIENDS, then PRIVATE, then PUBLIC again (Sarah's board, 2026-11-14).
-                static const u8 NEXT[3] = {1, 2, 0};   // by roomVisibility: private, public, friends
+                // PUBLIC, then FRIENDS, then INVITE, then PRIVATE, then PUBLIC again (Sarah's board,
+                // 2026-11-14; INVITE 2026-12-17).
+                static const u8 NEXT[4] = {1, 2, 3, 0};   // by roomVisibility: private, public, friends, invite
                 postRoom(PPOM::ROOM_PUBLIC, NEXT[roomVisibility(se)], 0, NULL);
                 playSE(1);
             }
@@ -4861,6 +4987,15 @@ namespace OnlineMenu {
             s.paired = queue >= 0 && launcherPaired();
             pairedChime();
             s_switchKind = queue >= 0 ? launcherKind() : -1;
+            // A paired Play on the menus is most often a game switch's, whose game came up from a
+            // snapshot (bug report #678: the name tag was gone after every switch). This plugin's
+            // state is then the snapshot maker's: signed out, its User folder's last tag (none),
+            // never on a CSS. Ask again, so the CSS (prepareCss, frames from now) starts with the
+            // tag of the last lock-in, the game before the switch's, where this save has it.
+            if (s.paired) {
+                s.tagChosen = false;
+                PPOM::post(PPOM::CMD_GET_ONLINE_STATUS, NULL, 0);
+            }
             s_directSeen = j;
             s_jumpPage = NULL;
             PPOM::g_block.debug.scratch[9] += 0x1000000;   // tests: launcher Direct invites / Plays taken
@@ -5014,6 +5149,7 @@ namespace OnlineMenu {
     static void tickRoomLeave()
     {
         if (!TrainingRoom::active() || s.roomLeaveFrames > ROOM_LEAVE_MAX_FRAMES) return;
+        if (PPOM::g_block.debug.cfg & PPOM::CFG_TEST_HOLD_ROOM_LEAVE) return;
         if (TrainingRoom::screenBlack() || ++s.roomLeaveFrames >= ROOM_LEAVE_MAX_FRAMES) {
             s.roomLeaveFrames = ROOM_LEAVE_MAX_FRAMES + 1;
             leaveCss(1);
@@ -5213,9 +5349,22 @@ namespace OnlineMenu {
     // past STICK_SIDE (a fresh tilt: a stick that rests tilted takes nothing), on another
     // controller while the panel's is still makes that one the panel's, and the menus' (the next
     // CSS, after a match, is built for it). Only with the hand free (mode 0: not the tag list 7,
-    // the stock picker 5 or the keypad 8, which hold a pad of their own).
+    // the stock picker 5 or the keypad 8).
+    //
+    // The panel has a second copy of its pad (bug report #665, VERA#19 on EmissaryRecomp: in a
+    // room the tag list would not scroll until they unplugged their controller and plugged it in
+    // again; their GameCube controller was P3, P1 an XInput pad). area+4 is the panel's key
+    // repeat (fn_800B96E8 makes it with the pad, fn_800B9984 updates it each frame), and the tag
+    // list takes its buttons from it (at sel_char text+0x782C, 0x8068A0F0, the list's frame,
+    // text+0x18AC0, gets the sys pad of area+0x1DC with +4, +0xC and +0x14 replaced by the
+    // repeat's area+0xC..+0x14: its moves and its A). Brawl's own pad change (text+0x148E8,
+    // 0x806971AC) gives it the new pad with fn_800B9804(area+4, pad); writing area+0x1DC
+    // alone left it on the CSS's first pad, so the hand followed the GameCube controller and the
+    // tag list still read P1's. (Replugging made the GameCube controller P1.)
     static const u32 CSS_PAD_BUTTONS = 0x1F7F;   // D-pad, Z, R, L, A, B, X, Y, START
     static const u32 HAND_MODE = 0xA4;           // muSelCharHand::m_mode, 0 = the hand is free
+    typedef void (*KeyRepeatPadFn)(u8* repeat, u8 pad);
+    static const KeyRepeatPadFn keyRepeatPad = (KeyRepeatPadFn)0x800B9804;
     static u8 s_padTilted;                       // bit p: pad p's stick was tilted last frame
     static bool s_padTiltKnown;                  // s_padTilted is the last frame's (on this CSS)
 
@@ -5248,6 +5397,7 @@ namespace OnlineMenu {
             if (p == pad || *(volatile const s8*)(st + 0x38) == -1) continue;
             if (!(*(volatile const u32*)(st + 0xC) & CSS_PAD_BUTTONS) && !(fresh & (1 << p))) continue;
             *(int*)(area + 0x1DC) = p;
+            keyRepeatPad(area + 4, (u8)p);
             u8* rule = setRule();
             if (rule) *(s32*)(rule + 0x24) = p;
             return;
@@ -5321,6 +5471,10 @@ namespace OnlineMenu {
             return;
         }
         OnlineMatch::offMatch();
+        // Combo Mode's RANDOM steps to no extra fighter that does not play online (Olimar and
+        // Greninja: mm's bannedCharacters), also after a match, where the CSS's initCharKind
+        // looks its coin's fighter up in the same table.
+        Build::filterRandomExtras(g_onlineCss && s.mode >= 0);
         readCodeMenuDefaults();
         bootAutoLCancel();
         bool sceneChanged = strcmp(scene, s.lastScene) != 0;
@@ -5377,6 +5531,38 @@ namespace OnlineMenu {
             if (isPtr((u32)hand))
                 wii::room.moveHand(true,*(float*)(hand + 0x90),*(float*)(hand + 0x94));
         }
+        // Use the existing room panel renderer. Keep the local player in
+        // area zero and never write the remote pick to the local lock.
+        static bool showedPeer;
+        const auto& lobby=wii::room;
+        const bool connected=onCss && wii::menu.inRoom && !wii::menu.needsClose &&
+            !lobby.inputsActive && (lobby.state==wii::Present || lobby.state==wii::BothLocked);
+        if(onCss && s.cssMsg && (connected || showedPeer)) {
+            RoomCss::PanelView views[3]={};
+            for(auto& v:views) {
+                v.kind=RoomCss::PV_CLOSED;
+                v.css=Build::CSS_NONE;
+                v.team=PPOM::TEAM_NONE;
+            }
+            if(connected) {
+                auto& v=views[0];
+                u16Name(v.name,lobby.match.peerName);
+                const auto& pick=lobby.remote;
+                const bool current=pick.game==lobby.index+1 && wii::menu.now-lobby.stateAt<1000;
+                v.kind=current && pick.ready ? RoomCss::PV_READY : RoomCss::PV_CHOOSING;
+                if(current && pick.kind!=255) {
+                    // Derive the portrait from the local roster. A random
+                    // pick stays random even when the match resolved it.
+                    int css=pick.css==Build::CSS_RANDOM ? Build::CSS_RANDOM : cssOfKind(pick.kind);
+                    if(css>=0 && css<Build::CSS_IDS && css!=Build::CSS_NONE) {
+                        v.css=(u8)css;
+                        v.costume=css==Build::CSS_RANDOM ? 0 : pick.costume & PPOM::COSTUME_COLOUR;
+                    }
+                }
+            }
+            RoomCss::singlesPeer(views[0]);
+        }
+        showedPeer=connected;
 #endif
         if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
         g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
@@ -5500,6 +5686,15 @@ namespace OnlineMenu {
             }
             return;
         }
+#if defined(WII_STAGING) && defined(WII_TRAINING_TEST)
+        // Private controller script. Drive the normal coin and search handlers
+        // only on the idle or unlocked rematch grid for Direct and Unranked.
+        static unsigned gridTicks;
+        if ((s.mode == PPOM::MODE_UNRANKED || s.mode == PPOM::MODE_DIRECT) && (s.phase == PH_IDLE || (s.phase == PH_CONNECTED && sessionGame() && !lockedIn())) &&
+            !CodeEntry::active() && !TrainingRoom::active() && playerArea()) {
+            if (++gridTicks % 36 == 0) pressed |= BTN_START;
+        } else gridTicks = 0;
+#endif
         startWithCoinUp(pressed, b);
         // After a pair room whose search goes on (searching again): back to the waiting room, as
         // after the search's START.
@@ -5671,6 +5866,8 @@ namespace Text {
         // ONLINE page (button art stays WITH FRIENDS / WITH ANYONE)
         {"muMenuMain", "registered as Friends", "Play a specific person."},
         {"muMenuMain", "Play against random people", "Compete against online opponents."},
+        // (Combo Mode's: "Play anonymously with people you don't know!")
+        {"muMenuMain", "anonymously with people", "Compete against online opponents."},
         // WITH FRIENDS page (Brawl's WITH ANYONE page): Create Room (its SPECTATOR button),
         // Direct 1v1 (BASIC VERSUS), Join Room (TEAM BATTLE); labels drawn by netmenu.cpp.
         // Vanilla Brawl's lines (vBrawl): "Enjoy watching someone else fight!", "...quick brawl
@@ -5679,6 +5876,9 @@ namespace Text {
         {"muMenuMain", "quick fight with someone", "Play a specific person."},
         {"muMenuMain", "quick brawl with someone", "Play a specific person."},
         {"muMenuMain", "Form a team with someone", "Join a room with its code."},
+        // main menu PLAY ONLINE where the line is Brawl's own (Combo Mode: "Play different
+        // modes while connected to Nintendo WFC.")
+        {"muMenuMain", "Play different modes while connected", "Compete against online opponents."},
     };
 
     const char* overrideFor(MuMsg* msg, u32 window, u32 line, const void* msbin, u32 caller)
@@ -5701,7 +5901,7 @@ namespace Text {
             if (strcmp(scene, r.scene) != 0) continue;
             if (!Online::msbinLineContains(msbin, (int)line, r.match)) continue;
             // The ONLINE page's two buttons on a build that cannot play (Build::conforms): why.
-            if ((i == 1 || i == 2) && !Build::conforms()) return Build::NOT_ONLINE;
+            if (i >= 1 && i <= 3 && !Build::conforms()) return Build::NOT_ONLINE;
             return r.text;
         }
         return NULL;

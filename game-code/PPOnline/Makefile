@@ -56,16 +56,16 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
 CXXFLAGS	:= $(CCFLAGS)
 ifeq ($(WII_NATIVE),1)
-dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o: CXXFLAGS += -DWII_NATIVE=1
+dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o: CXXFLAGS += -DWII_NATIVE=1
 menu.o live_log.o player.o: CXXFLAGS += -Oz
 ifeq ($(WII_PLAYER),1)
-ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS)),)
+ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS) $(WII_SPARSE_AUDIT) $(WII_CORRECTION_TEST) $(WII_PREDICT_TEST)),)
 $(error Player gameplay cannot include staging fixtures or scripted controls)
 endif
 CXXFLAGS += -DWII_PLAYER=1
-WII_SPARSE_AUDIT := 1
-WII_CORRECTION_TEST := 1
-WII_PREDICT_TEST := 1
+# Sparse correction can run out of reversible pages during a fight.
+# The standalone player exchanges early inputs and applies confirmed
+# pads only. Keep speculative writes and memory audits in test builds.
 endif
 ifneq ($(filter 1,$(WII_STAGING) $(WII_PLAYER)),)
 ifeq ($(WII_STAGING),1)

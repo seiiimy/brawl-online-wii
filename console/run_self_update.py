@@ -8,6 +8,7 @@ main=Path(__file__).with_name("main.cpp").read_text(encoding="utf8")
 src=r"""
 #include <assert.h>
 #include <stdio.h>
+#include <stdlib.h>
 #include <string.h>
 #include <sys/stat.h>
 #include <errno.h>
@@ -18,15 +19,17 @@ src=r"""
 #define fsync _commit
 #endif
 using Byte=unsigned char;
-static Byte reply[512],key[1]={42};
+constexpr unsigned maxPayload=4*1024*1024;
+static unsigned binarySize=256;
+static Byte reply[maxPayload+52],key[1]={42};
 static unsigned Build=10,mode=0;
 namespace ui { bool homebrewWarning=false; void installScreen(){} }
 namespace wire {
 unsigned load(const Byte *p){return p[3];}
 bool valid(const Byte *k,const Byte*,unsigned){return *k==42;}
 bool signedBuild(const Byte *b,unsigned n,unsigned current){
-    if(n!=320 || b[7]<=current || b[20]!=1) return false;
-    for(int i=84;i<340;++i) if(b[i]!=11) return false;
+    if(n!=binarySize+64 || n>maxPayload || b[7]<=current || b[20]!=1) return false;
+    for(unsigned i=84;i<84+binarySize;++i) if(b[i]!=11) return false;
     return true;
 }
 }
@@ -61,10 +64,25 @@ static void check(const char *path,unsigned v){
 static bool attempt(unsigned fault=0){
     mode=fault;memset(reply,0,sizeof reply);
     reply[7]=11;reply[20]=fault==4?0:1;
-    memset(reply+84,11,256);
-    return apply(320,key);
+    memset(reply+84,11,binarySize);
+    return apply(binarySize+64,key);
 }
-int main(){
+int main(int argc,char** argv){
+    if(argc>1){
+        binarySize=unsigned(atoi(argv[1]));
+        assert(binarySize>=256 && binarySize<=maxPayload-64);
+        put("boot.dol",10);
+        assert(!attempt(3) && !attempt(5));
+        check("boot.dol",10);
+        assert(!attempt(2));
+        check("boot.dol",10);
+        assert(!remove("check-11.tmp"));
+        assert(attempt() && !updateIssue);
+        check("previous.dol",10);
+        assert(readExact("boot.dol",reply+84,binarySize));
+        for(unsigned i=0;i<binarySize;++i) assert(reply[84+i]==11);
+        return 0;
+    }
     put("boot.dol",10);put("previous.dol",9);
     put("icon.png",77);
     assert(homebrew::sync(10));
@@ -114,4 +132,7 @@ with tempfile.TemporaryDirectory() as d:
     host.write_text(src,encoding="utf8")
     subprocess.run([*args.compiler,"-std=c++17","-Wall","-Werror","-I",str(Path(__file__).resolve().parent),str(host),"-o",str(exe)],check=True,cwd=d)
     subprocess.run([str(exe)],check=True,cwd=d)
+    for size in (1048576-64,1048576-63,1514080,4*1024*1024-64):
+        with tempfile.TemporaryDirectory() as card:
+            subprocess.run([str(exe),str(size)],check=True,cwd=card)
 print("Checker self-update and rollback passed with simulated verification.")

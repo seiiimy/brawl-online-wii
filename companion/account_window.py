@@ -146,7 +146,7 @@ class AccountWindow(tk.Toplevel):
     def card_link(self,remove=False):
         if self.busy or self.session._staging:
             return
-        selected=filedialog.askdirectory(parent=self,title="Select the Wii SD card root",mustexist=True)
+        selected=filedialog.askdirectory(parent=self,title="Select the Wii SD card or USB drive root",mustexist=True)
         if not selected:
             return
         root=Path(selected)
@@ -155,19 +155,19 @@ class AccountWindow(tk.Toplevel):
             if volume and root.resolve()!=volume.root:
                 raise ValueError
         except (OSError,ValueError):
-            self.render("Select the SD card itself, outside the apps folder.")
+            self.render("Select the SD or USB drive itself, outside the apps folder.")
             return
         if remove:
             if messagebox.askyesno("Unlink Wii",f"Remove the Wii game login from {root}? Your PC account stays signed in.",parent=self,default="no"):
                 self.start(wii_account.unlink,"Wii link removed. Restart the game.",root,volume)
             return
         if not messagebox.askyesno("Link Wii",
-                f"Save {self.session.code} to {root}? Anyone with this card can use its game key. "
-                "Only link a private card. The current menu preview cannot play online.",parent=self,default="no"):
+                f"Save {self.session.code} to {root}? Anyone with this drive can use its game key. "
+                "Only link a private SD card or USB drive.",parent=self,default="no"):
             return
         backup=messagebox.askyesnocancel("Back up first?", "Save a backup of this card on the computer before linking? The game key is excluded.",parent=self,default="yes")
         if backup is not None:
-            self.start(wii_account.link,"Wii profile saved. Safely eject your card.",self.session,root,volume,backup)
+            self.start(wii_account.link,"Wii profile saved. Safely eject your drive.",self.session,root,volume,backup)
             self.status.configure(text="Backing up and linking your Wii..." if backup else "Linking your Wii...")
 
     def show_rooms(self):

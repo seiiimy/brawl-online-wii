@@ -62,8 +62,8 @@ def hand_motion(log):
                             moved=moving(received) and moving(drawn)))
     return samples
 
-def native_return(log,mode):
-    """Require menu, mode-specific setup, a single battle and a stable grid in order."""
+def native_return(log,mode,count=1):
+    """Require menu, mode-specific setup, each completed battle and a stable grid in order."""
     events = ["launcher "+mode.capitalize()+" requested", "screen=2 "]
     if mode=="direct":
         events.append("Direct lobby entered")
@@ -73,9 +73,17 @@ def native_return(log,mode):
         events.append("training state=")
     else:
         return False
-    events += ["screen=5 ", "game set frame=", "postgame grid stable"]
-    if log.count("[BO-Wii] screen=5 ")!=1 or "variant accepted=0" in log:
+    if count < 1 or "variant accepted=0" in log:
         return False
+    if (log.count("[BO-Wii] screen=5 ") != count
+            or log.count("[BO-Wii] game set frame=") != count
+            or log.count("[BO-Wii] rematch game=") != count - 1):
+        return False
+    for game in range(1, count+1):
+        if game > 1:
+            events += [f"rematch game={game}", "screen=4 "]
+        events += ["screen=5 ", "game set frame="]
+    events.append("postgame grid stable")
     pos=0
     for event in events:
         pos=log.find("[BO-Wii] "+event,pos)
@@ -115,7 +123,7 @@ def check(path,baseline):
                            accountThroughResults=login and ready and complete,
                            strictMatrixPassed=r["passed"]))
         if "[BO-Wii] launcher " in game:
-            checks[-1]["nativeReturn"]=native_return(game,expected)
+            checks[-1]["nativeReturn"]=native_return(game,expected,count)
         if "[BO-Wii] CSS hand " in game:
             checks[-1]["handMotion"]=hand_motion(game)
     return checks

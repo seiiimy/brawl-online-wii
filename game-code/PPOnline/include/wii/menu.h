@@ -20,6 +20,7 @@ struct Menu {
     unsigned now,lockSeen;
     bool attach(Transport&,const Identity&,const char*);
     void detach();
+    void fillPlayers(PPOM::Session& session) const;
     void tick(PPOM::Mailbox&,unsigned ms,PPOM::Local* local=nullptr);
 };
 // Request the game's own launcher route. Direct requires a canonical

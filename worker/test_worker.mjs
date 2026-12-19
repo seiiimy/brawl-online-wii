@@ -33,7 +33,7 @@ async function send(kind,version,words=[],bad=false,path="/v1",releases){
   return [new DataView(reply.buffer).getUint32(4),...reply.slice(20,-32)];
 }
 const live={idFromName:x=>x,get:()=>({fetch:async url=>{
-  assert.equal(url,"https://internal/game-current");
+  assert.equal(url,"https://internal/game-small");
   return new Response(Uint8Array.of(66,87,71,49,0,0,0,8,11,22));
 }})};
 assert.deepEqual(await send("BWG2",7,[],false,"/v1",live),[8,11,22]);

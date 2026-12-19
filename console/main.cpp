@@ -150,6 +150,7 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=fals
         int k=sending?net_write(fd,data,chunk):net_read(fd,data,chunk);
         if(k<=0 || unsigned(k)>chunk) return false;
         n-=k; data+=k;
+        if(payload) start=gettime(); // Limit stalls, not total download time.
         if(payload && total>32) ui::progress(total-n,total,last,item);
     }
     return true;
@@ -202,7 +203,7 @@ static bool fetchMenuPart(unsigned id,unsigned pos,unsigned len,unsigned attempt
     return true;
 }
 #include "repair.h"
-static void syncLab(const bench::Metrics& m,bool game=false) {
+static void syncLab(const bench::Metrics& m,bool game=false,bool legacy=false) {
     unsigned version=Build;
     if(game) {
         if(menuIssue) return;
@@ -216,7 +217,8 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
     }
     bool logs=!game && wire::load(cfg+40)==1;
     Byte request[64]={};
-    memcpy(request,game?"BWG1":logs?"BWL1":"BWU1",4);
+    const char *kind=legacy?(game?"BWG1":logs?"BWL1":"BWU1"):(game?"BWG3":logs?"BWL3":"BWU2");
+    memcpy(request,kind,4);
     wire::store(request+4,version);
     uint64_t nonce=gettime();
     memcpy(request+8,&nonce,8);
@@ -242,8 +244,14 @@ static void syncLab(const bench::Metrics& m,bool game=false) {
     timeval timeout={4,0};
     net_setsockopt(fd,SOL_SOCKET,SO_RCVTIMEO,&timeout,sizeof timeout);
     net_setsockopt(fd,SOL_SOCKET,SO_SNDTIMEO,&timeout,sizeof timeout);
-    bool ok=net_connect(fd,(sockaddr*)&addr,sizeof addr)==0 &&
-        transfer(fd,request,64,true) && transfer(fd,reply,20,false);
+    bool connected=net_connect(fd,(sockaddr*)&addr,sizeof addr)==0 && transfer(fd,request,64,true);
+    bool ok=connected && transfer(fd,reply,20,false);
+    // Older companions close on unknown request kinds. Retry once only
+    // before receiving a header. Invalid replies still fail verification.
+    if(connected && !ok && !legacy) {
+        net_close(fd);
+        return syncLab(m,game,true);
+    }
     unsigned n=ok?wire::load(reply+16):0;
     ok=ok && n<=wire::Max && !memcmp(reply,"BWR1",4) &&
        !memcmp(reply+8,request+8,8) && transfer(fd,reply+20,n+32,false,true,game?"Game update":"Brawl Online for Wii") &&
@@ -338,6 +346,7 @@ static const char *discPresence() {
     return (out[0]&2)?"in":"-";
 }
 #include "play_check.h"
+#include "auto_play.h"
 #include "start.h"
 static playcheck::Result play;
 static bool offerSd=false,offerUsb=false;
@@ -365,7 +374,7 @@ static const char *checkSelection(bool usb) {
     };
     if(exists(file("/Project+/NETPLAY.GCT")) || exists(file("/Project+/pf/plugins/bo-test.bin")))
         return "Conflicting Project+ files on selected drive.";
-    if(!matches(start::plan.gct,usb?usbGctSha:sdCode)) return "Wrong GCT for selected Project+ drive.";
+    if(usb ? !knownUsbGct(start::plan.gct) : !matches(start::plan.gct,sdCode)) return "Wrong GCT for selected Project+ drive.";
     for(unsigned i=0;i<coreMenuCount;i++)
         if(!matches(file(menuAssets[i].path+3),menuAssets[i].digest)) return "Check menus on selected Project+ drive.";
     snprintf(proof,sizeof proof,"%s:/apps/brawl-wii-check/game.bwg",mount);
@@ -463,8 +472,10 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             ui::guardHint="Original launcher restored. Recheck with - / L.";
         else if(!bundled() && guard::absent(guard::app))
             ui::guardHint=usbAsSd?"Check USB apps/project+/boot.dol.":"Check SD apps/project+/boot.dol.";
+#ifndef BO_MEDIA_LAB
         if(first && upgradeUsbGct()) ui::note(true,"USB driver updated.");
         else if(first && restoreUsbGct()) ui::note(true,"Project+ codes restored.");
+#endif
         menuIssue=checkMenus();
         if(m.failures) ui::note(false,"Timing test failed. Restart Wii.");
 #ifdef START_TEST
@@ -479,7 +490,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
 #ifndef START_TEST
         if(first && ui::consent) sendDiagnostic(m,m.failures?2:1);
 #endif
-#ifdef START_TEST
+#if defined(START_TEST) && !defined(BO_PREVIEW)
         // Lab build: "relaunch.test" on the card stands in for a finished self-update.
         if(first && exists("relaunch.test") && !remove("relaunch.test")) {ui::restart=true;updateIssue=nullptr;}
 #endif
@@ -539,7 +550,21 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     else if(ui::guardHint) canGuard=false;
     else ui::guardHint=canGuard?"Launcher OK. + / Z fixes Update only.":canScan && matches(guard::app,guard::fixed)?"Restore original launcher in Game info.":nullptr;
     const bool canReport=sd && !ui::restart;
+    autoplay::Countdown launch;
+    auto readyToLaunch=[&]() {
+        return canReport && ui::nav.enabled[ui::Play] && ui::nav.focus==ui::Play &&
+               !ui::nav.advanced && !ui::choosing && !ui::details && !canRepair &&
+               !attemptedWrite && !playFinished && !play.issue && !confirmGuard && !confirmPlay;
+    };
+#ifndef MANUAL_START
+    bool initialDraw=first;
+#endif
     auto finish=[&](){
+#ifdef BO_PREVIEW
+        if(ui::verified)
+            snprintf(ui::game,sizeof ui::game,"Wii Preview 2 / %s / private game plugin",
+                     !strcmp(start::plan.codes,"-codespath=usb:/Project+")?"USB":"SD");
+#endif
         ui::context=canRepair?"Only missing files will be restored.":nullptr;
         ui::controls=playFinished || !canReport?"HOME / START   Exit":
             canRepair && extra?"B   Cancel      HOME / START   Exit":
@@ -574,7 +599,12 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.enabled[ui::Menus]=canScan;
         ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
         if(ui::nav.visible && !ui::nav.selectable(ui::nav.focus)) ui::nav.move(1);
-        ui::draw(ui::restart?"Exit and open Brawl Online for Wii again.":
+#ifndef MANUAL_START
+        if(initialDraw && readyToLaunch()) launch.frames=120;
+        initialDraw=false;
+#endif
+        ui::draw(launch.frames?"Starting Brawl Online... B to stay here.":
+            ui::restart?"Exit and open Brawl Online for Wii again.":
             restored?"Reopen Brawl Online for Wii to finish.":
             canRepair && extra?"A: Restore extra menu files":
             canRepair?"A: Restore missing menu files online":
@@ -611,11 +641,13 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
     for(;;) {
         WPAD_ScanPads(); PAD_ScanPads();
         unsigned w=WPAD_ButtonsDown(0),p=PAD_ButtonsDown(0);
-#if defined(START_TEST) && !defined(MANUAL_START)
-        // Lab build only: press Start once it is offered (Dolphin runs have no controller input).
-        static unsigned startWait=0;
-        if(ui::nav.enabled[ui::Play] && ui::nav.focus==ui::Play && ++startWait==120) w=WPAD_BUTTON_A;
-#endif
+        // Only the Play row consumes the countdown. Any input, including
+        // holding B while media checks run, takes priority.
+        bool automatic=false;
+        if(launch.frames) {
+            automatic=launch.tick(readyToLaunch(),w || p || WPAD_ButtonsHeld(0) || PAD_ButtonsHeld(0));
+            if(!automatic && !launch.frames) finish();
+        }
         if((w&WPAD_BUTTON_HOME) || (p&PAD_BUTTON_START)) break;
         if(playFinished) { VIDEO_WaitVSync(); continue; }
         // A simultaneous cancel must never confirm a write or enable reports.
@@ -682,7 +714,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
            !ui::details && canReport) {
             bool up=(w&WPAD_BUTTON_UP)||(p&PAD_BUTTON_UP);
             bool down=(w&WPAD_BUTTON_DOWN)||(p&PAD_BUTTON_DOWN);
-            bool accept=(w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A);
+            bool accept=automatic || (w&WPAD_BUTTON_A)||(p&PAD_BUTTON_A);
             const int home=ui::nav.advanced?ui::nav.focus:ui::nav.home();
             if(cancel || up || down) {
                 if(cancel) ui::nav.back();
@@ -930,7 +962,11 @@ int main(int argc,char **argv) {
         Byte installed[4];
         bool current=homebrew::missing("installed.bin") ||
             (readExact("installed.bin",installed,4) && wire::load(installed)<=Build);
+#ifndef BO_MEDIA_LAB
         ui::homebrewWarning=!current || !homebrew::sync(Build);
+#else
+        (void)current;
+#endif
         ui::themed=readExact("theme.bin",(Byte*)ui::custom,sizeof ui::custom);
         if(ui::themed) for(auto& g:ui::custom) if(g[0]<1 || g[0]>25) ui::themed=false;
         Byte consent[4];

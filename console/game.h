@@ -44,11 +44,16 @@ static const Byte v37Gct[]={0xd0,0xde,0xbe,0x3a,0xa6,0x6c,0x86,0x79,0x65,0xe8,0x
 static const Byte v38Gct[]={0x61,0xe8,0xf0,0xbd,0x74,0xa5,0x69,0xbf,0xd5,0x17,0xa3,0xb0,0xfa,0x5c,0x16,0x69,0x02,0x56,0x7d,0xe5,0x04,0x2f,0x90,0x89,0xe6,0x87,0xbf,0x0b,0x35,0xc9,0x74,0x23};
 // The v39 USB GCT (6a236720): v40 blinks the slot light at mount and reads 4 KiB at a time.
 static const Byte v39Gct[]={0x6a,0x23,0x67,0x20,0x99,0x5d,0xc8,0xc1,0x4c,0x03,0xdf,0xa7,0x75,0x5b,0x0e,0x79,0xcd,0x82,0xae,0x28,0xa1,0xc6,0x3b,0x84,0x00,0x33,0xcf,0xef,0x26,0xe4,0x7a,0xdd};
-static bool upgradeUsbGct() {
+// v40 USB driver, prior to isolated IOS inputs and bounded waits.
+static const Byte v40Gct[]={0xd4,0x87,0x82,0xe2,0xaa,0x8f,0xad,0x3f,0x98,0xc7,0x45,0x38,0xe0,0xe4,0xc5,0x09,0x2a,0x43,0x8e,0xca,0x4d,0x58,0x88,0x2a,0xe2,0xe4,0x50,0x50,0x2b,0x07,0x60,0x7d};
+static bool knownUsbGct(const char *gct) {
     static const Byte oldGct[]={0x3e,0x66,0xdc,0xbd,0x86,0x68,0xf0,0x18,0x39,0x07,0x3d,0x32,0x89,0x0c,0x21,0xbb,
         0x81,0xf2,0x9b,0x90,0x84,0x07,0x7b,0xb1,0x86,0x29,0xca,0xd4,0xf9,0xa5,0x20,0x34};
+    return matches(gct,usbGctSha) || matches(gct,oldGct) || matches(gct,v31Gct) || matches(gct,v36Gct) || matches(gct,v37Gct) || matches(gct,v38Gct) || matches(gct,v39Gct) || matches(gct,v40Gct);
+}
+static bool upgradeUsbGct() {
     const char *gct="sd:/Project+/RSBE01.GCT",*tmp="sd:/Project+/RSBE01.tmp",*old="sd:/Project+/RSBE01.v30";
-    if(!usbAsSd || !(matches(gct,oldGct) || matches(gct,v31Gct) || matches(gct,v36Gct) || matches(gct,v37Gct) || matches(gct,v38Gct) || matches(gct,v39Gct))) return false;
+    if(!usbAsSd || matches(gct,usbGctSha) || !knownUsbGct(gct)) return false;
     remove(tmp);
     // Same Project+ codes, new driver tail: copy the prefix from the installed file.
     static Byte fixed[usbGctPrefix+sizeof usbGctTail];
@@ -64,6 +69,7 @@ static bool upgradeUsbGct() {
     return matches(gct,usbGctSha);
 }
 #include "usb_gct_prefix.h"
+static_assert(usbGctPrefix+sizeof usbGctTail<=0x80580000u-0x80566528u,"USB GCT exceeds loader space");
 static_assert(sizeof usbGctCodes==usbGctPrefix,"USB GCT prefix size");
 // v36: on a USB-only setup with the integrated loader, any other RSBE01.GCT (a lab variant, a
 // damaged copy) means Project+ runs vanilla or hangs. Write the exact shipped GCT, verified by
@@ -92,7 +98,7 @@ static bool compatible() {
     if(exists("sd:/Project+/NETPLAY.GCT") || exists("sd:/Project+/pf/plugins/bo-test.bin")) return false;
     // A bundled loader wins at launch, so never validate it via an unrelated boot.dol.
     if(exists("sd:/apps/brawl-wii-check/loader.dol"))
-        return (usbAsSd?(matches("sd:/Project+/RSBE01.GCT",usbCode) || matches("sd:/Project+/RSBE01.GCT",usbGctSha)):
+        return (usbAsSd?knownUsbGct("sd:/Project+/RSBE01.GCT"):
                 matches("sd:/Project+/RSBE01.GCT",code)) && integratedLoader(usbAsSd);
     return usbAsSd ? (matches("sd:/apps/project+/boot.dol",usbBoot) &&
                       (matches("sd:/Project+/RSBE01.GCT",usbCode) || matches("sd:/Project+/RSBE01.GCT",usbGctSha))) :

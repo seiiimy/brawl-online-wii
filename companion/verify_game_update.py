@@ -58,7 +58,7 @@ def main():
             server.shutdown()
             server.server_close()
         print(case,requests,flush=True)
-        assert [r[0] for r in requests]==[b"BWU1",b"BWG1"]
+        assert [r[0] for r in requests] in ([b"BWU1",b"BWG1"],[b"BWU2",b"BWG3"])
         assert requests[1][1]==(0 if case=="install" else int.from_bytes((new if case=="downgrade" else old)[4:8],"big"))
         base="apps/"+c.APP+"/"
         installed=read("Project+/pf/plugins/PPOnline.rel")

@@ -30,7 +30,7 @@ try {
             if (![IO.Path]::IsPathRooted($Game) -or !($file.EndsWith(".rel"))) {throw "Provide an absolute REL path"}
         }
         $bytes=[IO.File]::ReadAllBytes($file)
-        if ($bytes.Length -lt 256 -or $bytes.Length -gt 1048512) {throw "Invalid build size"}
+        if ($bytes.Length -lt 256 -or $bytes.Length -gt (4MB - 64)) {throw "Invalid build size"}
         if ($Game -and [Text.Encoding]::ASCII.GetString($bytes).Contains("missing loopback fixture")) {throw "Staging REL forbidden"}
         [byte[]]$data=[Text.Encoding]::ASCII.GetBytes($product)+[BitConverter]::GetBytes([Net.IPAddress]::HostToNetworkOrder($Version))+$bytes
         $signature=$signer.SignData($data)

@@ -34,6 +34,23 @@ class Evidence(unittest.TestCase):
             self.assertFalse(accepted(events+["variant accepted=0"]))
             self.assertFalse(accepted(events[:-2]+events[-2:][::-1]))
 
+    def test_native_rematch(self):
+        from disc_evidence import native_return
+        for mode, step in (("Direct","Direct lobby entered"),("Unranked","training state=90003 screen=4")):
+            events = ["launcher "+mode+" requested", "screen=2 ", step, "screen=5 ",
+                      "game set frame=40", "rematch game=2", "screen=4 ", "screen=5 ",
+                      "game set frame=90", "postgame grid stable"]
+            def accepted(items, count=2):
+                log = "".join("[BO-Wii] "+item+"\n" for item in items)
+                return native_return(log, mode.lower(), count)
+            self.assertTrue(accepted(events))
+            for i in range(len(events)):
+                self.assertFalse(accepted(events[:i]+events[i+1:]))
+            self.assertFalse(accepted(events, 1))
+            self.assertFalse(accepted(events+["game set frame=90"]))
+            self.assertFalse(accepted(events[:5]+["rematch game=3"]+events[6:]))
+            self.assertFalse(accepted(events[:4]+[events[5],events[4]]+events[6:]))
+
     def test_hand_requires_network_and_draw_motion_each_round(self):
         from disc_evidence import hand_motion
         def trace(kind,flat=False):

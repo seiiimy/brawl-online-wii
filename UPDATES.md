@@ -2,6 +2,40 @@
 
 Abre **Homebrew Channel → Brawl Online Wii Check** con internet. Deja conectados la SD y el USB. Si pide reiniciar, sal con HOME o START y vuelve a abrir la aplicación. Usa − o L para repetir la consulta. Check 16 actualiza el menú, el progreso de descarga y la ficha de Homebrew. La pantalla negra de Project+ sigue en investigación.
 
+## 4 MiB launcher migration
+
+The Wii accepts one signed payload of up to 4,194,304 bytes, including the
+64-byte signature. Both app and game files have a 4,194,240-byte maximum.
+The 8-byte product/version header belongs to the release file. The network
+response instead uses a 20-byte header and a 32-byte authenticator.
+
+Deploy the compatible Worker before publishing the launcher. Confirm the
+existing Wii and game versions are unchanged. The first signed launcher
+must fit the installed 1 MiB receiver. The normal size-optimized build
+includes the larger buffer in uninitialized memory. The launcher restarts
+after installation and can then request a full-size update. The standalone
+USB test preview disables updates and must never be published as the launcher.
+
+Old consoles use BWU1 and BWG2. The service retains the latest compatible
+small app and game for these clients. The original pre-11 migration and
+BWG1 game stay in place. New consoles request BWU2 and BWG3. The service
+stores large packages in one transaction and returns one signed download.
+The PC companion also keeps a verified small update when its cache advances.
+
+Run the Worker tests from worker with Node 22.13 or newer.
+
+```
+node test_publish.mjs
+node test_worker.mjs
+node test_large_updates.mjs
+```
+
+The last test uses an in-memory database and temporary signing identity.
+It optionally accepts two additional paths for a local v41 launcher and
+a larger DOL. It checks the bytes returned to the old and new receivers.
+Run console/run_download_ui.py, console/run_self_update.py and
+console/run_recovery.py to exercise the host-side Wii code.
+
 ## Historical setup notes
 
 For current publication follow [AGENTS.md](AGENTS.md). The downloads and manual signing notes below refer to earlier releases.
