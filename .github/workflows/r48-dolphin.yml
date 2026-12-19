@@ -1,0 +1,47 @@
+name: R48 isolated Dolphin build
+on:
+  push:
+    branches: [lab/r48-hero-dolphin]
+    paths: ['.github/workflows/r48-dolphin.yml']
+permissions:
+  contents: read
+jobs:
+  dolphin:
+    runs-on: windows-2022
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@11bd71901bbe5b1630ceea73d27597364c9af683
+        with:
+          persist-credentials: false
+          sparse-checkout: usb-only/lab
+      - name: Fetch Hero base and apply USB WBFS patch
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --global core.longpaths true
+          git config --global core.autocrlf false
+          git init native
+          cd native
+          git remote add origin https://github.com/sarahkittyy/brawlonline.net.git
+          git fetch --depth=1 origin 580a5e2494506cda3887b03735cd043a7a032003
+          git checkout --detach FETCH_HEAD
+          sed 's/\r$//' ../usb-only/lab/dolphin-usb-wbfs-lab.patch > ../hero.patch
+          git apply --ignore-space-change --whitespace=nowarn ../hero.patch
+          git submodule update --init --recursive --depth 1 --jobs 6 -- dolphin/Externals || git submodule update --init --recursive --jobs 3 -- dolphin/Externals
+      - name: Compile patched Dolphin
+        shell: cmd
+        working-directory: native/dolphin
+        run: |
+          call "%ProgramFiles%\Microsoft Visual Studio\2022\Enterprise\Common7\Tools\VsDevCmd.bat" -arch=x64 -host_arch=x64
+          cmake --preset ninja-release-x64 -DENABLE_TESTS=OFF || exit /b 1
+          cmake --build --preset ninja-build-release-x64 --parallel 4 || exit /b 1
+          if not exist build\release\x64\Binaries\Dolphin.exe exit /b 1
+      - uses: actions/upload-artifact@ea165f8d65b6e75b540449e92b4886f43607fa02
+        with:
+          name: r48-dolphin
+          path: |
+            native/dolphin/build/release/x64/Binaries/
+            !**/*.pdb
+            !**/*.lib
+            !**/*.exp
+          retention-days: 1
