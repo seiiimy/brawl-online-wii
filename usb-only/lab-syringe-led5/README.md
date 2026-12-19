@@ -1,6 +1,8 @@
 # Hero handoff | Seimy | Preview 0.2.59 SYR LAB 5
 
-Private diagnostic source, based on crossplay/input-session d8385453. No live changes, no game or account files, no installer binaries. Do not merge into distribution. Physical USB remains on LED LAB 4. LAB 5 has only been run in Dolphin.
+Private diagnostic source, based on crossplay/input-session d8385453. No live changes, no game or account files, no installer binaries. Do not merge into distribution. The USB now has SYR LAB 5. The last physical boot evidence is LED LAB 4. LAB 5 has only been run in Dolphin.
+
+[Read the 24-hour handoff and installation status](HERO-HANDOFF-24H-2026-12-19.md). Use `python from_preview059.py BrawlOnline-Preview-059.zip lab5.zip` to rebuild from Hero's original ZIP without LAB 4.
 
 ## Hardware evidence
 
