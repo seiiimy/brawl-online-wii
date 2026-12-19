@@ -9,6 +9,9 @@ SECTIONS
     *(.text.dc_*)
     *(.text.copy)
     *(.text.usb_open)
+    *(.text.fatal)
+    *(.text.hex8)
+    *(.text.pause5ms)
     . = ALIGN(32);
   }
   ASSERT(. <= 0x803EE8E0, "region A overflow")
