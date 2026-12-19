@@ -57,7 +57,7 @@ static void hex8(char *o, u32 v)
     for (i = 7; i >= 0; i--, v >>= 4)
         o[i] = "0123456789ABCDEF"[v & 15];
 }
-static void fatal(const char *what, u32 a, u32 b, u32 c)
+static __attribute__((noreturn)) void fatal(const char *what, u32 a, u32 b, u32 c)
 {
     char *o = g_msg;
     const char *s = "BO USB ";
@@ -71,6 +71,7 @@ static void fatal(const char *what, u32 a, u32 b, u32 c)
     o[0] = o[9] = o[18] = ' ';
     o[27] = 0;
     OSFatal(&g_white, &g_red, g_msg);
+    for (;;) {}
 }
 /* about 5 ms on the time base (243 MHz bus / 4) */
 static void pause5ms(void)
@@ -85,7 +86,7 @@ static u32 g_base;          /* first sector of the FAT32 volume: Brawl's PrFILE2
 static u32 g_seen_clean;   /* saw the zeroed driver state once (guards against pre-boot garbage) */
 static u32 g_sectors;
 static u8 *g_bounce;
-static u32 g_arg[16] __attribute__((aligned(32)));  /* [0]=sector size, [8]=lba, [12]=count */
+static u32 g_arg[16] __attribute__((aligned(32)));  /* [0]=capacity output, then count, [8]=lba. Separate cache lines. */
 static IOVec g_vec[3] __attribute__((aligned(32)));
 
 static void dc_flush(void *p, u32 n)
@@ -113,7 +114,7 @@ static s32 get_cap(void)
     return IOS_Ioctlv(g_fd, UMS_GET_CAP, 0, 1, g_vec);
 }
 
-static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done);
+static int xfer(u8 *buf, u32 block, u32 num, u32 *done);
 static int usb_open(void)
 {
     s32 fd, n;
@@ -125,9 +126,15 @@ static int usb_open(void)
     if (*(volatile u32 *)0x80002FF0 != 0x55534232 || fd < 0 || fd > 31)
         fatal("no USB from loader", *(volatile u32 *)0x80002FF0, fd, 0);
     g_fd = fd;
+#if defined(LAB_STOP) && LAB_STOP == 1
+    fatal("before cap", fd, 0, 0);
+#endif
     n = get_cap();
     if (n <= 0 || g_arg[0] != SECT)
         fatal("capacity", fd, n, g_arg[0]);
+#if defined(LAB_STOP) && LAB_STOP == 2
+    fatal("after cap", fd, n, g_arg[0]);
+#endif
     g_sectors = (u32)n;
     if (!g_bounce) {
         static const u8 heaps[] = {6, 5, 0x2d, 1};   /* Network, Sound, GameGlobal, SystemFW */
@@ -138,6 +145,9 @@ static int usb_open(void)
             if (p && ((u32)p >> 28) == 9)              /* MEM2: the cIOS DMAs straight into it */
                 break;
         }
+        if (!p || ((u32)p >> 28) != 9) {
+            fatal("no MEM2", (u32)p, 0, 0);
+        }
         g_bounce = (u8 *)(((u32)p + 31) & ~31u);
     }
     /* Real Wiis crashed at 800264EC with Project+ on USB: PrFILE2 did not mount the drive through
@@ -147,7 +157,7 @@ static int usb_open(void)
     if (g_bounce && !g_base) {
         u8 *b = g_bounce + (BOUNCE_SECT - 1) * SECT, *e;
         u32 i;
-        if (xfer(0, b, 0, 1, 0) != 0) {
+        if (xfer(b, 0, 1, 0) != 0) {
             g_fd = -1;
             return -1;
         }
@@ -162,7 +172,7 @@ static int usb_open(void)
     return 0;
 }
 
-static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
+static int xfer(u8 *buf, u32 block, u32 num, u32 *done)
 {
     u32 ok = 0;
     if (done)
@@ -174,24 +184,6 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
         s32 r;
         if (n > BOUNCE_SECT)
             n = BOUNCE_SECT;
-        g_arg[8] = g_base + block + ok;
-        g_arg[12] = n;
-        g_vec[0].base = &g_arg[8];
-        g_vec[0].len = 4;
-        g_vec[1].base = &g_arg[12];
-        g_vec[1].len = 4;
-        g_vec[2].base = g_bounce;
-        g_vec[2].len = n * SECT;
-        /* d2x's ehcmodule answers UMS_READ/WRITE_SECTORS with !USBStorage_*_Sectors(): 0 on
-         * success, 1 on a failed transfer (source/ehci-module/loop.c), negative only for IPC
-         * errors. Until v31 only r < 0 counted as an error, so a failed read (likelier while
-         * the cIOS streams Brawl from the same drive) was used as data: Project+ missed its
-         * common2.pac and Brawl crashed at 800264EC. Any nonzero result fails; reads are
-         * retried twice with the vectors rebuilt; writes are never retried. */
-        if (write && block + ok == 0) {    /* never rewrite the volume boot sector */
-            ok++;
-            continue;
-        }
         {
             /* d2x can fail a read while it also streams Brawl from the same drive: up to 32
              * tries, 5 ms apart, then the reason on screen (a failed read used to leave
@@ -201,21 +193,27 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
                 if (tries)
                     pause5ms();
                 g_arg[8] = g_base + block + ok;
-                g_arg[12] = n;
+                g_arg[0] = n;
                 g_vec[0].base = &g_arg[8];
                 g_vec[0].len = 4;
-                g_vec[1].base = &g_arg[12];
+                g_vec[1].base = &g_arg[0];
                 g_vec[1].len = 4;
                 g_vec[2].base = g_bounce;
                 g_vec[2].len = n * SECT;
                 dc_flush(g_bounce, n * SECT);
+#if defined(LAB_STOP) && LAB_STOP == 3
+                fatal("before read", g_fd, g_base + block + ok, n);
+#endif
                 r = IOS_Ioctlv(g_fd, UMS_READ, 2, 1, g_vec);
+#if defined(LAB_STOP) && LAB_STOP == 4
+                fatal("after read", r, g_base + block + ok, n);
+#endif
                 dc_inval(g_bounce, n * SECT);
             } while (r != 0 && ++tries < 32);
         }
         if (r != 0)
             fatal("read error", (u32)r, g_base + block + ok, n);
-        if (!write) {
+        {
             if (block + ok == 0 && g_base)  /* the volume's hidden sectors: 0 as seen by PrFILE2 */
                 g_bounce[28] = g_bounce[29] = g_bounce[30] = g_bounce[31] = 0;
             copy(buf + ok * SECT, g_bounce, n * SECT);
@@ -271,7 +269,7 @@ static int drv_read(void *p_disk, u8 *buf, u32 block, u32 num, u32 *done)
 {
     if (!p_disk || !buf || !done)
         return 1;
-    return xfer(0, buf, block, num, done);
+    return xfer(buf, block, num, done);
 }
 /* v37: the USB is read-only inside the game. PrFILE2 writes a directory sector each time
  * Project+ opens a file (last-access dates: pf/system, pf/plugins, pf/menu...). On Seimy's Wii a
