@@ -14,7 +14,6 @@ _start:
   isync
   bl 1f
 flag:
-  .long 0
 1:
   mflr 31
   # (Re)copy whenever the blobs are not in place: the first code handler pass can run before the
@@ -37,8 +36,7 @@ flag:
   cmpw 4,5
   beq 2f
 5:
-  lis 3,0x803E
-  ori 3,3,0xE1A0
+  addi 3,3,-0x1E60         # r3 is still 0x803F0000 from the checks
   addi 4,31,blobA-flag
   li 5,(blobA_end-blobA)/4
   bl copyfl

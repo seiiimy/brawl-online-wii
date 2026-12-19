@@ -1,3 +1,4 @@
+const MAX_PAYLOAD=4*1024*1024, LEGACY=1024*1024, PART=512*1024;
 const base="seiiimy/brawl-online-wii",ref="refs/heads/crossplay/input-session";
 const issuer="https://token.actions.githubusercontent.com";
 const parse=s=>Uint8Array.from(atob(s.padEnd(Math.ceil(s.length/4)*4,"=").replaceAll("-","+").replaceAll("_","/")),x=>x.charCodeAt(0));
@@ -51,7 +52,7 @@ export async function publish(req,env,channel) {
   if(name==="/release/game-status" && req.method==="GET") return service.fetch("https://internal/game-status");
   if(req.method!=="POST") return denied();
   const size=Number(req.headers.get("content-length"));
-  if(!Number.isInteger(size)||size<0||size>1048512) return denied();
+  if(!Number.isInteger(size)||size<0||size>MAX_PAYLOAD-64) return denied();
   const bytes=await req.arrayBuffer();
   if(size!==bytes.byteLength) return denied();
   const version=Number(req.headers.get("x-build"));
@@ -78,6 +79,7 @@ export class WiiPublisher {
     this.sql=ctx.storage.sql;
     ctx.blockConcurrencyWhile(async()=>{
       this.sql.exec("CREATE TABLE IF NOT EXISTS live (id INTEGER PRIMARY KEY, version INTEGER, sha TEXT, actor TEXT, run TEXT, digest TEXT, packet BLOB)");
+      this.sql.exec("CREATE TABLE IF NOT EXISTS packet_parts (product INTEGER, pos INTEGER, data BLOB NOT NULL, PRIMARY KEY(product,pos))");
       let pair=await ctx.storage.get("signing-material-v1");
       if(!pair) {
         const fresh=await crypto.subtle.generateKey({name:"ECDSA",namedCurve:"P-256"},true,["sign","verify"]);
@@ -99,12 +101,31 @@ export class WiiPublisher {
       const {version,digest}=read();
       return Response.json({version,digest,publicKey:this.pub},{headers:{"cache-control":"no-store"}});
     }
-    if(path==="/current" || path==="/game-current") {
-      const row=this.sql.exec("SELECT packet FROM live WHERE id="+id).toArray()[0];
-      return row?new Response(row.packet):new Response(null,{status:204});
+    // The first two rows contain the live releases. Rows 3 and 4 retain
+    // the most recent releases that a 1 MiB client can safely receive.
+    const packetFor=slot=>this.sql.exec("SELECT packet FROM live WHERE id="+slot).toArray()[0]?.packet;
+    if(path==="/current" || path==="/game-current" || path==="/small" || path==="/game-small") {
+      const small=path.endsWith("small");
+      const packet=small ? (packetFor(id+2) || packetFor(id)) : packetFor(id);
+      if(!packet || (small && packet.byteLength>LEGACY+8)) return new Response(null,{status:204});
+      if(packet.byteLength>8) return new Response(packet);
+      if(small || packet.byteLength!==8) return new Response(null,{status:204});
+      const parts=this.sql.exec("SELECT pos,data FROM packet_parts WHERE product=? ORDER BY pos",id).toArray();
+      const size=parts.reduce((n,row)=>n+row.data.byteLength,0);
+      if(size<=LEGACY+8 || size>MAX_PAYLOAD+8) return denied();
+      const bytes=new Uint8Array(size);
+      let next=0;
+      for(const row of parts) {
+        if(row.pos!==next || row.data.byteLength!==Math.min(PART,size-next)) return denied();
+        bytes.set(new Uint8Array(row.data),next);
+        next+=row.data.byteLength;
+      }
+      if(new Uint8Array(packet).some((b,i)=>bytes[i]!==b)) return denied();
+      return new Response(bytes);
     }
     if((path!=="/update" && path!=="/game-update") || req.method!=="POST") return denied();
     const data=new Uint8Array(await req.arrayBuffer());
+    if(data.length<65536 || data.length>MAX_PAYLOAD-64) return denied();
     const [v,sha,actor,run,digest]=["build","sha","actor","run","digest"].map(k=>req.headers.get("x-"+k));
     const version=Number(v);
     const valid=()=>{const last=read();return version===last.version+1 && (!last.run || BigInt(run)>BigInt(last.run));};
@@ -119,7 +140,20 @@ export class WiiPublisher {
     const packet=new Uint8Array(data.length+72);
     packet.set(prefix);packet.set(new Uint8Array(sig),8);packet.set(data,72);
     if(!valid()) return new Response("Publisher advanced",{status:409});
-    this.sql.exec("INSERT OR REPLACE INTO live VALUES ("+id+",?,?,?,?,?,?)",version,sha,actor,run,digest,packet.buffer);
+    // Only storage is paged. The client receives a single signed release.
+    const large=packet.length>LEGACY+8;
+    if(large && !game && !packetFor(3)) return new Response("Publish a compatible launcher first",{status:409});
+    this.ctx.storage.transactionSync(()=>{
+      const save=(slot,bytes)=>this.sql.exec("INSERT OR REPLACE INTO live VALUES ("+slot+",?,?,?,?,?,?)",version,sha,actor,run,digest,bytes);
+      this.sql.exec("DELETE FROM packet_parts WHERE product=?",id);
+      if(large) {
+        for(let pos=0;pos<packet.length;pos+=PART)
+          this.sql.exec("INSERT INTO packet_parts VALUES (?,?,?)",id,pos,packet.slice(pos,pos+PART).buffer);
+      } else {
+        save(id+2,packet.buffer);
+      }
+      save(id,large?packet.slice(0,8).buffer:packet.buffer);
+    });
     return new Response(packet);
   }
 }

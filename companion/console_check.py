@@ -4,6 +4,8 @@ import sys, os, socket, socketserver, struct, threading, secrets, tempfile
 import ipaddress, hmac, json, hashlib
 from volumes import verify_volume
 
+MAX_PAYLOAD = 4 * 1024 * 1024
+LEGACY_PAYLOAD = 1024 * 1024
 VERSION = 11
 PORT = 43281
 APP = "brawl-wii-check"
@@ -52,7 +54,7 @@ def key_for(base):
 
 def executable(assets):
     binary=(assets/"boot.dol").read_bytes()
-    if not 256<=len(binary)<=1048576-64:
+    if not 256<=len(binary)<=MAX_PAYLOAD-64:
         raise ValueError("Invalid Wii Check build")
     if getattr(sys,"frozen",False):
         signature=(assets/"boot.sig").read_bytes()
@@ -76,7 +78,7 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
             raise ValueError("Unsafe installation path")
     binary=executable(assets)
     license_text=(assets/"mbedtls-LICENSE.txt").read_bytes()
-    if not 256<=len(binary)<=1048576:
+    if not 256<=len(binary)<=MAX_PAYLOAD-64:
         raise ValueError("Invalid Wii Check build")
     folder.mkdir(parents=True,exist_ok=True)
     boot=folder/"boot.dol"
@@ -117,26 +119,28 @@ def response(packet,key,dol,save,game=None):
         raise ValueError("Unpaired request")
     kind,version,nonce,count,capture,restore,errors=struct.unpack(">4sI8s4I",packet[:32])
     offered,dol=dol if isinstance(dol,tuple) else (VERSION,dol)
-    if kind==b"BWG1":
+    if kind in (b"BWG1",b"BWG3"):
         if any((count,capture,restore,errors)) or version>0x7fffffff:
             raise ValueError("Invalid game request")
         offered,dol=0,b""
         if game:
-            if game[:4]!=b"BWG1" or not 328<=len(game)<=1048584:
+            if game[:4]!=b"BWG1" or not 328<=len(game)<=MAX_PAYLOAD+8:
                 raise ValueError("Invalid game package")
             offered=int.from_bytes(game[4:8],"big")
             if not 1<=offered<=0x7fffffff:
                 raise ValueError("Invalid game version")
             dol=game[8:]
-    elif kind not in (b"BWL1",b"BWU1") or not 1<=version<=0x7fffffff:
+    elif kind not in (b"BWL1",b"BWU1",b"BWL3",b"BWU2") or not 1<=version<=0x7fffffff:
         raise ValueError("Unsupported client")
-    if kind==b"BWL1":
+    if kind in (b"BWL1",b"BWL3"):
         if count>120 or errors>1:
             raise ValueError("Invalid metrics")
         save(dict(build=version,count=count,saveTicks=capture,restoreTicks=restore,failures=errors))
     payload=dol if version<offered else b""
-    if len(payload)>1048576:
+    if len(payload)>MAX_PAYLOAD:
         raise ValueError("Build too large")
+    if len(payload)>LEGACY_PAYLOAD and kind in (b"BWG1",b"BWU1",b"BWL1"):
+        offered,payload=version,b""
     result=struct.pack(">4sI8sI",b"BWR1",offered,nonce,len(payload))+payload
     return result+hmac.digest(key,result,"sha256")
 
@@ -155,7 +159,12 @@ class Handler(socketserver.StreamRequestHandler):
             # migration first even when the PC already cached a newer build.
             if packet[:4] in (b"BWL1",b"BWU1") and int.from_bytes(packet[4:8],"big")<11:
                 checker=(VERSION,self.server.binary)
-            reply=response(packet,self.server.key,checker,save,self.server.game)
+            elif packet[:4] in (b"BWL1",b"BWU1") and len(checker[1])>LEGACY_PAYLOAD:
+                checker=getattr(self.server,"small_checker",checker)
+            game=self.server.game
+            if packet[:4]==b"BWG1" and game and len(game)>LEGACY_PAYLOAD+8:
+                game=getattr(self.server,"small_game",game)
+            reply=response(packet,self.server.key,checker,save,game)
             self.wfile.write(reply)
             activity=getattr(self.server,"activity",None)
             if activity:
@@ -169,7 +178,7 @@ def serve(ip,report,base=BASE,assets=ASSETS):
     key=key_for(base)
     binary=executable(assets)
     signature=(assets/"boot.sig").read_bytes()
-    if len(signature)!=64 or not 256<=len(binary)<=1048576-64:
+    if len(signature)!=64 or not 256<=len(binary)<=MAX_PAYLOAD-64:
         raise ValueError("Invalid signed build")
     server=socketserver.TCPServer((ip,PORT),Handler)
     server.key=key

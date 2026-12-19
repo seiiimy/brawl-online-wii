@@ -18,8 +18,6 @@ typedef int s32;
 
 typedef struct { void *base; u32 len; } IOVec;
 
-#define IOS_Ioctlv  ((s32 (*)(s32, u32, u32, u32, IOVec *))0x80213090)
-#define OSReport    ((void (*)(const char *, ...))0x801d8600)
 #define OSFatal     ((void (*)(const u32 *, const u32 *, const char *))0x801db7e8)
 #define HeapAlloc   ((void *(*)(u32, u32))0x800249e4)   /* gfHeapManager::alloc(HeapType, size) */
 #define NotifyInsert ((void (*)(void *))0x803d80c4)     /* pdm media-insert notification */
@@ -34,208 +32,177 @@ typedef struct { void *base; u32 len; } IOVec;
 #define SD_CACHED  (*(volatile u8 *)0x80599698)
 
 #define UMS_BASE (('U' << 24) | ('M' << 16) | ('S' << 8))
-#define UMS_INIT        (UMS_BASE + 0x1)
 #define UMS_GET_CAP     (UMS_BASE + 0x2)
 #define UMS_READ        (UMS_BASE + 0x3)
-#define UMS_WRITE       (UMS_BASE + 0x4)
 
 #define SECT 512
-#define BOUNCE_SECT 8    /* v40: 4 KiB per UMS read = d2x MAX_TRANSFER_SIZE (Seimy R50) */
+#define BOUNCE_SECT 8
+#define PAGE (BOUNCE_SECT*SECT)
+#define CACHE 16
+
+/* IOS may translate the vectors in-place. Use a dedicated MEM2 cache
+ * line for each argument, one for vectors, and complete physical pages
+ * for data so no DMA request straddles a 4 KiB boundary. */
+typedef struct {
+    u8 data[PAGE];
+    u8 saved[CACHE][SECT];
+    u32 args[16];
+    IOVec vec[4];
+    u32 tags[CACHE];
+} Workspace;
 
 
 static s32 g_fd = -1;
-static const u32 g_white = 0xffffffff, g_red = 0xff0000ff;
-static char g_msg[64];
+static const u32 white = 0xffffffff, red = 0xff0000ff;
+static u32 g_base, g_sectors, g_seen_clean;
+static Workspace *ws;
+#define g_arg (ws->args)
+#define g_vec (ws->vec)
 
-/* v38: on real Wiis a failure here used to end as a black screen or the 800264EC crash with
- * nothing to read. Show the reason on the TV instead (Brawl's OSFatal, as Seimy's diagnostic
- * builds did): "BO USB <what> <a> <b> <c>" in hex. */
-static void hex8(char *o, u32 v)
-{
-    int i;
-    for (i = 7; i >= 0; i--, v >>= 4)
-        o[i] = "0123456789ABCDEF"[v & 15];
-}
-static void fatal(const char *what, u32 a, u32 b, u32 c)
-{
-    char *o = g_msg;
-    const char *s = "BO USB ";
-    while (*s)
-        *o++ = *s++;
-    while (*what)
-        *o++ = *what++;
-    hex8(o + 1, a);
-    hex8(o + 10, b);
-    hex8(o + 19, c);
-    o[0] = o[9] = o[18] = ' ';
-    o[27] = 0;
-    OSFatal(&g_white, &g_red, g_msg);
-}
-/* about 5 ms on the time base (243 MHz bus / 4) */
-static void pause5ms(void)
-{
-    u32 s, n;
-    __asm__ volatile("mftb %0" : "=r"(s));
-    do
-        __asm__ volatile("mftb %0" : "=r"(n));
-    while (n - s < 303750);
-}
-static u32 g_base;          /* first sector of the FAT32 volume: Brawl's PrFILE2 sees the volume itself */
-static u32 g_seen_clean;   /* saw the zeroed driver state once (guards against pre-boot garbage) */
-static u32 g_sectors;
-static u8 *g_bounce;
-static u32 g_arg[16] __attribute__((aligned(32)));  /* [0]=sector size, [8]=lba, [12]=count */
-static IOVec g_vec[3] __attribute__((aligned(32)));
+static volatile s32 result;
 
-static void dc_flush(void *p, u32 n)
+static char message[] = "\n\n\n\n    BO USB ?";
+
+static __attribute__((noreturn,noinline)) void fail(char phase)
 {
-    u32 a = (u32)p & ~31u, e = (u32)p + n;
-    for (; a < e; a += 32) __asm__ volatile("dcbf 0,%0" ::"r"(a));
-    __asm__ volatile("sync");
-}
-static void dc_inval(void *p, u32 n)
-{
-    u32 a = (u32)p & ~31u, e = (u32)p + n;
-    for (; a < e; a += 32) __asm__ volatile("dcbi 0,%0" ::"r"(a));
-    __asm__ volatile("sync");
-}
-static void copy(u8 *d, const u8 *s, u32 n)
-{
-    while (n--) *d++ = *s++;
+    message[15] = phase;
+    const u32 bg = phase=='P' ? 0x800080ff : red;
+    OSFatal(&white, &bg, message);
+    for (;;) {}
 }
 
-static s32 get_cap(void)
+/* RSBE01 SDK: DVDPause is inlined at 801fb210. Set the same two flags
+ * under the same interrupt lock. DVDResume starts the waiting queue again.
+ * If the last command drains with an empty queue, stateReady clears
+ * executing without setting PausingFlag. Wait on executing itself. */
+#define Disable ((u32 (*)(void))0x801dcf10)
+#define Restore ((void (*)(u32))0x801dcf38)
+#define Resume ((void (*)(void))0x801fad44)
+#define SleepTicks ((void (*)(unsigned long long))0x801e1a80)
+#define Async ((s32 (*)(s32,u32,u32,u32,IOVec *,void (*)(s32,void *),void *))0x80212fac)
+#define PENDING (-2147483647)
+#define LED (*(volatile u32 *)0xcd0000c0)
+static u32 now(void)
 {
-    g_arg[0] = 0;
-    g_vec[0].base = &g_arg[0];
-    g_vec[0].len = 4;
-    return IOS_Ioctlv(g_fd, UMS_GET_CAP, 0, 1, g_vec);
+    u32 ticks;
+    __asm__ volatile("mftb %0" : "=r"(ticks));
+    return ticks;
+}
+static void completed(s32 status, void *context)
+{
+    (void)context;
+    result = status;
 }
 
-static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done);
-static int usb_open(void)
+static s32 request(u32 op, u32 inputs)
 {
-    s32 fd, n;
-    if (g_fd >= 0)
-        return 0;
-    /* d2x cIOS refuses IOS_Open("/dev/usb2") while a game runs. The patched loader leaves its
-     * UMS fd open (UMS_INIT already sent) and hands it over at 0x80002FF0: "USB2", fd. */
-    fd = *(volatile s32 *)0x80002FF4;
-    if (*(volatile u32 *)0x80002FF0 != 0x55534232 || fd < 0 || fd > 31)
-        fatal("no USB from loader", *(volatile u32 *)0x80002FF0, fd, 0);
+    volatile u32 *dvd;
+    u32 start = now(), enabled = Disable();
+    __asm__ volatile("addi %0,13,-0x3b1c" : "=r"(dvd));
+    if (!enabled || dvd[0]) {
+        Restore(enabled);
+        fail('I');
+    }
+    dvd[0] = 1;
+    if (!dvd[35]) dvd[1] = 1;
+    Restore(enabled);
+    while (dvd[35]) {
+        if (now()-start >= 607500000u) fail('D');
+        SleepTicks(60750);
+    }
+    LED |= 32;
+    result = PENDING;
+    start = now();
+    s32 r = Async(g_fd, op, inputs, 1, g_vec, completed, 0);
+    if (!r) {
+        while ((r = result) == PENDING) {
+            u32 elapsed = now()-start;
+            /* No cancellation primitive. Never resubmit an outstanding
+             * transfer or return its DMA buffer to the game on timeout. */
+            if (elapsed >= 607500000u) fail(inputs ? 'R' : 'C');
+            if (elapsed > 12000) SleepTicks(12000);
+        }
+    }
+    LED &= ~32u;
+    Resume();
+    return r;
+}
+
+static const u8 *read_blocks(u32 lba, u32 n)
+{
+    u32 tries, slot=(lba^(lba>>5))&(CACHE-1);
+    u8 *p=ws->data;
+
+    if (n==1 && lba) {
+        p=ws->saved[slot];
+        if (ws->tags[slot]==lba) return p;
+    }
+    for (tries=0; tries<32; ++tries) {
+        if (tries) SleepTicks(303750);
+        /* IOS translates vector addresses in place. Rebuild on every try.
+         * Separate the input words onto distinct cache lines. The SDK
+         * flushes the vectors and invalidates output before callback. */
+        g_arg[8]=lba; g_arg[0]=n;
+        g_vec[0]=(IOVec){g_arg+8,4};
+        g_vec[1]=(IOVec){g_arg,4};
+        g_vec[2]=(IOVec){p,n*SECT};
+
+        if (!request(UMS_READ,2)) {
+            if (n==1 && lba) ws->tags[slot]=lba;
+            return p;
+        }
+    }
+    fail('E');
+}
+
+static u32 le32(const u8 *p)
+{
+    return p[0] | p[1]<<8 | p[2]<<16 | (u32)p[3]<<24;
+}
+static void usb_open(void)
+{
+    if (g_fd >= 0) return;
+    s32 fd = *(volatile s32 *)0x80002ff4;
+    if (*(volatile u32 *)0x80002ff0 != 0x55534232 || (u32)fd > 31)
+        fail('F');
     g_fd = fd;
-    n = get_cap();
-    if (n <= 0 || g_arg[0] != SECT)
-        fatal("capacity", fd, n, g_arg[0]);
-    g_sectors = (u32)n;
-    if (!g_bounce) {
-        static const u8 heaps[] = {6, 5, 0x2d, 1};   /* Network, Sound, GameGlobal, SystemFW */
-        u32 i;
-        u8 *p = 0;
-        for (i = 0; i < sizeof(heaps); i++) {
-            p = (u8 *)HeapAlloc(heaps[i], BOUNCE_SECT * SECT + 32);
-            if (p && ((u32)p >> 28) == 9)              /* MEM2: the cIOS DMAs straight into it */
-                break;
+    static const u8 heaps[] = {6,5,0x2d,1};
+    u32 i;
+    for (i=0; i<sizeof heaps; ++i) {
+        const u32 size=sizeof(Workspace)+PAGE-1;
+        u32 p = (u32)HeapAlloc(heaps[i],size);
+        if (p >= 0x90000000 && p <= 0x94000000-size) {
+            ws = (Workspace *)((p+PAGE-1)&~(PAGE-1));
+            break;
         }
-        g_bounce = (u8 *)(((u32)p + 31) & ~31u);
     }
-    /* Real Wiis crashed at 800264EC with Project+ on USB: PrFILE2 did not mount the drive through
-     * its partition table (Seimy's hardware tests read common2.pac only once the driver exposed
-     * the FAT32 volume directly). Find the first FAT32 partition here and present that volume;
-     * a drive without a partition table (boot sector at 0, "FAT3" at 82) stays at 0. */
-    if (g_bounce && !g_base) {
-        u8 *b = g_bounce + (BOUNCE_SECT - 1) * SECT, *e;
-        u32 i;
-        if (xfer(0, b, 0, 1, 0) != 0) {
-            g_fd = -1;
-            return -1;
-        }
-        for (i = 0, e = b + 446; i < 4 && !(b[82] == 'F' && b[85] == '3'); i++, e += 16)
-            if (e[4] == 0x0B || e[4] == 0x0C) {
-                g_base = e[8] | e[9] << 8 | e[10] << 16 | (u32)e[11] << 24;
-                g_sectors = e[12] | e[13] << 8 | e[14] << 16 | (u32)e[15] << 24;
-                break;
+    if (!ws) fail('M');
+    for (i=0; i<CACHE; ++i) ws->tags[i]=0;
+    g_vec[0]=(IOVec){g_arg,4};
+    s32 cap = request(UMS_GET_CAP,0);
+    if (cap <= 0 || g_arg[0] != SECT) fail('V');
+    g_sectors = cap;
+    /* libfat can mount FAT32 even with a stale MBR type byte or no
+     * partition table. Probe the BPB instead. Sector zero stays in
+     * ws->data while nonzero LBAs use the single-sector cache. */
+    const u8 *b=read_blocks(0,1);
+    u32 base=0, count=g_sectors;
+    for (i=446;;i+=16) {
+        if (base<g_sectors && count-1<=g_sectors-base) {
+            const u8 *p=base ? read_blocks(base,1) : b;
+            u32 n=le32(p+32);
+            if (*(const u16*)(p+510)==0x55aa && !p[11] && p[12]==2 &&
+                p[13] && !p[17] && !p[18] && !*(const u16*)(p+22) &&
+                n>=65525 && n<=count) {
+                g_base=base;
+                g_sectors=n<g_sectors-base ? n : g_sectors-base;
+                return;
             }
-    }
-    /* v40: three slot-light blinks when the in-game driver has the USB: proves the driver ran
-     * and the light is visible before any read can hang. */
-    for (n = 0; n < 6; n++) {
-        *(volatile u32 *)0xCD0000C0 ^= 0x20;
-        for (fd = 0; fd < 60; fd++)
-            pause5ms();
-    }
-    return 0;
-}
-
-static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
-{
-    u32 ok = 0;
-    if (done)
-        *done = 0;
-    if (usb_open() != 0 || !g_bounce)
-        return 0x15;
-    while (ok < num) {
-        u32 n = num - ok;
-        s32 r;
-        if (n > BOUNCE_SECT)
-            n = BOUNCE_SECT;
-        g_arg[8] = g_base + block + ok;
-        g_arg[12] = n;
-        g_vec[0].base = &g_arg[8];
-        g_vec[0].len = 4;
-        g_vec[1].base = &g_arg[12];
-        g_vec[1].len = 4;
-        g_vec[2].base = g_bounce;
-        g_vec[2].len = n * SECT;
-        /* d2x's ehcmodule answers UMS_READ/WRITE_SECTORS with !USBStorage_*_Sectors(): 0 on
-         * success, 1 on a failed transfer (source/ehci-module/loop.c), negative only for IPC
-         * errors. Until v31 only r < 0 counted as an error, so a failed read (likelier while
-         * the cIOS streams Brawl from the same drive) was used as data: Project+ missed its
-         * common2.pac and Brawl crashed at 800264EC. Any nonzero result fails; reads are
-         * retried twice with the vectors rebuilt; writes are never retried. */
-        if (write && block + ok == 0) {    /* never rewrite the volume boot sector */
-            ok++;
-            continue;
         }
-        {
-            /* d2x can fail a read while it also streams Brawl from the same drive: up to 32
-             * tries, 5 ms apart, then the reason on screen (a failed read used to leave
-             * Project+ waiting on a black screen). */
-            u32 tries = 0;
-            do {
-                if (tries)
-                    pause5ms();
-                g_arg[8] = g_base + block + ok;
-                g_arg[12] = n;
-                g_vec[0].base = &g_arg[8];
-                g_vec[0].len = 4;
-                g_vec[1].base = &g_arg[12];
-                g_vec[1].len = 4;
-                g_vec[2].base = g_bounce;
-                g_vec[2].len = n * SECT;
-                dc_flush(g_bounce, n * SECT);
-                /* v39: the disc slot light is on exactly while a USB read is inside IOS
-                 * (Broadway GPIO out, bit 5). On a black screen: solid = IOS never answered,
-                 * flicker = still loading, never lit = driver not used, dark after flicker =
-                 * reads done and the hang is elsewhere. */
-                *(volatile u32 *)0xCD0000C0 |= 0x20;
-                r = IOS_Ioctlv(g_fd, UMS_READ, 2, 1, g_vec);
-                *(volatile u32 *)0xCD0000C0 &= ~0x20u;
-                dc_inval(g_bounce, n * SECT);
-            } while (r != 0 && ++tries < 32);
-        }
-        if (r != 0)
-            fatal("read error", (u32)r, g_base + block + ok, n);
-        if (!write) {
-            if (block + ok == 0 && g_base)  /* the volume's hidden sectors: 0 as seen by PrFILE2 */
-                g_bounce[28] = g_bounce[29] = g_bounce[30] = g_bounce[31] = 0;
-            copy(buf + ok * SECT, g_bounce, n * SECT);
-        }
-        ok += n;
+        if (i==510) fail('P');
+        base=le32(b+i+8);
+        count=le32(b+i+12);
     }
-    if (done)
-        *done = ok;
-    return 0;
 }
 
 /* ---- PrFILE2 driver entry points (return 0 on success) ---- */
@@ -261,8 +228,7 @@ static int drv_mount(void *p_disk)
     if (!p_disk)
         return 1;
     SD_REMOVED = 0;
-    if (usb_open() != 0)
-        return 0x15;
+    usb_open();
     SD_FLAGS |= 2;
     return 0;
 }
@@ -282,7 +248,22 @@ static int drv_read(void *p_disk, u8 *buf, u32 block, u32 num, u32 *done)
 {
     if (!p_disk || !buf || !done)
         return 1;
-    return xfer(0, buf, block, num, done);
+    *done = 0;
+    usb_open();
+    if (block >= g_sectors || num > g_sectors-block) return 0x15;
+    while (num) {
+        u32 n = num > BOUNCE_SECT ? BOUNCE_SECT : num;
+        const u8 *p=read_blocks(g_base+block,n);
+        for (u32 i=0; i<n*SECT; ++i) buf[i]=p[i];
+        if (!block && g_base) {
+            buf[28]=buf[29]=buf[30]=buf[31]=0;
+        }
+        buf+=n*SECT;
+        *done += n;
+        block += n;
+        num -= n;
+    }
+    return 0;
 }
 /* v37: the USB is read-only inside the game. PrFILE2 writes a directory sector each time
  * Project+ opens a file (last-access dates: pf/system, pf/plugins, pf/menu...). On Seimy's Wii a
@@ -302,8 +283,7 @@ static int drv_info(void *p_disk, u8 *info)
 {
     if (!p_disk || !info)
         return 1;
-    if (usb_open() != 0)
-        return 0x15;
+    usb_open();
     *(u32 *)(info + 0x0) = g_sectors;   /* total sectors */
     *(u16 *)(info + 0x4) = 0;           /* cylinders */
     info[6] = 0;                        /* heads */
@@ -318,14 +298,11 @@ static int drv_info(void *p_disk, u8 *info)
 void usbfs_install(void)
 {
     volatile u32 *tbl = (volatile u32 *)0x8041f3b8;
-    tbl[0] = (u32)drv_init;
-    tbl[1] = (u32)drv_finalize;
-    tbl[2] = (u32)drv_mount;
-    tbl[3] = (u32)drv_unmount;
-    tbl[4] = (u32)drv_format;
-    tbl[5] = (u32)drv_read;
-    tbl[6] = (u32)drv_write;
-    tbl[7] = (u32)drv_info;
+    static const u32 funcs[] = {
+        (u32)drv_init, (u32)drv_finalize, (u32)drv_mount, (u32)drv_unmount,
+        (u32)drv_format, (u32)drv_read, (u32)drv_write, (u32)drv_info
+    };
+    for (u32 n=0; n<8; ++n) tbl[n]=funcs[n];
     if (!(SD_FLAGS & 1) && !SD_PDISK) {
         g_seen_clean = 1;
         return;

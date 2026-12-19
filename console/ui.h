@@ -131,7 +131,9 @@ static void draw(const char* action,bool done=false) {
     initPalette();
     memset(gray,Page,sizeof gray);
     char version[40];
-#if defined(START_TEST) && defined(MANUAL_START)
+#if defined(BO_PREVIEW)
+    snprintf(version,sizeof version,"Wii Preview 2");
+#elif defined(START_TEST) && defined(MANUAL_START)
     snprintf(version,sizeof version,"v%u LAB",Build);
 #else
     snprintf(version,sizeof version,"v%u",Build);

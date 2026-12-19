@@ -47,6 +47,14 @@ static bool save(Mode m) {
 }
 static bool usbOrigin(const char *arg) {
     if(!arg) return false;
+#ifdef BO_MEDIA_LAB
+#ifdef BO_PREVIEW
+    if(!strcasecmp(arg,"usb:/apps/bo-preview/boot.dol") ||
+       !strcasecmp(arg,"usb1:/apps/bo-preview/boot.dol")) return true;
+#endif
+    if(!strcasecmp(arg,"usb:/apps/bo-verify/boot.dol") ||
+       !strcasecmp(arg,"usb1:/apps/bo-verify/boot.dol")) return true;
+#endif
     return !strcasecmp(arg,"usb:/apps/brawl-wii-check/boot.dol") ||
            !strcasecmp(arg,"usb1:/apps/brawl-wii-check/boot.dol");
 }

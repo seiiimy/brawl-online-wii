@@ -1,14 +1,14 @@
 """Signed Wii releases. GitHub authentication stays in the local GitHub CLI."""
 from pathlib import Path
 import ctypes, hashlib, json, os, subprocess, sys
-from console_check import BASE, VERSION, atomic
+from console_check import BASE, VERSION, atomic, MAX_PAYLOAD, LEGACY_PAYLOAD
 
 PIN=bytes.fromhex("dee4d2abf0f5630111a2abfe76985765acc258d3c8113c362f2b0da0b377124c721819982eb084a283923cffe267a0966350d2c155fe4eb0836dd0bb8f0531ba")
 HOSTED=bytes.fromhex("355ece57aa47246720708a3d5303e36c3e65d248e18aa982152195f22ec2eb3ecc0a264fb77c537ba58b6b63cf84299e09fed54dcfdf06fa3f36bff24e829d1d")
 REPO="repos/seiiimy/brawl-online-wii/releases"
 CHANNEL="wii-321-"
 NAMES={b"BWC1":"checker.bwc",b"BWG1":"game.bwg"}
-MAX=1048584
+MAX=MAX_PAYLOAD+8
 
 def verify(data,kind):
     if not 328<=len(data)<=MAX or data[:4]!=kind or kind not in NAMES:
@@ -64,7 +64,9 @@ def refresh(server,allow_game,base=BASE,source=None,online=True):
         target=base/name
         best=VERSION if kind==b"BWC1" else 0
         chosen=None
-        for path in (target,Path(getattr(sys,"_MEIPASS",source))/name,source/name,None):
+        bridge=base/("small-"+name)
+        small=None
+        for path in (target,bridge,Path(getattr(sys,"_MEIPASS",source))/name,source/name,None):
             try:
                 if path is None:
                     a=assets.get(name)
@@ -75,10 +77,19 @@ def refresh(server,allow_game,base=BASE,source=None,online=True):
                     if not path.is_file() or path.stat().st_size>MAX: continue
                     data=path.read_bytes()
                 v=verify(data,kind)
+                if len(data)<=LEGACY_PAYLOAD+8 and (small is None or v>small[0]):
+                    small=(v,data)
                 if v>best:
                     best,chosen=v,data
             except (OSError,subprocess.SubprocessError,ValueError,KeyError):
                 messages.append("Skipped unreadable or invalid "+name)
+        if small:
+            version,packet=small
+            if chosen and len(chosen)>LEGACY_PAYLOAD+8 and (not bridge.exists() or
+                    bridge.stat().st_size!=len(packet) or bridge.read_bytes()!=packet):
+                atomic(bridge,packet)
+            if kind==b"BWC1": server.small_checker=(version,packet[8:])
+            else: server.small_game=packet
         if chosen:
             if not target.exists() or target.stat().st_size!=len(chosen) or target.read_bytes()!=chosen:
                 atomic(target,chosen)

@@ -8,7 +8,7 @@ root = Path(__file__).parent
 direct = (root / "direct.h").read_text(encoding="utf8")
 body = direct[direct.index("    if(len>wire::Max)"):direct.index("    stage=0;")]
 main = (root / "main.cpp").read_text(encoding="utf8")
-transfer = main[main.index("static bool transfer("):main.index('#include "game.h"')]
+transfer = main[main.index("static bool transfer("):main.index('static bool usbAsSd=')]
 source = r"""
 #include <cassert>
 #include <cstdio>
@@ -24,7 +24,7 @@ unsigned draws=0, transferred=0, failAt=0;
 static void DCFlushRange(void*,int){++draws;}
 #include "ui.h"
 namespace wire {
-constexpr unsigned Max=131072;
+constexpr unsigned Max=4*1024*1024;
 bool valid(Byte*,Byte*,unsigned n){return !corrupt && n+12==transferred;}
 }
 Byte reply[wire::Max+52],channel[32];
@@ -35,7 +35,7 @@ int br_sslio_read_all(int*,Byte* dst,unsigned n){
     transferred+=n;
     return 0;
 }
-bool receiveBody(unsigned len,const char *msg="BWU1"){
+bool receiveBody(unsigned len,const char *msg="BWU2"){
     transferred=draws=0;
 """ + body + r"""
     return true;
@@ -79,13 +79,13 @@ static void exercise(unsigned seconds){
         switch(cycles%6){
         case 0: break;
         case 1: failAt=1+next()%(size/2);packet=1+next()%(size/4);break;
-        case 2: tick=8000;packet=1+next()%(size/2);break;
+        case 2: tick=16000;packet=1+next()%(size/2);break;
         case 3: corrupt=true;break;
         case 4: failAt=32768;size=32769+next()%64000;break;
         case 5: break;
         }
         bool pc=cycles%6<3;
-        bool ok=pc?transfer(1,reply,size,false,true):receiveBody(size,"BWG1");
+        bool ok=pc?transfer(1,reply,size,false,true):receiveBody(size,"BWG3");
         assert(ok==(cycles%6==0 || cycles%6==5));
         assert(draws<=21 && ui::percent==-1);
         if(ok) ++completed; else ++interrupted;
@@ -108,13 +108,16 @@ static void exercise(unsigned seconds){
 int main(int argc,char** argv){
     static unsigned frame[640*480/2];
     ui::target=frame; ui::stride=640; ui::height=480;
-    assert(!ui::refresh && !ui::verified && !ui::diag[0] && !*ui::autoInfo);
+    assert(!ui::usbAutoMiss && !ui::refresh && !ui::verified && !ui::diag[0] && !*ui::autoInfo);
     ui::nav.visible=true;
     for(bool& enabled:ui::nav.enabled) enabled=true;
     for(int i=0;i<ui::PageCount;i++) {
         ui::nav.focus=i;
+        ui::nav.advanced=i>=ui::Summary;
         ui::draw("Review game files",true);
-        assert(ui::gray[105+i*43][32]==ui::Mint+35);
+        if(i==ui::Play) assert(ui::gray[120][100]==ui::Mint+26);
+        else if(i<ui::Summary) assert(ui::gray[i==ui::Sources?242:294][100]==ui::Mint+25);
+        else assert(ui::gray[135+(i-ui::Summary)*39][100]==ui::Mint);
     }
     ui::nav={}; draws=0;
     ui::note(false,"Online");
@@ -132,7 +135,7 @@ int main(int argc,char** argv){
     assert(receiveBody(0) && !draws);
     assert(!receiveBody(wire::Max+1) && !transferred);
     assert(receiveBody(32768) && transferred==32800 && draws==3);
-    assert(receiveBody(wire::Max,"BWG1") && draws>1 && draws<=21);
+    assert(receiveBody(wire::Max,"BWG3") && draws>1 && draws<=21);
     assert(receiveBody(1024,"BWM1") && !draws);
     failAt=32768;
     assert(!receiveBody(80000) && transferred==32768 && ui::percent==-1);
@@ -140,6 +143,9 @@ int main(int argc,char** argv){
     assert(!transfer(1,reply,80000,false,true) && draws==2 && ui::percent==-1);
     transferred=draws=failAt=0;
     assert(transfer(1,reply,80000,false,true) && transferred==80000 && draws==4);
+    transferred=draws=0; tick=1000; packet=32768;
+    assert(transfer(1,reply,wire::Max,false,true) && transferred==wire::Max);
+    tick=0;
     ui::allowDetails=ui::details=true;
     ui::draw("Auto",true);
     assert(ui::gray[365][200]!=ui::Mint);
@@ -161,7 +167,8 @@ with tempfile.TemporaryDirectory() as tmp:
         atlas.write_bytes(args.atlas.read_bytes())
     else:
         atlas.write_text("unsigned char glyphs[190][751]={},pixels[96*96*4]={};",encoding="utf8")
-    (d/"ui.h").write_bytes((root/"ui.h").read_bytes())
+    for name in ("ui.h","navigation.h"):
+        (d/name).write_bytes((root/name).read_bytes())
     (d/"download.cpp").write_text(source,encoding="utf8")
     subprocess.run([*args.compiler,"-std=c++17","-O2","-Wall","-Werror","download.cpp",
                     "-o","download.exe"],check=True,cwd=d)

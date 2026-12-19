@@ -230,6 +230,9 @@ static void resolve(bool usbAsSd,bool cardMoved,bool imageOk,bool disc,Method me
         if(!sdMount || !isFile(here)) plan.issue="Project+ is on USB. Copy the Project+ folder to the SD card on a PC.";
     }
 }
+#ifndef START_HOST_TEST
+#include "online_codes.h"
+#endif
 // Libogc's __argv layout (gctypes/ogc/system.h): magic, commandLine, length, argc, argv, endARGV.
 // boot(): run Project+'s loader.dol for Start. boot(self): restart this app's own boot.dol after
 // a self-update (argv[0] only), so the player never has to exit and reopen it.
@@ -238,6 +241,12 @@ static void boot(const char *self=nullptr) {
     if(!self && plan.issue) return;
     if(!self) plan.issue=readIssue(plan.loader,plan.gct,plan.pac);
     if(!self && plan.issue) return;
+#ifndef START_HOST_TEST
+    if(!self && !onlineCodes(plan)) {
+        if(!plan.issue) plan.issue="Check Project+ gc.txt and space for Online codes.";
+        return;
+    }
+#endif
     static u8 *const execute=(u8*)0x92000000,*const booter=(u8*)0x93000000,*const args=(u8*)0x93200000;
     // Hash before the load: reading the file again afterwards goes through libfat buffers in MEM2
     // and could overwrite the copy at 0x92000000.

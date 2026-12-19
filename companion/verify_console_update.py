@@ -109,7 +109,7 @@ def main():
         assert (build==c.VERSION if case=="restart" else build<c.VERSION), (case,log)
         if args.no_reports:
             assert len(requests)==1 and int.from_bytes(requests[0][4:8],"big")==build
-            assert len(requests)==1 and requests[0][:4]==b"BWU1" and requests[0][16:32]==bytes(16)
+            assert len(requests)==1 and requests[0][:4] in (b"BWU1",b"BWU2") and requests[0][16:32]==bytes(16)
             assert not reports and not (out/"pc/latest.json").exists()
         elif server:
             assert len(reports)==seen+1

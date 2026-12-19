@@ -79,12 +79,12 @@ Identity id;
 #endif
 // Exercise real UDP and input correction with an independent test state.
 // This does not use or modify fighter simulation or Brawl saves.
-#ifndef WII_SPARSE_AUDIT
+#if !defined(WII_SPARSE_AUDIT) && !defined(WII_PLAYER)
 Play probe;
 #endif
 Prediction gameplayPrediction;
 unsigned gameplayHints,changed,misses;
-#ifndef WII_SPARSE_AUDIT
+#if !defined(WII_SPARSE_AUDIT) && !defined(WII_PLAYER)
 unsigned value,expected,saves[7],frame,hints;
 bool save(void*,int slot,int) { saves[slot]=value; return true; }
 bool load(void*,int slot,int) { value=saves[slot]; return true; }
@@ -94,7 +94,7 @@ bool step(void*,int,const unsigned char* a,const unsigned char* b,bool) {
 #endif
 void hint(int f,unsigned seq,const unsigned char* p) {
     if(cfg.version>=19 && f>=0 && gameplayPrediction.suggest(f,seq,p)) ++gameplayHints;
-#ifndef WII_SPARSE_AUDIT
+#if !defined(WII_SPARSE_AUDIT) && !defined(WII_PLAYER)
     if(cfg.version>=11 && cfg.version<19 && f>=601 && gameplayPrediction.suggest(f-601,seq,p))
         ++gameplayHints;
     if(cfg.version<19 && probe.link && f>=0 && f<600 && p[63]==1-cfg.seat &&
@@ -334,9 +334,10 @@ static bool validRange(unsigned addr,unsigned n) {
     return !(addr&3) && ((addr>=0x80004000 && addr<=0x81800000-n) ||
                          (addr>=0x90000000 && addr<=0x93400000-n));
 }
+unsigned char* journalStorage(unsigned);
+#ifndef WII_PLAYER
 // Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
 // restore operations target the private mirror, never live game memory.
-unsigned char* journalStorage(unsigned);
 // Sample one window every 300 ticks. Only the dedicated correction
 // build can restore a frame. End the allocation with each window.
 #ifdef WII_SPARSE_AUDIT
@@ -488,6 +489,7 @@ static bool auditJournal(unsigned tick) {
         OSReport("[BO-Wii] journal windows=%u blocks=%u peakTicks=%u\n",windows,changes,peak);
     return true;
 }
+#endif
 static bool syncGame(unsigned frameNo) {
     unsigned app=*(volatile unsigned*)0x8059ffac;
     unsigned stage=*(volatile unsigned*)0x80b8a428;
@@ -772,7 +774,7 @@ static bool applyStart() {
     OSReport("[BO-Wii] applied host sync tasks=%u reordered=%u\n",tasks.seen,tasks.changed);
     return true;
 }
-void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
+void inspectSetup(const unsigned char* mm,const unsigned char* rules,unsigned persistent) {
     if(!mm || !rules || mm[0x13] || rules[5]==2) return;
     const unsigned char* pads=(const unsigned char*)0x805b7480;
     unsigned char key[133];
@@ -815,11 +817,10 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules) {
         memcpy(values+size,suffix,5);
         auto hash=XXH3_64bits(buffer,133+size+5);
         if(!room.barrier.local.atS) {
-            unsigned persistent=*(volatile unsigned*)0x901812b4;
             OSReport("[BO-Wii] frame one persistent=%u\n",persistent);
             bool host=room.match.host;
-            if(host && persistent>1) room.haveStart=captureStart();
-            if(persistent>1 && (!host || room.haveStart) &&
+            if(host) room.haveStart=captureStart();
+            if((!host || room.haveStart) &&
                room.barrier.enter(unsigned(hash>>32),unsigned(hash),host)) {
                 unsigned start,now;
                 asm volatile("mftb %0":"=r"(start));
@@ -989,7 +990,12 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     if(desktop && mm && room.barrier.countdown) return;
     if(desktop && (!room.barrier.countdown || game<120)) {
         if(game==1 && last!=1) {
-            inspectSetup(mm,rules);
+            // During scene loading the game reports frame 1 before the
+            // stage exists, then restarts at 1 after construction. Leave
+            // last untouched so the real frame can enter the barrier.
+            unsigned persistent=*(volatile unsigned*)0x901812b4;
+            if(persistent<=1) return;
+            inspectSetup(mm,rules,persistent);
 #ifdef WII_PLAYER
             if(!room.barrier.countdown || room.barrier.mismatch) {
                 failed=true;
@@ -1156,11 +1162,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     const bool eligible=desktop && tick>=240 && (tick-240)%300<64;
     // A final KO can end the game before the next poll. Confirm all
     // last-stock and final-second inputs before allowing that transition.
-#ifdef WII_PLAYER
-    const bool speculate=eligible && safePorts==3 && tick<8*3600-60;
-#else
     const bool speculate=eligible && safePorts==3 && tick<3540;
-#endif
     if(eligible && !resuming && room.step(clockMs+elapsed)!=BothLocked) {
         failed=true;
         return;
@@ -1256,11 +1258,13 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
                      unsigned(*(volatile unsigned char*)(manager+0x6e)),
                      *(volatile unsigned*)(table+4));
     }
+#ifndef WII_PLAYER
     if(desktop && !eligible && (!auditJournal(tick) || !auditFighters(tick))) {
         OSReport("[BO-Wii] journal mismatch tick=%u\n",tick);
         failed=true;
         return;
     }
+#endif
     Link::sanitize(slots[0]);
     Link::sanitize(slots[1]);
     auto next=confirmed[tick&1];
@@ -1405,7 +1409,6 @@ void gameTick(unsigned ms) {
         boDriveGame=0;
         pendingEnd=0;
         desktopFinished=false;
-        pendingPad=replaying=false;
         releaseAudit();
         if(!menu.inRoom && block.local.screen!=PPOM::SCREEN_MATCH) {
             simulationFailed=false;
@@ -1445,6 +1448,7 @@ void gameTick(unsigned ms) {
         seat.game=room.index+1;
         seat.seq=seq;
         seat.numPlayers=2;
+        menu.fillPlayers(seat);
         seat.mode=direct?PPOM::MODE_DIRECT:PPOM::MODE_UNRANKED;
         seat.state=PPOM::SS_LOBBY;
         seat.lastWinner=255;
@@ -1475,6 +1479,8 @@ void gameTick(unsigned ms) {
     seat.rules.style=PPOM::STYLE_STOCK;
     seat.rules.stocks=4;
     seat.rules.timeMinutes=8;
+    // Project+ singles, as sent by the PC for Direct and Unranked.
+    seat.rules.itemSwitch[1]=4;
     seat.rules.damageRatio=10;
     seat.rules.hazardStages[0]=31;
     seat.rules.teamAttack=1;

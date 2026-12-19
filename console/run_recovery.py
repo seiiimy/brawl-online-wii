@@ -21,15 +21,17 @@ src=r"""
 #define fsync _commit
 #endif
 using Byte=unsigned char;
-Byte reply[512];
+constexpr unsigned limit=4*1024*1024;
+unsigned payloadSize=256;
+Byte reply[limit+52];
 const char *live="live", *active="game.bwg", *pending="game.new", *backup="prior.bwg";
 bool exists(const char *p){struct stat s;return stat(p,&s)==0;}
 namespace wire {
 unsigned load(const Byte* b){return b[0];}
 // Synthetic signature oracle. Only the exact fixture payload for this version passes.
 bool signedBuild(const Byte* b,unsigned n,unsigned current,bool game){
-    if(!game || n!=320 || b[4]<=current || b[4]>5 || b[20]!=42) return false;
-    for(unsigned i=0;i<256;++i) if(b[84+i]!=b[4]) return false;
+    if(!game || n!=payloadSize+64 || n>limit || b[4]<=current || b[4]>5 || b[20]!=42) return false;
+    for(unsigned i=0;i<payloadSize;++i) if(b[84+i]!=b[4]) return false;
     return true;
 }
 }
@@ -38,7 +40,7 @@ void payload(unsigned v){
     memset(reply,0,sizeof reply);
     memcpy(reply,"BWR1",4);
     reply[4]=v;reply[20]=42;
-    memset(reply+84,v,256);
+    memset(reply+84,v,payloadSize);
 }
 void record(const char* path,unsigned v){
     payload(v);assert(writeExact(path,reply,372));
@@ -62,7 +64,19 @@ bool noSpace=false;
 const char *spaceIssue(unsigned,unsigned){return noSpace?"Full":nullptr;}
 bool syncPart(int fd){return fsync(fd)==0;}
 """ + (root/"play_check.h").read_text(encoding="utf8").replace("#pragma once","").replace("sd:/apps/brawl-sd-test/boot.dol","spare.dol") + r"""
-int main(){
+int main(int argc,char**){
+    if(argc>1) {
+        payloadSize=limit-64;
+        payload(1);
+        assert(installGame(limit,0) && gameVersion()==1);
+        payload(2);
+        assert(installGame(limit,1) && gameVersion()==2);
+        assert(readExact(live,reply,payloadSize));
+        for(unsigned i=0;i<payloadSize;++i) assert(reply[i]==2);
+        assert(readExact("prior.bin",reply,payloadSize));
+        for(unsigned i=0;i<payloadSize;++i) assert(reply[i]==1);
+        return 0;
+    }
     assert(gameVersion()==0);
     payload(1);assert(installGame(320,0) && gameVersion()==1);
     record(pending,2);assert(gameVersion()==1 && !exists(pending));
@@ -126,4 +140,6 @@ with tempfile.TemporaryDirectory() as d:
     host.write_text(src,encoding="utf8")
     subprocess.run([*args.compiler,"-std=c++17","-Wall","-Werror",str(host),"-o",str(exe)],check=True,cwd=d)
     subprocess.run([str(exe)],check=True,cwd=d)
+    with tempfile.TemporaryDirectory() as card:
+        subprocess.run([str(exe),"max"],check=True,cwd=card)
 print("Plugin transaction and launcher recovery passed with simulated verification.")

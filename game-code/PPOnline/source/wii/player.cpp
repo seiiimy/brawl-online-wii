@@ -40,7 +40,7 @@ void playerTick(unsigned ms) {
             menu.loginNotice="Companion > Account > Link Wii. Then restart.";
             return;
         }
-        player={profile.uid,profile.key,profile.code,profile.name,"0.2.48","0.1.0-wii",profile.game};
+        player={profile.uid,profile.key,profile.code,profile.name,"0.2.59","0.1.0-wii",profile.game};
     }
     if(!player.uid || denied) return;
     if(socket && socket->state()==Failed && !menu.inRoom) {

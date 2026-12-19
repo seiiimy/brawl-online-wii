@@ -45,14 +45,17 @@ export default {
       const id=Array.from(msg.slice(8,16),b=>b.toString(16).padStart(2,"0")).join("");
       await env.REPORTS.put("report-"+id,JSON.stringify({version,build,count,failures,reason,at:new Date().toISOString()}),{expirationTtl:2592000});
     } else {
-      if(!["BWU1","BWG1","BWG2"].includes(kind) || msg.slice(16,32).some(Boolean)) return deny();
-      let pack=kind==="BWU1"?checker:game;
-      if(((kind==="BWU1" && version>=11) || kind==="BWG2") && env.RELEASES) {
+      if(!["BWU1","BWU2","BWG1","BWG2","BWG3"].includes(kind) || msg.slice(16,32).some(Boolean)) return deny();
+      const app=kind==="BWU1" || kind==="BWU2";
+      const large=kind==="BWU2" || kind==="BWG3";
+      let pack=app?checker:game;
+      if(((app && version>=11) || kind==="BWG2" || kind==="BWG3") && env.RELEASES) {
         const store=env.RELEASES.get(env.RELEASES.idFromName("checker-v1"));
-        const res=await store.fetch(kind==="BWG2"?"https://internal/game-current":"https://internal/current");
+        const res=await store.fetch("https://internal/"+(app?"":"game-")+(large?"current":"small"));
         if(res.status===200) pack=await res.arrayBuffer();
         else if(res.status!==204) return deny();
       }
+      if(pack.byteLength>(large?4:1)*1024*1024+8) return deny();
       offer=new DataView(pack).getUint32(4);
       if(offer>version) bytes=new Uint8Array(pack,8);
     }

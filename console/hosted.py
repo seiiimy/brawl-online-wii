@@ -5,6 +5,7 @@ from pathlib import Path
 BASE="https://brawl-wii-updates.firescribe-share-worker.workers.dev"
 PIN=bytes.fromhex("04355ece57aa47246720708a3d5303e36c3e65d248e18aa982152195f22ec2eb3ecc0a264fb77c537ba58b6b63cf84299e09fed54dcfdf06fa3f36bff24e829d1d")
 GAME="9ede3d188b42a9221396cc11db6eae9d54932e808fcf38c5d26cb1be24a021bf"
+MAX_PAYLOAD=4*1024*1024
 out=Path("console/build")
 sha=lambda b:hashlib.sha256(b).hexdigest()
 
@@ -12,7 +13,10 @@ def get(url,data=None,headers=None):
     req=urllib.request.Request(url,data,{"User-Agent":"BrawlWii/5",**(headers or {})})
     try:
         with urllib.request.urlopen(req,timeout=40) as res:
-            return res.read(1048640)
+            result=res.read(MAX_PAYLOAD+53)
+            if len(result)>MAX_PAYLOAD+52:
+                raise ValueError("Oversized update response")
+            return result
     except urllib.error.HTTPError as exc:
         if url.startswith(BASE):
             detail=exc.read(100)
@@ -44,7 +48,7 @@ def current(key,kind,v):
         int.from_bytes(data[16:20],"big")!=len(data)-52 or
         not hmac.compare_digest(data[-32:],hmac.digest(key,data[:-32],"sha256"))):
         raise SystemExit("Invalid live reply")
-    return (b"BWC1" if kind==b"BWU1" else b"BWG1")+data[4:8]+data[20:-32]
+    return (b"BWC1" if kind in (b"BWU1",b"BWU2") else b"BWG1")+data[4:8]+data[20:-32]
 
 def verify(package,version,dol,product=b"BWC1"):
     if len(package)!=len(dol)+72 or package[:8]!=struct.pack(">4sI",product,version) or package[72:]!=dol:
@@ -64,7 +68,7 @@ def player_asset():
     if path.is_symlink(): raise SystemExit("Expected a regular gameplay file")
     if not path.exists(): return None
     data=path.read_bytes()
-    if (not 65536<=len(data)<=1048512 or data[:4]!=bytes.fromhex("00005051") or
+    if (not 65536<=len(data)<=MAX_PAYLOAD-64 or data[:4]!=bytes.fromhex("00005051") or
             b"plugins/bo-player.bin" not in data or b"bo-test.bin" in data or
             b"mm.brawlonline.net" not in data):
         raise SystemExit("Expected an interactive player build without staging profiles")
@@ -83,11 +87,15 @@ def main():
     v=int((out/"number").read_text())
     dol=(out/"boot.dol").read_bytes()
     key=authenticated("config",v)
-    if len(key)!=32 or key not in dol or PIN not in dol or not 65536<=len(dol)<=1048512:
+    if len(key)!=32 or key not in dol or PIN not in dol or not 65536<=len(dol)<=MAX_PAYLOAD-64:
         raise SystemExit("Invalid client or missing update configuration")
+    if v==41 and len(dol)+64>1024*1024:
+        raise SystemExit("The v40 migration build must fit the installed receiver")
+    if any(tag not in dol for tag in (b"BWU2",b"BWG3")):
+        raise SystemExit("Expected the large-update launcher")
     legacy=current(key,b"BWG1",0)
     if sha(legacy)!=GAME: raise SystemExit("Legacy game changed")
-    game=current(key,b"BWG2",0)
+    game=current(key,b"BWG3",0)
     g=status(True)
     if g==3:
         if game!=legacy: raise SystemExit("Initial game mismatch")
@@ -101,12 +109,14 @@ def main():
         g+=1
         game=authenticated("game",g,player)
         verify(game,g,player,b"BWG1")
-        if current(key,b"BWG2",g-1)!=game:
+        if current(key,b"BWG3",g-1)!=game:
             raise SystemExit("Gameplay delivery mismatch")
     pack=authenticated("checker",v,dol)
     verify(pack,v,dol)
-    if current(key,b"BWU1",v-1)!=pack or current(key,b"BWG1",0)!=legacy or current(key,b"BWG2",0)!=game:
+    if current(key,b"BWU2",v-1)!=pack or current(key,b"BWG1",0)!=legacy or current(key,b"BWG3",0)!=game:
         raise SystemExit("Wii delivery mismatch")
+    if len(pack)<=1024*1024+8 and current(key,b"BWU1",v-1)!=pack:
+        raise SystemExit("Legacy Wii delivery mismatch")
     (out/"checker.bwc").write_bytes(pack)
     (out/"game.bwg").write_bytes(game)
     print(f"Confirmed live Brawl Online for Wii v{v}, Game {g}. SHA256 {sha(pack)}, {sha(game)}")

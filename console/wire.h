@@ -6,7 +6,8 @@
 #include "release_key.h"
 namespace wire {
 using Byte=unsigned char;
-constexpr unsigned Max=1024*1024;
+// Includes the 64-byte release signature. Header and MAC are separate.
+constexpr unsigned Max=4*1024*1024;
 inline void store(Byte* p,uint32_t x) {
     p[0]=x>>24; p[1]=x>>16; p[2]=x>>8; p[3]=x;
 }

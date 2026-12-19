@@ -12,7 +12,7 @@ SECTIONS
     *(.text.fatal)
     *(.text.hex8)
     *(.text.pause5ms)
-    . = ALIGN(32);
+    . = ALIGN(8);
   }
   ASSERT(. <= 0x803EE8E0, "region A overflow")
   . = 0x803EE9A0;
@@ -24,7 +24,7 @@ SECTIONS
     *(.sbss*)
     *(.bss*)
     *(COMMON)
-    . = ALIGN(32);
+    . = ALIGN(8);
   }
   ASSERT(. <= 0x803EEEB4, "region B overflow")
   /DISCARD/ : { *(.comment) *(.eh_frame*) *(.note*) }

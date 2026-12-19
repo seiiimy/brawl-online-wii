@@ -128,6 +128,9 @@ $(OFILES_SOURCES) : $(HFILES)
 # a link-time -mattr does not change that (each function carries its own target features).
 ifeq ($(WII_NATIVE),1)
 CXXFLAGS += -DWII_NATIVE=1
+ifeq ($(WII_PREVIEW),1)
+CXXFLAGS += -DWII_PREVIEW=1
+endif
 endif
 FLAGS_STAMP := $(DEPSDIR)/flags.stamp
 FLAGS_NOW := $(strip $(CC) $(CXXFLAGS) $(LDFLAGS) $(LDFILES))

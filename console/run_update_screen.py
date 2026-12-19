@@ -13,7 +13,7 @@ stubs=r"""
 #include <assert.h>
 #include <initializer_list>
 using Byte=unsigned char;
-unsigned Build=10,mode=0,buttons[20],indexKey=0,reports=0,lan=0;
+unsigned Build=10,mode=0,buttons[164],indexKey=0,reports=0,lan=0;
 const char *menuIssue=nullptr,*sdHint=nullptr;
 bool offerSd=false,offerUsb=false;
 Byte reply[64]={},channel[32]={};
@@ -103,7 +103,10 @@ enum {WPAD_BUTTON_LEFT=512,WPAD_BUTTON_RIGHT=1024,PAD_BUTTON_LEFT=512,PAD_BUTTON
 WPAD_BUTTON_B=16,WPAD_BUTTON_1=32,WPAD_BUTTON_2=64,PAD_BUTTON_START=1,
 PAD_TRIGGER_L=2,PAD_TRIGGER_Z=4,PAD_BUTTON_A=8,PAD_BUTTON_B=16,PAD_BUTTON_X=32,PAD_BUTTON_Y=64};
 void VIDEO_WaitVSync(){} void WPAD_ScanPads(){} void PAD_ScanPads(){}
-unsigned WPAD_ButtonsDown(int){assert(indexKey<20);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
+unsigned held=0;
+unsigned WPAD_ButtonsHeld(int){return held;}
+unsigned PAD_ButtonsHeld(int){return 0;}
+unsigned WPAD_ButtonsDown(int){assert(indexKey<164);return (buttons[indexKey]&255) | ((buttons[indexKey]>>8)&256);}
 unsigned PAD_ButtonsDown(int){unsigned k=buttons[indexKey++];return ((k>>8)&255)|((k>>9)&768);}
 """
 tests=r"""
@@ -190,6 +193,15 @@ int main(){
     assert(!run(14,8,1) && start::boots==1 && strstr(ui::action,"Start failed"));
     assert(!run(14,8<<8,1) && start::boots==2);
     assert(!run(14,128,16,1) && ui::nav.focus==ui::Play && !ui::nav.reports);
+    for(unsigned k=0;k<5;++k) {
+        mode=14; indexKey=0; memset(buttons,0,sizeof buttons); buttons[155]=1;
+        held=k==1?B:0;
+        if(k==2) buttons[119]=B;
+        if(k==3) buttons[2]=D;
+        int prior=start::boots;
+        assert(!checkScreen(true,{},k!=4));
+        assert(start::boots==prior+(k==0));
+    }
 }
 """
 parser=argparse.ArgumentParser(description=__doc__)
@@ -198,7 +210,7 @@ args=parser.parse_args()
 with tempfile.TemporaryDirectory() as d:
     host=Path(d)/"screen.cpp"
     exe=Path(d)/"screen.exe"
-    host.write_text(stubs+cloud+screen+tests,encoding="utf8")
+    host.write_text(Path(__file__).with_name("auto_play.h").read_text().replace("#pragma once","")+stubs+cloud+screen+tests,encoding="utf8")
     subprocess.run([*args.compiler,"-std=c++17","-Wall","-Werror",str(host),"-o",str(exe)],check=True,cwd=d)
     subprocess.run([str(exe)],check=True,cwd=d)
 print("Update screen and input tests passed with simulated I/O.")

@@ -11,12 +11,13 @@ def current(product,*,bridge=False):
     # release is available. Maintainer audits should see the actual live build.
     key=(WORKER/"channel.bin").read_bytes()
     if len(key)!=32: raise ValueError("Missing local channel provisioning")
-    kind={b"BWG1":b"BWG1" if bridge else b"BWG2",b"BWC1":b"BWU1"}[product]
+    kind={b"BWG1":b"BWG1" if bridge else b"BWG3",b"BWC1":b"BWU1" if bridge else b"BWU2"}[product]
     packet=struct.pack(">4sI8s16x",kind,11 if product==b"BWC1" and not bridge else 0,secrets.token_bytes(8))
     req=urllib.request.Request(URL,packet+hmac.digest(key,packet,"sha256"),
         {"User-Agent":"BrawlWii/5","Content-Type":"application/octet-stream","Accept-Encoding":"identity"})
     with urllib.request.urlopen(req,timeout=30) as response:
-        data=response.read(1048629)
+        data=response.read(updates.MAX+45)
+        if len(data)>updates.MAX+44: raise ValueError("Oversized update reply")
     if (len(data)<52 or data[:4]!=b"BWR1" or data[8:16]!=packet[8:16] or
         int.from_bytes(data[16:20],"big")!=len(data)-52 or
         not hmac.compare_digest(data[-32:],hmac.digest(key,data[:-32],"sha256"))):

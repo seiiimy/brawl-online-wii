@@ -15,9 +15,9 @@ assert(!allowed(id,401,"test"));
 assert(!allowed(id,120,"other"));
 let rows={},material,ready;
 const ctx={blockConcurrencyWhile:f=>{ready=f();},storage:{
-  get:async()=>material,put:async(k,v)=>{material=v;},
+  transactionSync:f=>f(),get:async()=>material,put:async(k,v)=>{material=v;},
   sql:{exec:(query,version,sha,actor,run,digest,packet)=>{
-    const id=query.match(/(?:VALUES [(]|id=)([12])/ )?.[1];
+    const id=query.match(/(?:VALUES [(]|id=)([1234])/ )?.[1];
     if(query.startsWith("INSERT")) rows[id]={version,sha,actor,run,digest,packet};
     const row=rows[id];
     return {toArray:()=>row?[row]:[]};

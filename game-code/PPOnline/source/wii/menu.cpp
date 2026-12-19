@@ -37,6 +37,18 @@ void copyText(unsigned short (&dst)[N],const unsigned short* src) {
     for(unsigned i=0;i<N;i++) dst[i]=src?src[i]:0;
 }
 }
+// Names belong to network seats, independent of the local controller.
+void Menu::fillPlayers(PPOM::Session& session) const {
+    unsigned local=room.match.localPort-1, remote=room.match.remotePort-1;
+    if(!inRoom || !account || session.numPlayers!=2 ||
+       local>=2 || remote>=2 || local==remote) return;
+    auto& me=session.players[local];
+    auto& peer=session.players[remote];
+    text(me.name,account->displayName,PPOM::NAME_LEN);
+    text(me.code,account->connectCode,PPOM::CODE_LEN);
+    copyText(peer.name,room.match.peerName);
+    copyText(peer.code,room.match.peerCode);
+}
 static bool profileReady(const Identity& id,const char* endpoint) {
     unsigned char code[16];
     return id.uid && *id.uid && id.playKey && *id.playKey &&
