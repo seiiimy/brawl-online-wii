@@ -20,6 +20,7 @@ typedef struct { void *base; u32 len; } IOVec;
 
 #define IOS_Ioctlv  ((s32 (*)(s32, u32, u32, u32, IOVec *))0x80213090)
 #define OSReport    ((void (*)(const char *, ...))0x801d8600)
+#define OSFatal     ((void (*)(const u32 *, const u32 *, const char *))0x801db7e8)
 #define HeapAlloc   ((void *(*)(u32, u32))0x800249e4)   /* gfHeapManager::alloc(HeapType, size) */
 #define NotifyInsert ((void (*)(void *))0x803d80c4)     /* pdm media-insert notification */
 
@@ -42,10 +43,44 @@ typedef struct { void *base; u32 len; } IOVec;
 #define BOUNCE_SECT 16
 
 static const char msg_ok[] = "[USBFS] USB drive on cIOS fd %d: %u sectors, buffer %p\n";
-static const char msg_fail[] = "[USBFS] no cIOS USB storage fd (%d): SD/DVD fallback\n";
-static const char msg_io[] = "[USBFS] %s error %d at sector %u\n";
 
 static s32 g_fd = -1;
+static const u32 g_white = 0xffffffff, g_red = 0xff0000ff;
+static char g_msg[64];
+
+/* v38: on real Wiis a failure here used to end as a black screen or the 800264EC crash with
+ * nothing to read. Show the reason on the TV instead (Brawl's OSFatal, as Seimy's diagnostic
+ * builds did): "BO USB <what> <a> <b> <c>" in hex. */
+static void hex8(char *o, u32 v)
+{
+    int i;
+    for (i = 7; i >= 0; i--, v >>= 4)
+        o[i] = "0123456789ABCDEF"[v & 15];
+}
+static void fatal(const char *what, u32 a, u32 b, u32 c)
+{
+    char *o = g_msg;
+    const char *s = "BO USB ";
+    while (*s)
+        *o++ = *s++;
+    while (*what)
+        *o++ = *what++;
+    hex8(o + 1, a);
+    hex8(o + 10, b);
+    hex8(o + 19, c);
+    o[0] = o[9] = o[18] = ' ';
+    o[27] = 0;
+    OSFatal(&g_white, &g_red, g_msg);
+}
+/* about 5 ms on the time base (243 MHz bus / 4) */
+static void pause5ms(void)
+{
+    u32 s, n;
+    __asm__ volatile("mftb %0" : "=r"(s));
+    do
+        __asm__ volatile("mftb %0" : "=r"(n));
+    while (n - s < 303750);
+}
 static u32 g_base;          /* first sector of the FAT32 volume: Brawl's PrFILE2 sees the volume itself */
 static u32 g_seen_clean;   /* saw the zeroed driver state once (guards against pre-boot garbage) */
 static u32 g_sectors;
@@ -86,22 +121,13 @@ static int usb_open(void)
         return 0;
     /* d2x cIOS refuses IOS_Open("/dev/usb2") while a game runs. The patched loader leaves its
      * UMS fd open (UMS_INIT already sent) and hands it over at 0x80002FF0: "USB2", fd. */
-    if (*(volatile u32 *)0x80002FF0 != 0x55534232) {
-        OSReport(msg_fail, -2);
-        return -1;
-    }
     fd = *(volatile s32 *)0x80002FF4;
-    if (fd < 0 || fd > 31) {
-        OSReport(msg_fail, fd);
-        return -1;
-    }
+    if (*(volatile u32 *)0x80002FF0 != 0x55534232 || fd < 0 || fd > 31)
+        fatal("no USB from loader", *(volatile u32 *)0x80002FF0, fd, 0);
     g_fd = fd;
     n = get_cap();
-    if (n <= 0 || g_arg[0] != SECT) {
-        g_fd = -1;
-        OSReport(msg_fail, n);
-        return -1;
-    }
+    if (n <= 0 || g_arg[0] != SECT)
+        fatal("capacity", fd, n, g_arg[0]);
     g_sectors = (u32)n;
     if (!g_bounce) {
         static const u8 heaps[] = {6, 5, 0x2d, 1};   /* Network, Sound, GameGlobal, SystemFW */
@@ -166,13 +192,14 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
             ok++;
             continue;
         }
-        if (write) {
-            copy(g_bounce, buf + ok * SECT, n * SECT);
-            dc_flush(g_bounce, n * SECT);
-            r = IOS_Ioctlv(g_fd, UMS_WRITE, 3, 0, g_vec);
-        } else {
+        {
+            /* d2x can fail a read while it also streams Brawl from the same drive: up to 32
+             * tries, 5 ms apart, then the reason on screen (a failed read used to leave
+             * Project+ waiting on a black screen). */
             u32 tries = 0;
             do {
+                if (tries)
+                    pause5ms();
                 g_arg[8] = g_base + block + ok;
                 g_arg[12] = n;
                 g_vec[0].base = &g_arg[8];
@@ -184,14 +211,10 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
                 dc_flush(g_bounce, n * SECT);
                 r = IOS_Ioctlv(g_fd, UMS_READ, 2, 1, g_vec);
                 dc_inval(g_bounce, n * SECT);
-            } while (r != 0 && ++tries < 3);
+            } while (r != 0 && ++tries < 32);
         }
-        if (r != 0) {
-            OSReport(msg_io, write ? "write" : "read", r, block + ok);
-            if (done)
-                *done = ok;
-            return 0x15;
-        }
+        if (r != 0)
+            fatal("read error", (u32)r, g_base + block + ok, n);
         if (!write) {
             if (block + ok == 0 && g_base)  /* the volume's hidden sectors: 0 as seen by PrFILE2 */
                 g_bounce[28] = g_bounce[29] = g_bounce[30] = g_bounce[31] = 0;
