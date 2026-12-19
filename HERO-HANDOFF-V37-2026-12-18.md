@@ -1,7 +1,20 @@
-# Hero88go → Seimy | Brawl Online for Wii v37 (USB only)
+# Hero88go → Seimy | Brawl Online for Wii v37 and v38 (USB only)
 
 **Live:** v37 (`wii-321-g4-c37`, commit `0456f45` on `crossplay/input-session`), Game 4 unchanged. `main` now contains everything on the live branch plus the lab kit.
 **Your work:** v35 (your merge, PR #10) is the base. v36 and v37 build on it. Your branches `lab/seimy-v33-usb-selector` and `review/hero-v34-seimy-r47-usb` are untouched.
+
+
+## 0. v38 (latest, `0352685`, `wii-321-g4-c38`): v37 was still black on your Wii
+
+The lab never fails a read, so the likeliest hardware-only cause is a d2x sector read that fails (returns 1) while d2x also streams Brawl from the same drive. The driver tried 3 times back to back, returned an error, and Project+ waited forever.
+
+- Reads now get up to 32 tries, 5 ms apart.
+- When a USB read still fails, or the hand-off or capacity is bad, the game **stops with Brawl's `OSFatal` on screen** (white text on red), the same way your diagnostic builds did:
+  - `BO USB read error <result> <lba> <count>`: the read failed 32 times. Lab next step: concurrency with the DI stream.
+  - `BO USB no USB from loader <mark> <fd> 0`: the hand-off at `0x80002FF0` is missing.
+  - `BO USB capacity <fd> <n> <sector size>`: `UMS_GET_CAPACITY` failed on the handed fd.
+- GCT `61e8f0bd`, 105096 bytes. The app upgrades `d0debe3a` and the older ones.
+- **If it is still black with no red screen:** the hang is not a failed read. It is either an IOS call that never returns, or something outside the driver. Report how long it stays black and whether the Wii Remote light/disc slot shows activity.
 
 ## 1. On your Wii
 
