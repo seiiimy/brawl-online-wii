@@ -42,7 +42,7 @@ typedef struct { void *base; u32 len; } IOVec;
 #define SECT 512
 #define BOUNCE_SECT 16
 
-static const char msg_ok[] = "[USBFS] USB drive on cIOS fd %d: %u sectors, buffer %p\n";
+static const char msg_ok[] = "[USBFS] fd %d: %u sectors %p\n";
 
 static s32 g_fd = -1;
 static const u32 g_white = 0xffffffff, g_red = 0xff0000ff;
@@ -209,7 +209,13 @@ static int xfer(int write, u8 *buf, u32 block, u32 num, u32 *done)
                 g_vec[2].base = g_bounce;
                 g_vec[2].len = n * SECT;
                 dc_flush(g_bounce, n * SECT);
+                /* v39: the disc slot light is on exactly while a USB read is inside IOS
+                 * (Broadway GPIO out, bit 5). On a black screen: solid = IOS never answered,
+                 * flicker = still loading, never lit = driver not used, dark after flicker =
+                 * reads done and the hang is elsewhere. */
+                *(volatile u32 *)0xCD0000C0 |= 0x20;
                 r = IOS_Ioctlv(g_fd, UMS_READ, 2, 1, g_vec);
+                *(volatile u32 *)0xCD0000C0 &= ~0x20u;
                 dc_inval(g_bounce, n * SECT);
             } while (r != 0 && ++tries < 32);
         }
