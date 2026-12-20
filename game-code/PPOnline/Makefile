@@ -56,7 +56,9 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
 CXXFLAGS	:= $(CCFLAGS)
 ifeq ($(WII_NATIVE),1)
-dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o: CXXFLAGS += -DWII_NATIVE=1
+dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o room_bar.o sss_portraits.o: CXXFLAGS += -DWII_NATIVE=1
+# Memory first on a console: the room bar was built without optimization (24 KB).
+room_bar.o: CXXFLAGS += -Oz -fno-builtin-memcmp -fno-builtin-bcmp
 menu.o live_log.o player.o diagnostics.o: CXXFLAGS += -Oz
 ifeq ($(WII_PLAYER),1)
 ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS) $(WII_SPARSE_AUDIT) $(WII_CORRECTION_TEST) $(WII_PREDICT_TEST)),)

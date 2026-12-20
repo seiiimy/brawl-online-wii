@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..8ccd3c5 100644
+index 3b0d43e..cc33f8b 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -37,12 +37,14 @@ index 3b0d43e..8ccd3c5 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +55,58 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +55,60 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
 +ifeq ($(WII_NATIVE),1)
-+dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o: CXXFLAGS += -DWII_NATIVE=1
++dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o room_bar.o sss_portraits.o: CXXFLAGS += -DWII_NATIVE=1
++# Memory first on a console: the room bar was built without optimization (24 KB).
++room_bar.o: CXXFLAGS += -Oz -fno-builtin-memcmp -fno-builtin-bcmp
 +menu.o live_log.o player.o diagnostics.o: CXXFLAGS += -Oz
 +ifeq ($(WII_PLAYER),1)
 +ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS) $(WII_SPARSE_AUDIT) $(WII_CORRECTION_TEST) $(WII_PREDICT_TEST)),)
@@ -96,7 +98,7 @@ index 3b0d43e..8ccd3c5 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -67,7 +137,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +139,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -105,7 +107,7 @@ index 3b0d43e..8ccd3c5 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +147,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +149,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -114,7 +116,7 @@ index 3b0d43e..8ccd3c5 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +204,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +206,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -2715,7 +2717,7 @@ index 855a040..003f2e6 100644
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
-index 6406584..a48ddba 100644
+index fc81f33..c0e5bc6 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
 @@ -19,6 +19,9 @@
@@ -2728,7 +2730,17 @@ index 6406584..a48ddba 100644
  #include "netmenu.h"
  #include "room_play.h"
  #include "special_box.h"
-@@ -5443,6 +5446,15 @@ namespace OnlineMenu {
+@@ -2250,6 +2253,9 @@ namespace OnlineMenu {
+     extern "C" float g_rankLook[2] = {16.69f, 16.16f};
+     static bool badgeWanted(const char* text)
+     {
++#ifdef WII_NATIVE
++        return false;
++#endif
+         return s.mode == PPOM::MODE_RANKED && s.rankBadge != 0 && text == s.rankText && !roomCss() &&
+                !gamesButtonShown();
+     }
+@@ -5483,6 +5489,15 @@ namespace OnlineMenu {
          // In a match: nothing that differs between the machines may change the game while the
          // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
          // a disconnect, which Dolphin reports after the rollback session has ended).
@@ -2744,7 +2756,7 @@ index 6406584..a48ddba 100644
          if (strcmp(scene, "scMelee") == 0) {
              s.stepFloor = s.stepSeq;
              // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
-@@ -5607,6 +5619,9 @@ namespace OnlineMenu {
+@@ -5647,6 +5662,9 @@ namespace OnlineMenu {
              // Z would leave). Its match starts once SESSION has it, as a connected game's does.
              maskButtons(BTN_START | BTN_B | BTN_Z);
              const PPOM::Session& se = PPOM::g_block.session;
@@ -2754,7 +2766,7 @@ index 6406584..a48ddba 100644
              if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                  s.playbackPending = false;
                  g_onlineMatchGame = se.game;
-@@ -5621,6 +5636,15 @@ namespace OnlineMenu {
+@@ -5661,6 +5679,15 @@ namespace OnlineMenu {
              }
              return;
          }
@@ -2872,6 +2884,83 @@ index 04b4a59..07d25a7 100644
      }
      void Api::moduleLoadEventSubscribe(SyringeCore::ModuleLoadCB cb)
      {
+diff --git a/game-code/PPOnline/source/room_bar.cpp b/game-code/PPOnline/source/room_bar.cpp
+index 1c75e76..822ab8e 100644
+--- a/game-code/PPOnline/source/room_bar.cpp
++++ b/game-code/PPOnline/source/room_bar.cpp
+@@ -28,7 +28,9 @@
+ #include "labels.h"
+ #include "layout.h"
+ #include "ppom.h"
++#ifndef WII_NATIVE
+ #include "rank_badge_art.h"
++#endif
+ #include "room_bar.h"
+ #include "word_buttons.h"
+ 
+@@ -52,6 +54,7 @@ extern "C" {
+         char tag[5][112];
+     };
+     RoomBarDebug g_roomBar __attribute__((used));
++#ifndef WII_NATIVE
+     // For tests: the Ranked rating's plate (rankPlate): the badge asked for (0 none), frames drawn,
+     // models made, the badge's box and the plate's (left, bottom, right, top; hand units), the look
+     // it is drawn in (room_bar.cpp LOOKS) and the number's width.
+@@ -72,6 +75,7 @@ extern "C" {
+     // ends' slant over its height (P+'s and Combo Mode's status bars' "/"), [8] the number's second
+     // stroke right of its first.
+     float g_rankPlate[9] = {4.15f, 2.50f, 1.50f, 0.50f, 0.62f, 0.99f, 0.21f, 0.38f, 0.09f};
++#endif
+ }
+ 
+ namespace RoomBar {
+@@ -912,6 +916,7 @@ namespace RoomBar {
+     static Callback s_tipCallback = {TIP_VTABLE};
+     static Callback s_tagsCallback = {TAGS_VTABLE};
+ 
++#ifndef WII_NATIVE   // (a Wii refuses Ranked: no plate, its memory for the match)
+     // ---- The Ranked rating's plate (rankPlate) ------------------------------------------------------
+     // The badge and the rating on a plate in the build's own status bar's look (bug report #884): a
+     // small twin of the "Press START" bar beside it, its colours and its shape (P+'s and Combo
+@@ -1040,6 +1045,7 @@ namespace RoomBar {
+                                           (void*)cbDrawBadge, (void*)cbDrawBadge};
+     static Callback s_badgeCallback = {BADGE_VTABLE};
+ 
++#endif
+     // A model's draws to `cb` (once: the model keeps it).
+     static void attach(u8* obj, Callback* cb)
+     {
+@@ -1272,6 +1278,9 @@ namespace RoomBar {
+         return pos[0] >= L.x0 && pos[1] >= L.y0 && pos[1] <= L.y1 ? -1 : 0;
+     }
+ 
++#ifdef WII_NATIVE
++    void rankPlate(int, const char*, float, float) {}
++#else
+     // The plate's model: a copy of the character select's rule line (every build has one; REX's
+     // has no ITEM until a room's buttons are read from the disc), off the screen: only its draws
+     // are wanted (the callback draws in the camera's units, wherever the model is).
+@@ -1325,16 +1334,20 @@ namespace RoomBar {
+         attach(s_badge.obj, &s_badgeCallback);
+     }
+ 
++#endif
++
+     // The task's destructor: our model goes with it (rules_button.cpp's hook calls this first; the
+     // scene group is already gone, so it is deleted as the task deletes its own).
+     void taskGone(u8* task)
+     {
++#ifndef WII_NATIVE
+         if (task && task == s_badge.task) {
+             if (s_badge.obj) destroy(s_badge.obj);
+             s_badge.obj = NULL;
+             s_badge.task = NULL;
+             s_badge.badge = 0;
+         }
++#endif
+         if (task && task == s.task && s.obj) {
+             destroy(s.obj);
+             if (s.tip) destroy(s.tip);
 diff --git a/game-code/PPOnline/source/room_css.cpp b/game-code/PPOnline/source/room_css.cpp
 index b3b9763..3c6c742 100644
 --- a/game-code/PPOnline/source/room_css.cpp
@@ -2901,6 +2990,76 @@ index b3b9763..3c6c742 100644
      // A room's CSS about to be built again as another online CSS (the launcher's Direct invite on
      // a room's CSS): records 1-3 back to what the Wi-Fi CSS had, so it builds its own panels.
      void releaseRecords()
+diff --git a/game-code/PPOnline/source/sss_portraits.cpp b/game-code/PPOnline/source/sss_portraits.cpp
+index 01152e0..9047268 100644
+--- a/game-code/PPOnline/source/sss_portraits.cpp
++++ b/game-code/PPOnline/source/sss_portraits.cpp
+@@ -68,7 +68,9 @@
+ #include "ppom.h"
+ #include "sss_cursors.h"
+ #include "sss_strike_hint.h"
++#ifndef WII_NATIVE
+ #include "rank_badge_art.h"
++#endif
+ #include "sss_portraits.h"
+ 
+ extern "C" int sprintf(char* buf, const char* fmt, ...);
+@@ -560,6 +562,10 @@ namespace SssPortraits {
+         }
+     }
+ 
++#ifdef WII_NATIVE   // (a Wii refuses Ranked: no badges, their memory for the match)
++    u8 hiddenNames() { return 0; }
++    static void deleteBadgeModel() {}
++#else
+     // ---- The rank badges (card 2177) ---------------------------------------------------------
+     // Drawn as room_bar.cpp draws the CSS's badge: from the draw callback (timing C, translucent
+     // pass) of a model of our own over the cards, each badge in its card's units (the card base's
+@@ -762,6 +768,7 @@ namespace SssPortraits {
+         s_badgeObj = NULL;
+     }
+ 
++#endif
+     static const u32 SLICE = 0x10000;   // compressed bytes decompressed per frame
+ 
+     void tick()
+@@ -785,6 +792,7 @@ namespace SssPortraits {
+             if (!st) return;
+             memcpy(s_pv, st->pv, sizeof(s_pv));
+             for (int k = 0; k < 2; k++) s_pvPort[k] = st->pvPortOf(k);
++#ifndef WII_NATIVE
+             // Ranked's badges by side (this player's entry on the left) and the hidden names.
+             g_sssPortraits.badge[0] = g_sssPortraits.badge[1] = 0;
+             for (int k = 0; k < 2; k++) {
+@@ -794,6 +802,7 @@ namespace SssPortraits {
+             }
+             s_hiddenNames = st->hiddenNames & 0x0F;
+             g_sssPortraits.hiddenNames = s_hiddenNames;
++#endif
+             s_havePreview = true;
+             s_task = NULL;
+             start();
+@@ -894,8 +903,10 @@ namespace SssPortraits {
+             // The badges over the plate's pencil: at its left end on P+'s card, its right end on
+             // Cobalt's (whose left end has the controller's icon; of the builds with Ranked, Cobalt
+             // alone has BrawlEx's 0x80 slots, as room_bar.cpp tells it).
++#ifndef WII_NATIVE
+             memcpy(g_sssPortraits.badgeAt, Build::slotCount() == 0x80 ? COBALT_BADGE_AT : PPLUS_BADGE_AT,
+                    sizeof(g_sssPortraits.badgeAt));
++#endif
+             makeCard(task, 0);
+             makeCard(task, 1);
+             g_sssPortraits.state = 4;
+@@ -903,7 +914,9 @@ namespace SssPortraits {
+         case 4:
+             place(0);
+             place(1);
++#ifndef WII_NATIVE
+             makeBadgeModel(s_task);   // (once a badge is set: tests set them here)
++#endif
+             return;
+         default:
+             return;
 diff --git a/game-code/PPOnline/source/wii/diagnostics.cpp b/game-code/PPOnline/source/wii/diagnostics.cpp
 new file mode 100644
 index 0000000..a2f829e
@@ -4351,7 +4510,7 @@ index 0000000..34217d2
 +}
 diff --git a/game-code/PPOnline/source/wii/player.cpp b/game-code/PPOnline/source/wii/player.cpp
 new file mode 100644
-index 0000000..b4b8edf
+index 0000000..e11c324
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/player.cpp
 @@ -0,0 +1,97 @@
@@ -4397,7 +4556,7 @@ index 0000000..b4b8edf
 +            menu.loginNotice="Offline. Run Link Wii.bat on PC.";
 +            return;
 +        }
-+        player={profile.uid,profile.key,profile.code,profile.name,"0.2.63","0.1.0-wii",profile.game};
++        player={profile.uid,profile.key,profile.code,profile.name,"0.2.64","0.1.0-wii",profile.game};
 +    }
 +    if(!player.uid || denied) return;
 +    if(socket && socket->state()==Failed && !menu.inRoom) {
@@ -15134,10 +15293,10 @@ index 7cb6e89..0e8e15e 100644
      static void loadPlugin()
      {
 diff --git a/game-code/build.sh b/game-code/build.sh
-index bf65f4e..2160ab5 100644
+index d2849b8..133485d 100644
 --- a/game-code/build.sh
 +++ b/game-code/build.sh
-@@ -31,10 +31,10 @@ if [ "$1" = "all" ]; then
+@@ -31,15 +31,19 @@ if [ "$1" = "all" ]; then
    $MK -s -C PPOnline clean
    $MK -s -C PPOnlineLoader clean
  fi
@@ -15145,12 +15304,24 @@ index bf65f4e..2160ab5 100644
 +$MK -C PPOnlineLoader WII_NATIVE="${WII_NATIVE:-0}"
  PY="${PYTHON:-$(command -v python || command -v python3)}"   # Debian/Ubuntu only have python3
  over=0
+ # The rank badges the Ranked CSS draws (bug #884): not in git, so made here from the launcher's
+ # copies, which fetch_badges.sh fetches (transparent placeholders without its token; in CI a missing
+-# token fails it).
+-bash ../tools/rank-badges/fetch_badges.sh
+-"$PY" ../tools/gamecode/rank_badge_art.py
 -$MK -C PPOnline
++# token fails it). A Wii refuses Ranked and has no 87 KB for them: empty 4x4 ones there.
++if [ "${WII_NATIVE:-0}" = 1 ]; then
++  "$PY" ../tools/gamecode/rank_badge_art.py --size 4
++else
++  bash ../tools/rank-badges/fetch_badges.sh
++  "$PY" ../tools/gamecode/rank_badge_art.py
++fi
 +$MK -C PPOnline WII_NATIVE="${WII_NATIVE:-0}"
  "$PY" ../tools/gamecode/reltool.py pack PPOnlineLoader/PPOnlineLoader.rel PPOnline/PPOnlineMain.rel PPOnline/PPOnline.rel
  # Fail on references to symbols that are neither defined nor in the symbol maps (elf2rel only
  # warns and leaves them 0: a call goes to address 0, or loops), and on relative branches out of
-@@ -44,6 +44,12 @@ $MK -C PPOnline
+@@ -49,6 +53,12 @@ $MK -C PPOnline
  # pool and the Network heap are measured in (llvm-size's text+data+bss is ~10 KB less, and our
  # Windows toolchain has no llvm-size).
  size=$("$PY" ../tools/gamecode/plugin_asks.py --plugin-asks PPOnline/PPOnline.rel)
