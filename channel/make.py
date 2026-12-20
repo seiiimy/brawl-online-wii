@@ -18,8 +18,8 @@ def export(icon):
  width=170 if icon else 832;height=96 if icon else 456
  speed=360/FRAMES
  bgsize=220 if icon else 980
- size=65 if icon else 216
- layers=[('Picture_00',bg,bgsize,bgsize,0),('Picture_02',orb,size,size,13 if icon else 104),('Picture_01',face,*face.size,-31 if icon else -83)]
+ size=65 if icon else 176
+ layers=[('Picture_00',bg,bgsize,bgsize,0),('Picture_02',orb,size,size,13 if icon else 112),('Picture_01',face,*((116,28) if icon else (560,136)),-31 if icon else -55)]
  for nm,img,x,y,dy in layers:
   layout=set_pic(layout,nm,(x,y),(0.,dy,0.))
   files['arc/timg/'+tex[int(nm[-1])]]=tpl(img,4 if nm=='Picture_00' else 5)

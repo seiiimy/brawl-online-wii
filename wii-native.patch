@@ -9,7 +9,7 @@ index 3b0d43e..8ccd3c5 100644
 +ifeq ($(WII_NATIVE),1)
 +.DEFAULT_GOAL := $(if $(filter build,$(notdir $(CURDIR))),$(OUTPUT).rel,build)
 +endif
-
+ 
  #---------------------------------------------------------------------------------
  # Clear the implicit built in rules
 @@ -19,8 +22,23 @@ include $(TOPDIR)/lib/base_rules
@@ -34,7 +34,7 @@ index 3b0d43e..8ccd3c5 100644
 +ticket.o: CXXFLAGS += $(ENET_FLAGS)
 +udp.o dwc_udp.o response.o mm.o lobby.o setup.o link.o stage_session.o: CXXFLAGS += -Oz
 +endif
-
+ 
  #---------------------------------------------------------------------------------
  # options for code generation
 @@ -37,6 +55,58 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
@@ -94,16 +94,16 @@ index 3b0d43e..8ccd3c5 100644
 +endif
 +endif
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
-
+ 
  #---------------------------------------------------------------------------------
 @@ -67,7 +137,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
-
+ 
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
 -export OFILES_SOURCES := $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
 +export OFILES_SOURCES := $(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))) $(CPPFILES:.cpp=.o) $(CFILES:.c=.o) $(sFILES:.s=.o) $(SFILES:.S=.o)
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
-
+ 
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
 @@ -77,7 +147,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
@@ -113,7 +113,7 @@ index 3b0d43e..8ccd3c5 100644
 +export DOL_NAMES	:= $(patsubst DOL(%),%,$(filter-out DOL(name),$(filter DOL(%),$(shell cat $(CURDIR)/source/dol_calls.cpp $(if $(filter 1,$(WII_NATIVE)),$(CURDIR)/include/wii/dol.inc)))))
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
-
+ 
 @@ -134,6 +204,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
@@ -2099,88 +2099,11 @@ index 6add234..d6cf0cc 100644
 +#ifdef WII_NATIVE
 +#include "wii/dol.inc"
 +#endif
-diff --git a/game-code/PPOnline/source/match_hud.cpp b/game-code/PPOnline/source/match_hud.cpp
-index 4e537ec..a97d861 100644
---- a/game-code/PPOnline/source/match_hud.cpp
-+++ b/game-code/PPOnline/source/match_hud.cpp
-@@ -30,6 +30,12 @@
- #include "online_menu.h"
- #include "local_aspect.h"
- #include "ppom.h"
-+#ifdef WII_NATIVE
-+#include "wii/menu.h"
-+#ifdef WII_HAND_TEST
-+extern "C" void handDrawn(int,int);
-+#endif
-+#endif
- #include "training_room.h"
- 
- extern "C" {
-@@ -820,11 +826,59 @@ namespace MatchHud {
-         OnlineMenu::pingPopupDrawn();
-     }
- 
-+    // Tip is the transmitted selection point. Draw an original glove and
-+    // player cuff with the HUD's existing primitives, without a texture load.
-+    static void drawPeerHand(float x,float y,u32 tint,const char* label)
-+    {
-+        const u32 edge=0x101421FF, white=0xFFFFFFFF;
-+        for(int pass=0;pass<2;++pass) {
-+            float b=pass?0.f:1.5f;
-+            u32 ink=pass?white:edge;
-+            quad(x-2-b,y-b,x+3+b,y+17+b,ink);
-+            quad(x+3-b,y+8-b,x+8+b,y+17+b,ink);
-+            quad(x+8-b,y+10-b,x+13+b,y+17+b,ink);
-+            quad(x+13-b,y+12-b,x+17+b,y+22+b,ink);
-+            quad(x-9-b,y+13-b,x-4+b,y+18+b,ink);
-+            quad(x-7-b,y+16-b,x+15+b,y+22+b,ink);
-+            quad(x-4-b,y+21-b,x+14+b,y+25+b,ink);
-+        }
-+        for(int i=0;i<3;++i)
-+            quad(x+2+5*i,y+8+2*i,x+3+5*i,y+15,edge);
-+        if(y>437) y-=68;
-+        quad(x-9,y+24,x+19,y+43,edge);
-+        quad(x-8,y+25,x+18,y+42,tint);
-+        printFitted(label,x+5,y+25,0.52f,23,white);
-+    }
-+
-     // Inline hook at 0x8001792C (gfApplication frame loop, `addi r3, r30, 0x118`).
-     static void onFrameDrawn()
-     {
-         OnlineMatch::onFrameDrawn();
-         draw();
-+#ifdef WII_NATIVE
-+        // Only draw a fresh hand reported by a compatible peer while both
-+        // players are on character select. No changes to game simulation.
-+        static bool tracking;
-+        static float x,y;
-+        const auto& r=wii::room;
-+        if(wii::menu.inRoom && !wii::menu.needsClose && r.local.hand.on &&
-+           r.visibleHand(wii::menu.now)) {
-+            // CSS panels are 15 world units apart, 120 pixels at 640 wide.
-+            const float tx=320.f+r.remote.hand.x*(8.f/64.f);
-+            const float ty=240.f-r.remote.hand.y*((480.f/45.f)/64.f);
-+            x=tracking?x+(tx-x)*0.5f:tx; y=tracking?y+(ty-y)*0.5f:ty;
-+            tracking=true;
-+            begin2D();
-+            s_aspectX=aspectX();
-+            quadSetup();
-+            const bool first=r.match.remotePort==1;
-+            const u32 tint=first?0xE5383CFF:0x267FFAFF;
-+            drawPeerHand(x,y,tint,first?"P1":"P2");
-+#ifdef WII_HAND_TEST
-+            handDrawn(int(x),int(y));
-+#endif
-+        } else tracking=false;
-+#endif
-         drawPingPopup();
-         drawFade();
-         LocalAspect::frame();
 diff --git a/game-code/PPOnline/source/netmenu.cpp b/game-code/PPOnline/source/netmenu.cpp
-index ce65298..c788573 100644
+index b5d3b85..22af314 100644
 --- a/game-code/PPOnline/source/netmenu.cpp
 +++ b/game-code/PPOnline/source/netmenu.cpp
-@@ -32,6 +32,82 @@ extern "C" {
+@@ -33,6 +33,82 @@ extern "C" {
  
  namespace NetMenu {
  
@@ -2263,7 +2186,7 @@ index ce65298..c788573 100644
      // 0x8014B5F8 `li r6,0` before the DWC login call: load "logged in" (3) into r4 ...
      __attribute__((naked)) void setToLoggedIn()
      {
-@@ -903,6 +979,12 @@ namespace NetMenu {
+@@ -905,6 +981,12 @@ namespace NetMenu {
      void install(CoreApi* api)
      {
          api->syReplaceFunc(0x800B2404, reinterpret_cast<void*>(hkMuCreate), (void**)&s_origMuCreate);
@@ -2277,10 +2200,10 @@ index ce65298..c788573 100644
          api->sySimpleHook(0x8014B5FC, reinterpret_cast<void*>(setToLoggedIn2));
          api->sySimpleHook(0x80033b48, reinterpret_cast<void*>(disableMiiRender));
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 3a41fc5..1931972 100644
+index 3a41fc5..96ae8ce 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
-@@ -12,6 +12,28 @@
+@@ -12,6 +12,29 @@
  //                          on the controller they locked in with
  //   ResFont code map lookup 0x8015E410 replace -> a character the font lacks is drawn as a
  //                          fullwidth form or a lookalike it has (Text::fallbackChar)
@@ -2302,14 +2225,15 @@ index 3a41fc5..1931972 100644
 +#include "wii/player.h"
 +namespace wii { void liveTick(unsigned); }
 +#ifdef WII_PLAYER
-+namespace wii { void gameTick(unsigned); }
++class CoreApi;
++namespace wii { void gameTick(unsigned); void installUnpack(CoreApi*); }
 +#endif
 +#endif
 +#endif
  #include <gf/gf_scene.h>
  #include <memory.h>
  #include <mu/mu_msg.h>
-@@ -144,6 +166,30 @@ namespace Online {
+@@ -144,6 +167,22 @@ namespace Online {
              // A NULL msbin means "the MuMsg's own data" (MuMsg::setMsgData).
              const void* data = msbin ? msbin : self->m_msgData;
              const char* text = Text::overrideFor(self, window, line, data, lr);
@@ -2318,17 +2242,9 @@ index 3a41fc5..1931972 100644
 +                bool friends=!strcmp(text,"Play a specific person.");
 +                if(friends || !strcmp(text,"Compete against online opponents.")) {
 +                    const auto& menu=wii::menu;
-+                    if(menu.net && menu.account && !menu.needsClose) {
-+                        static char label[48];
-+                        const char* code=menu.account->connectCode;
-+                        const char* action=friends?"  /  Direct 1v1":"  /  Unranked";
-+                        unsigned pos=0;
-+                        for(char c:"Signed in  ") if(c) label[pos++]=c;
-+                        for(unsigned i=0;i<8 && code[i];++i) label[pos++]=code[i];
-+                        while(*action) label[pos++]=*action++;
-+                        label[pos]=0;
-+                        text=label;
-+                    } else text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
++                    // Signed in: the PC client's own caption. Otherwise what keeps it offline.
++                    if(!menu.net || !menu.account || menu.needsClose)
++                        text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
 +                } else if(!strcmp(text,"Play ranked matches."))
 +                    text="Ranked is unavailable on Wii.";
 +                else if(!strcmp(text,"Make a room for 2 to 4 players.") ||
@@ -2340,7 +2256,7 @@ index 3a41fc5..1931972 100644
              if (text) {
                  dbg.overrides++;
                  Text::printStyled(self, window, data, line, text);
-@@ -185,6 +231,29 @@ namespace Online {
+@@ -185,6 +224,29 @@ namespace Online {
          useOwnTracklists();
          Build::soloPokemonModules();
          Build::publish();
@@ -2370,10 +2286,10 @@ index 3a41fc5..1931972 100644
          OnlineMenu::tick();
          StageLegal::tick();
          SssPortraits::tick();
-@@ -301,8 +370,132 @@ namespace Online {
+@@ -301,8 +363,133 @@ namespace Online {
          return m;
      }
-
+ 
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // Match the desktop pacing hooks in HLE_Misc.cpp. Brawl can normally
 +    // run several logic ticks after one controller pass when a VI is late.
@@ -2497,6 +2413,7 @@ index 3a41fc5..1931972 100644
 +        }
 +#endif
 +#if defined(WII_NATIVE) && defined(WII_PLAYER)
++        wii::installUnpack(api);
 +        if(wii::reportsEnabled() && *(volatile u32*)0x801d8a44==0x9421ffd0)
 +            api->syReplaceFunc(0x801d8a44,reinterpret_cast<void*>(wii::captureException),(void**)&wii::originalException);
 +#endif
@@ -2504,13 +2421,13 @@ index 3a41fc5..1931972 100644
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index bd46fa3..b1ea221 100644
+index 855a040..003f2e6 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -48,6 +48,13 @@ extern "C" {
      u8 g_onlinePickStage = 0;
  }
-
+ 
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
 +#include <OS/OSError.h>
 +#ifdef WII_PLAYER
@@ -2519,9 +2436,9 @@ index bd46fa3..b1ea221 100644
 +namespace wii { void observeStocks(unsigned,int); bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 +#endif
  namespace OnlineMatch {
-
+ 
      static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
-@@ -718,6 +725,9 @@ namespace OnlineMatch {
+@@ -726,6 +733,9 @@ namespace OnlineMatch {
          }
          PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                            ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
@@ -2531,7 +2448,7 @@ index bd46fa3..b1ea221 100644
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -871,6 +881,20 @@ namespace OnlineMatch {
+@@ -880,6 +890,20 @@ namespace OnlineMatch {
              s_pickedAsl = picked ? s_sssAsl : 0;
          }
          s_sssAsl = 0;
@@ -2552,7 +2469,7 @@ index bd46fa3..b1ea221 100644
          backToCss(seq);
          return 1;
      }
-@@ -909,6 +933,17 @@ namespace OnlineMatch {
+@@ -918,6 +942,17 @@ namespace OnlineMatch {
          for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
              if ((s_matchQuitPorts >> p) & 1) quitter = p;
          }
@@ -2570,7 +2487,7 @@ index bd46fa3..b1ea221 100644
          if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
          else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
          backToCss(seq);
-@@ -1027,6 +1062,25 @@ namespace OnlineMatch {
+@@ -1036,6 +1071,25 @@ namespace OnlineMatch {
      //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
      // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
      // fighter tables before this one builds its own is never read as "out".
@@ -2596,7 +2513,7 @@ index bd46fa3..b1ea221 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -1060,6 +1114,73 @@ namespace OnlineMatch {
+@@ -1069,6 +1123,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -2670,7 +2587,7 @@ index bd46fa3..b1ea221 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1250,6 +1371,41 @@ namespace OnlineMatch {
+@@ -1274,6 +1395,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2712,7 +2629,7 @@ index bd46fa3..b1ea221 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1257,10 +1413,19 @@ namespace OnlineMatch {
+@@ -1281,10 +1437,19 @@ namespace OnlineMatch {
          const u8 mePort = OnlineMenu::nobodyPlaysHere() ? 0xFF : me.localPort;
          Online::setRumblePorts(g_onlineCss && g_onlineMatchGame, mePort < 4 ? s_portPad[mePort] : 0xFF,
                                 me.lockPad);
@@ -2732,10 +2649,10 @@ index bd46fa3..b1ea221 100644
          if ((g_onlineCss && g_onlineMatchGame) || (dbg.cfg & PPOM::CFG_TEST_GONE)) tickPlayers();
          if (pairRoom()) TrainingRoom::pairSandbag(*(u32*)GAME_FRAME);
          // This player quit a 3-4 player match (pponline_pauseResult) and Dolphin has ended the
-@@ -1985,8 +2150,64 @@ namespace OnlineMatch {
+@@ -2029,8 +2194,64 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
-
+ 
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // Immediately after the call at 0x80949c18 the volatile registers
 +    // are dead. Replay the displaced load and continue into the original
@@ -2798,7 +2715,7 @@ index bd46fa3..b1ea221 100644
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
-index 467904f..b21fa6d 100644
+index 6406584..a48ddba 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
 @@ -19,6 +19,9 @@
@@ -2811,28 +2728,7 @@ index 467904f..b21fa6d 100644
  #include "netmenu.h"
  #include "room_play.h"
  #include "special_box.h"
-@@ -67,6 +70,9 @@ extern "C" {
-     extern u8 g_onlinePickStage;
- }
- 
-+#ifdef WII_NATIVE
-+namespace RoomCss { void prepareSingles(); void singlesPeer(const PanelView&); }
-+#endif
- namespace OnlineMenu {
- 
-     enum Phase { PH_IDLE = 0, PH_SEARCHING = 1, PH_CONNECTING = 2, PH_CONNECTED = 3, PH_ERROR = 4 };
-@@ -959,6 +965,10 @@ namespace OnlineMenu {
-         // 2v2: the party's CSS between searches, the plain one while its four play (a session).
-         if (s.mode == PPOM::MODE_TWOS)
-             s.roomEntry = PPOM::g_block.local.state >= PPOM::LS_CONNECTING ? ROOM_ENTRY_NONE : ROOM_ENTRY_TWOS;
-+#ifdef WII_NATIVE
-+        if (s.mode==PPOM::MODE_DIRECT || s.mode==PPOM::MODE_UNRANKED) RoomCss::prepareSingles();
-+        else
-+#endif
-         if (roomCss() || s.mode == PPOM::MODE_TWOS) RoomCss::prepareRecords();   // (2v2: its four)
-         if (s.mode >= 0) restoreTag();
-     }
-@@ -5353,6 +5363,15 @@ namespace OnlineMenu {
+@@ -5443,6 +5446,15 @@ namespace OnlineMenu {
          // In a match: nothing that differs between the machines may change the game while the
          // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
          // a disconnect, which Dolphin reports after the rollback session has ended).
@@ -2848,57 +2744,7 @@ index 467904f..b21fa6d 100644
          if (strcmp(scene, "scMelee") == 0) {
              s.stepFloor = s.stepSeq;
              // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
-@@ -5412,6 +5431,49 @@ namespace OnlineMenu {
-         const bool characterSelect = strcmp(scene, "scSelctCharacter") == 0;
-         if (characterSelect) rememberPanels(cssTask());
-         bool onCss = g_onlineCss && s.mode >= 0 && characterSelect;
-+#ifdef WII_NATIVE
-+        // The hand's world coordinates, like RoomCss::panelUnderHand.
-+        // Do not touch the other panels or change the local character pick.
-+        wii::room.moveHand(false,0,0);
-+        if (onCss && wii::menu.inRoom && !wii::menu.needsClose) {
-+            u8* area = playerArea();
-+            u8* hand = area ? *(u8**)(area + 0x1A8) : NULL;
-+            if (isPtr((u32)hand))
-+                wii::room.moveHand(true,*(float*)(hand + 0x90),*(float*)(hand + 0x94));
-+        }
-+        // Use the existing room panel renderer. Keep the local player in
-+        // area zero and never write the remote pick to the local lock.
-+        static bool showedPeer;
-+        const auto& lobby=wii::room;
-+        const bool connected=onCss && wii::menu.inRoom && !wii::menu.needsClose &&
-+            !lobby.inputsActive && (lobby.state==wii::Present || lobby.state==wii::BothLocked);
-+        if(onCss && s.cssMsg && (connected || showedPeer)) {
-+            RoomCss::PanelView views[3]={};
-+            for(auto& v:views) {
-+                v.kind=RoomCss::PV_CLOSED;
-+                v.css=Build::CSS_NONE;
-+                v.team=PPOM::TEAM_NONE;
-+            }
-+            if(connected) {
-+                auto& v=views[0];
-+                u16Name(v.name,lobby.match.peerName);
-+                const auto& pick=lobby.remote;
-+                const bool current=pick.game==lobby.index+1 && wii::menu.now-lobby.stateAt<1000;
-+                v.kind=current && pick.ready ? RoomCss::PV_READY : RoomCss::PV_CHOOSING;
-+                if(current && pick.kind!=255) {
-+                    // Derive the portrait from the local roster. A random
-+                    // pick stays random even when the match resolved it.
-+                    int css=pick.css==Build::CSS_RANDOM ? Build::CSS_RANDOM : cssOfKind(pick.kind);
-+                    if(css>=0 && css<Build::CSS_IDS && css!=Build::CSS_NONE) {
-+                        v.css=(u8)css;
-+                        v.costume=css==Build::CSS_RANDOM ? 0 : pick.costume & PPOM::COSTUME_COLOUR;
-+                    }
-+                }
-+            }
-+            RoomCss::singlesPeer(views[0]);
-+        }
-+        showedPeer=connected;
-+#endif
-         if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
-         g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
-         if (g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0) {
-@@ -5517,6 +5579,9 @@ namespace OnlineMenu {
+@@ -5607,6 +5619,9 @@ namespace OnlineMenu {
              // Z would leave). Its match starts once SESSION has it, as a connected game's does.
              maskButtons(BTN_START | BTN_B | BTN_Z);
              const PPOM::Session& se = PPOM::g_block.session;
@@ -2908,7 +2754,7 @@ index 467904f..b21fa6d 100644
              if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                  s.playbackPending = false;
                  g_onlineMatchGame = se.game;
-@@ -5531,6 +5596,15 @@ namespace OnlineMenu {
+@@ -5621,6 +5636,15 @@ namespace OnlineMenu {
              }
              return;
          }
@@ -2924,8 +2770,110 @@ index 467904f..b21fa6d 100644
          startWithCoinUp(pressed, b);
          // After a pair room whose search goes on (searching again): back to the waiting room, as
          // after the search's START.
+diff --git a/game-code/PPOnline/source/rel.cpp b/game-code/PPOnline/source/rel.cpp
+index 04b4a59..07d25a7 100644
+--- a/game-code/PPOnline/source/rel.cpp
++++ b/game-code/PPOnline/source/rel.cpp
+@@ -15,12 +15,27 @@
+ namespace RelStubs {
+     const u32 LWZ_R0_8 = 0x80010008;    // lwz r0,0x8(r1)
+     const u32 LWZ_R0_94 = 0x80010094;   // lwz r0,0x94(r1)
++#ifdef WII_NATIVE
++    // Each REL load can rewrite both the branch to the hook and the
++    // trampoline back into the newly located module. Remember all three
++    // kinds of hooks, up to the loader's thunk limit.
++    const int MAX = 128;
++    static void publishCode(u32 address, u32 size)
++    {
++        DCFlushRange((void*)address, size);
++        ICInvalidateRange((void*)address, size);
++    }
++#else
+     const int MAX = 64;
++#endif
+ 
+     struct Hook {
+         u32 offset;
+         int moduleId;
+         u32 replacement;
++#ifdef WII_NATIVE
++        void* original;
++#endif
+     };
+     static Hook s_hooks[MAX];
+     static int s_count = 0;
+@@ -48,11 +63,17 @@ namespace RelStubs {
+         const u32* t = (const u32*)thunk;
+         if (t[0] != (0x3D800000 | (replacement >> 16)) || t[1] != (0x618C0000 | (replacement & 0xFFFF)))
+             return;
+-        if (bl[1] != LWZ_R0_8 || bl[3] != LWZ_R0_94) return;   // v3.2.0's order already
+-        bl[1] = LWZ_R0_94;
+-        bl[3] = LWZ_R0_8;
++        if (bl[1] == LWZ_R0_8 && bl[3] == LWZ_R0_94) {
++            bl[1] = LWZ_R0_94;
++            bl[3] = LWZ_R0_8;
++        }
++#ifdef WII_NATIVE
++        publishCode(stub, 13 * 4);
++        publishCode(target, 4);
++#else
+         DCFlushRange(bl, 16);
+         ICInvalidateRange(bl, 16);
++#endif
+     }
+ 
+     static void onModuleLoaded(gfModuleInfo* info)
+@@ -60,11 +81,26 @@ namespace RelStubs {
+         gfModuleHeader* header = info->m_module->header;
+         const u32 text = header->getTextSectionAddr();
+         for (int i = 0; i < s_count; i++) {
+-            if (s_hooks[i].moduleId == (int)header->id) fix(text + s_hooks[i].offset, s_hooks[i].replacement);
++            const Hook& h = s_hooks[i];
++            if (h.moduleId != (int)header->id) continue;
++            const u32 target = text + h.offset;
++#ifdef WII_NATIVE
++            // The original is a two-word trampoline for replacements.
++            // Simple hooks have only the single branch in the hook record.
++            if (!h.replacement) {
++                const u32 branch = branchTarget(target, 0);
++                if (branch < 0x80000000 || branch >= 0x81800000) continue;
++                if (h.original) publishCode((u32)h.original, 8);
++                publishCode(branch, 4);
++                publishCode(target, 4);
++                continue;
++            }
++#endif
++            fix(target, h.replacement);
+         }
+     }
+ 
+-    // The CoreApi the plugin's install sees: the loader's, with each module inline hook noted.
++    // The plugin uses the loader's CoreApi with a record of the module hooks.
+     // Laid out as CoreApi (a class with the same virtual functions in the same order), as the
+     // loader's ThunkApi is.
+     // (Its functions are defined below the class, not in it: functions defined in a class are
+@@ -102,6 +138,9 @@ namespace RelStubs {
+     void Api::sySimpleHookRel(const u32 offset, const void* replacement, int moduleId)
+     {
+         s_api->sySimpleHookRel(offset, replacement, moduleId);
++#ifdef WII_NATIVE
++        if (s_count < MAX) s_hooks[s_count++] = {offset, moduleId, 0, nullptr};
++#endif
+     }
+     void Api::syReplaceFunc(const u32 address, const void* replacement, void** original)
+     {
+@@ -110,6 +149,9 @@ namespace RelStubs {
+     void Api::syReplaceFuncRel(const u32 offset, const void* replacement, void** original, int moduleId)
+     {
+         s_api->syReplaceFuncRel(offset, replacement, original, moduleId);
++#ifdef WII_NATIVE
++        if (s_count < MAX) s_hooks[s_count++] = {offset, moduleId, 0, original ? *original : nullptr};
++#endif
+     }
+     void Api::moduleLoadEventSubscribe(SyringeCore::ModuleLoadCB cb)
+     {
 diff --git a/game-code/PPOnline/source/room_css.cpp b/game-code/PPOnline/source/room_css.cpp
-index a1d7c88..4522599 100644
+index b3b9763..3c6c742 100644
 --- a/game-code/PPOnline/source/room_css.cpp
 +++ b/game-code/PPOnline/source/room_css.cpp
 @@ -271,7 +271,7 @@ namespace RoomCss {
@@ -2937,7 +2885,7 @@ index a1d7c88..4522599 100644
      {
          u8* sel = selCharData();
          if (!sel) return;
-@@ -281,12 +281,18 @@ namespace RoomCss {
+@@ -281,12 +281,15 @@ namespace RoomCss {
                  s_savedState[i] = rec[0x01];
                  s_savedCss[i] = sel[0x0A + 4 * i];
              }
@@ -2949,43 +2897,164 @@ index a1d7c88..4522599 100644
      }
  
 +    void prepareRecords() { buildRecords(4); }
-+#ifdef WII_NATIVE
-+    void prepareSingles() { buildRecords(2); }
-+#endif
 +
      // A room's CSS about to be built again as another online CSS (the launcher's Direct invite on
      // a room's CSS): records 1-3 back to what the Wi-Fi CSS had, so it builds its own panels.
      void releaseRecords()
-@@ -763,6 +769,29 @@ namespace RoomCss {
-         }
-     }
- 
-+#ifdef WII_NATIVE
-+    // Singles uses a Versus panel without the Wi-Fi state model. Do not
-+    // call STATE_SET or change the CSS's player count, teams or slot order.
-+    void singlesPeer(const PanelView& v)
-+    {
-+        u8* t=cssTask();
-+        u8* a=t ? area(t,1) : NULL;
-+        if(!a) return;
-+        Shown& sh=s_shown[1];
-+        if(sh.kind==v.kind && sh.css==v.css && sh.costume==v.costume &&
-+           !strcmp(sh.name,v.name)) return;
-+        if(sh.kind==0xFF) *(u32*)a=2;
-+        if(v.css!=CSS_NONE) {
-+            setChar(a,v.css);
-+            *(u32*)(a+0x1BC)=v.costume;
-+            SET_CHAR_PIC(a,v.css,1,v.costume,0,*(u32*)(a+0x1C0),0);
-+            if(sh.kind==0xFF || sh.css!=v.css) DECIDE(a);
-+        } else if(*(u32*)(a+0x1B8)!=CSS_NONE) setChar(a,CSS_NONE);
-+        plate(a,v.name);
-+        sh.kind=v.kind; sh.css=v.css; sh.costume=v.costume;
-+        memcpy(sh.name,v.name,sizeof(sh.name));
+diff --git a/game-code/PPOnline/source/wii/diagnostics.cpp b/game-code/PPOnline/source/wii/diagnostics.cpp
+new file mode 100644
+index 0000000..a2f829e
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/diagnostics.cpp
+@@ -0,0 +1,148 @@
++#ifdef WII_PLAYER
++#include <revolution/types.h>
++#include <OS/OSThread.h>
++#include <OS/OSContext.h>
++#include <OS/OSError.h>
++#include <IPC/ipcclt.h>
++#include <string.h>
++#include "online.h"
++
++namespace wii {
++namespace {
++#define REPORT_HOST "brawl-wii-updates.firescribe-share-worker.workers.dev"
++alignas(32) char host[64]=REPORT_HOST;
++alignas(32) char path[32]="/dev/net/ip/top";
++constexpr char prefix[]="POST /v1/game-report HTTP/1.1\r\nHost: " REPORT_HOST
++    "\r\nContent-Length: 80\r\nConnection: close\r\n\r\n";
++alignas(32) unsigned char packet[320],response[512],stack[6144];
++alignas(32) unsigned arg[8],dns[0x460/4],addr[8];
++alignas(32) IPCIOVector vec[4];
++alignas(32) OSThread thread;
++struct Record {
++    unsigned ticket[8],sequence,type,frame,scene,previous,ms,fault[6];
++};
++static_assert(sizeof(Record)==80,"Wii report");
++Record event;
++volatile unsigned frames,scene,previous,now;
++unsigned fault[6],ready;
++bool enabled,started;
++unsigned complete;
++
++bool post(int dev,int fd) {
++    arg[0]=fd; arg[1]=1; arg[2]=0x08020050; arg[3]=dns[0x110/4];
++    if(IOS_Ioctl(dev,4,arg,16,nullptr,0)) return false;
++    memcpy(packet,prefix,sizeof(prefix)-1);
++    memcpy(packet+sizeof(prefix)-1,&event,sizeof(event));
++    unsigned len=sizeof(prefix)-1+sizeof(event);
++    arg[0]=fd; arg[1]=arg[2]=arg[3]=arg[4]=0;
++    vec[0]={packet,len}; vec[1]={arg,20};
++    if(IOS_Ioctlv(dev,13,2,0,vec)!=int(len)) return false;
++    arg[0]=fd; arg[1]=0;
++    vec[0]={arg,8}; vec[1]={response,sizeof(response)}; vec[2]={addr,8};
++    return IOS_Ioctlv(dev,12,1,2,vec)>=12 && response[9]=='2' && response[10]=='0' && response[11]=='4';
++}
++bool sendRecord() {
++    int dev=IOS_Open(path,IPC_OPEN_NONE);
++    if(dev<0) return false;
++    bool ok=false;
++    if(!IOS_Ioctl(dev,17,host,sizeof(host),dns,sizeof(dns)) && dns[0x340/4]) {
++        arg[0]=2; arg[1]=1; arg[2]=0;
++        int fd=IOS_Ioctl(dev,15,arg,12,nullptr,0);
++        if(fd>=0) {
++            ok=post(dev,fd);
++            arg[0]=fd;
++            IOS_Ioctl(dev,3,arg,4,nullptr,0);
++        }
 +    }
++    IOS_Close(dev);
++    return ok;
++}
++// Only this thread uses IOS. A stopped scheduler or loss of power can still
++// prevent a final upload, so checkpoint scene changes before a possible fault.
++void* worker(void*) {
++    unsigned last=0,idle=0,delay=0,heartbeat=0,seen=99;
++    bool stalled=false;
++    while(event.sequence<20000) {
++        OSSleepTicks(6075000);
++        unsigned f=frames;
++        if(f!=last) { idle=0; stalled=false; last=f; }
++        else ++idle;
++        unsigned s=scene;
++        bool crashed=__atomic_load_n(&ready,__ATOMIC_ACQUIRE);
++        if(!crashed && (idle<150 || stalled)) {
++            if(delay) { --delay; continue; }
++            if(idle>=150 || (seen==s && ++heartbeat<600)) continue;
++        }
++        event.type=crashed?2:idle>=150?1:0;
++        event.frame=f; event.scene=s; event.previous=previous; event.ms=now;
++        if(crashed) memcpy(event.fault,fault,sizeof(fault));
++        ++event.sequence;
++        bool ok=sendRecord();
++        OSReport("[BO-Wii] report type=%u seq=%u scene=%u ack=%u\n",event.type,event.sequence,s,unsigned(ok));
++        if(crashed) {
++            for(int n=0;!ok && n<2;++n) { OSSleepTicks(60750000); ok=sendRecord(); }
++            __atomic_store_n(&complete,1,__ATOMIC_RELEASE);
++            return nullptr;
++        }
++        if(event.type==1) stalled=true;
++        seen=s; heartbeat=0; delay=ok?5:100;
++    }
++    return nullptr;
++}
++}
++
++void (*originalException)(unsigned,void*,unsigned,unsigned);
++void captureException(unsigned error,void* ptr,unsigned dsisr,unsigned dar) {
++    if(ptr && (error==2 || error==3 || error==5 || error==6) &&
++       !__atomic_load_n(&ready,__ATOMIC_RELAXED)) {
++        OSContext* ctx=(OSContext*)ptr;
++        fault[0]=error; fault[1]=ctx->srr0; fault[2]=ctx->lr;
++        fault[3]=dar; fault[4]=dsisr; fault[5]=ctx->srr1;
++        __atomic_store_n(&ready,1,__ATOMIC_RELEASE);
++        // The default fatal path halts with interrupts off. Give the existing
++        // worker a bounded opportunity to run only for unhandled faults in
++        // interruptible code. Leave registered exception handlers alone.
++        if(started && (ctx->srr1&0x8002)==0x8002 &&
++           !((volatile unsigned*)0x804dd190)[error] &&
++           !(error==6 && (ctx->srr1&0x100000) && *(volatile unsigned*)0x804dd1d0)) {
++            unsigned begin,t;
++            asm volatile("mftb %0":"=r"(begin));
++            // Save the original register dump before interrupts can reuse
++            // the current OS context. EE requires RI on the exception path.
++            static OSContext saved;
++            memcpy(&saved,ptr,sizeof(saved));
++            ptr=&saved;
++            unsigned msr;
++            asm volatile("mfmsr %0":"=r"(msr));
++            asm volatile("mtmsr %0; isync"::"r"(msr|0x8002):"memory");
++            do {
++                asm volatile("mftb %0":"=r"(t));
++            } while(t-begin<60750000u*4 && !__atomic_load_n(&complete,__ATOMIC_ACQUIRE));
++            asm volatile("mtmsr %0; isync"::"r"(msr):"memory");
++        }
++    }
++    originalException(error,ptr,dsisr,dar);
++}
++bool reportsEnabled() {
++    const unsigned* src=(const unsigned*)0x8057ffe0;
++    enabled=src[0]==0x424f4531;
++    if(enabled) memcpy(event.ticket,src,32);
++    return enabled;
++}
++void diagnosticTick(unsigned ms) {
++    if(!enabled) return;
++    unsigned s=Online::inScene("muMenuMain")?1:Online::inScene("scSelctCharacter")?2:
++        Online::inScene("scSelStage")?3:Online::inScene("scMelee")?4:
++        Online::inScene("scVsResult")?5:0;
++    if(s && s!=scene) { previous=scene; scene=s; }
++    now=ms;
++    ++frames;
++
++    if(!started && s==1) {
++        if(OSCreateThread(&thread,worker,nullptr,stack+sizeof(stack),sizeof(stack),7,0))
++            { started=true; OSResumeThread(&thread); }
++        else enabled=false;
++    }
++}
++}
 +#endif
-     static void apply(u8* task, int i, const PanelView& v, bool teams)
-     {
-         u8* a = area(task, i);
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
 index 0000000..204b459
@@ -4282,7 +4351,7 @@ index 0000000..34217d2
 +}
 diff --git a/game-code/PPOnline/source/wii/player.cpp b/game-code/PPOnline/source/wii/player.cpp
 new file mode 100644
-index 0000000..de160b5
+index 0000000..b4b8edf
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/player.cpp
 @@ -0,0 +1,97 @@
@@ -4328,7 +4397,7 @@ index 0000000..de160b5
 +            menu.loginNotice="Offline. Run Link Wii.bat on PC.";
 +            return;
 +        }
-+        player={profile.uid,profile.key,profile.code,profile.name,"0.2.59","0.1.0-wii",profile.game};
++        player={profile.uid,profile.key,profile.code,profile.name,"0.2.63","0.1.0-wii",profile.game};
 +    }
 +    if(!player.uid || denied) return;
 +    if(socket && socket->state()==Failed && !menu.inRoom) {
@@ -7466,6 +7535,73 @@ index 0000000..0801b49
 +    return nullptr;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/unpack.cpp b/game-code/PPOnline/source/wii/unpack.cpp
+new file mode 100644
+index 0000000..f43c1b2
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/unpack.cpp
+@@ -0,0 +1,61 @@
++// Where Brawl puts a compressed file while it unpacks it.
++//
++// gfArchive's reader (text+0x15CA4) moves every compressed costume out of the way before it
++// unpacks it: a block of the file's size from the Network heap (archive+0x18), a copy, the
++// unpacking, the block freed again, all in one call. On a PC the Network heap is empty then. On
++// a Wii this plugin lives in it, and 78 of Project+ 3.2.1's 854 costumes (Sheik's first one,
++// 975,092 bytes; the biggest 1,096,170) no longer fit: the copy went to address 0 and the game
++// stopped with a data exception on the loading screen, for either player's character.
++//
++// The block only has to exist during that one call, so it may come from any heap with room. An
++// empty heap first: nothing else is placed in it meanwhile, so it is empty again afterwards.
++#ifdef WII_PLAYER
++#include <gf/gf_heap_manager.h>
++#include <gf/gf_memory_pool.h>
++#include <OS/OSError.h>
++#include "online.h"
++#include <sy_core.h>
++
++namespace wii {
++typedef void* (*PoolAlloc)(gfMemoryPool*,unsigned,int);
++static gfMemoryPool* roomFor(gfMemoryPool* network,unsigned size) {
++    const unsigned need=size+64;
++    if(network && network->getMaxFreeBlockSize()>=need) return network;
++    gfMemoryPool* best=network;
++    unsigned room=0;
++    for(unsigned i=0;i<0x47;++i) {
++        gfMemoryPool* pool=g_HeapInfos[i].m_memoryPool;
++        const unsigned a=unsigned(pool), total=g_HeapInfos[i].m_size;
++        if(!pool || pool==network || (a&31) || total<need ||
++           !((a>=0x80400000 && a<0x81800000) || (a>=0x90000000 && a<0x93600000))) continue;
++        const unsigned free=pool->getMaxFreeBlockSize();
++        if(free<need) continue;
++        // Nothing allocated (the pool's own header aside) beats any amount of room.
++        const unsigned score=free+256>=total ? 0x80000000u+(0x7fffffffu-free) : free;
++        if(score>room) { room=score; best=pool; }
++    }
++    return best;
++}
++extern "C" void* boUnpackBlock(gfMemoryPool* network,unsigned size,int align) {
++    gfMemoryPool* pool=roomFor(network,size);
++#ifdef WII_LOCAL
++    if(pool!=network) OSReport("[BO-Local] unpack %u bytes in pool %08x\n",size,unsigned(pool));
++#endif
++    return ((PoolAlloc)0x80025c58)(pool,size,align);
++}
++// In place of the allocation's `bl` (0x80015CBC). The volatile registers are the call's.
++__attribute__((naked)) static void unpackHook() {
++    asm volatile(
++        "bl boUnpackBlock\n\t"
++        "lis 12,0x8001\n\t"
++        "ori 12,12,0x5cc0\n\t"
++        "mtctr 12\n\t"
++        "bctr\n\t");
++}
++void installUnpack(CoreApi* api) {
++    if(*(volatile unsigned*)0x80015cbc==0x4800ff9d)
++        api->sySimpleHook(0x80015cbc,reinterpret_cast<void*>(unpackHook));
++    else OSReport("[BO-Wii] unpack hook mismatch\n");
++}
++}
++#endif
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
 index 0000000..a3c9c5e
@@ -8569,7 +8705,7 @@ index 0000000..a462d4f
 +    printf("%u\n",total);
 +}
 diff --git a/game-code/PPOnline/tests/lobby_fragments.cpp b/game-code/PPOnline/tests/lobby_fragments.cpp
-new file mode 100755
+new file mode 100644
 index 0000000..cdb03a9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/lobby_fragments.cpp
@@ -14946,8 +15082,8 @@ index 7cb6e89..0e8e15e 100644
          ICInvalidateRange(bl, 16);
 +#endif
      }
-
-
+ 
+ 
 @@ -264,6 +274,16 @@ namespace Loader {
          {
              const void* t = thunk(replacement);
@@ -14984,7 +15120,7 @@ index 7cb6e89..0e8e15e 100644
          return net;
 +#endif
      }
-
+ 
      // The plugin file, as sy_core reads it ("%s/%s" with "plugins"; P+'s file patch serves it from
      // /Project+/pf/plugins/ on the SD card).
 +#ifdef WII_PREVIEW
@@ -14994,7 +15130,7 @@ index 7cb6e89..0e8e15e 100644
 +#else
      static const char PATH[] = "plugins/PPOnline.rel";
 +#endif
-
+ 
      static void loadPlugin()
      {
 diff --git a/game-code/build.sh b/game-code/build.sh
@@ -15027,259 +15163,3 @@ index bf65f4e..2160ab5 100644
  if [ "$size" -gt "$BUDGET" ]; then
    echo "PPOnline.rel: asks $size bytes, $((size - BUDGET)) OVER its budget of $BUDGET (build.sh)" >&2
    over=1
-diff --git a/game-code/PPOnline/source/rel.cpp b/game-code/PPOnline/source/rel.cpp
-index 04b4a59..07d25a7 100644
---- a/game-code/PPOnline/source/rel.cpp
-+++ b/game-code/PPOnline/source/rel.cpp
-@@ -15,12 +15,27 @@
- namespace RelStubs {
-     const u32 LWZ_R0_8 = 0x80010008;    // lwz r0,0x8(r1)
-     const u32 LWZ_R0_94 = 0x80010094;   // lwz r0,0x94(r1)
-+#ifdef WII_NATIVE
-+    // Each REL load can rewrite both the branch to the hook and the
-+    // trampoline back into the newly located module. Remember all three
-+    // kinds of hooks, up to the loader's thunk limit.
-+    const int MAX = 128;
-+    static void publishCode(u32 address, u32 size)
-+    {
-+        DCFlushRange((void*)address, size);
-+        ICInvalidateRange((void*)address, size);
-+    }
-+#else
-     const int MAX = 64;
-+#endif
-
-     struct Hook {
-         u32 offset;
-         int moduleId;
-         u32 replacement;
-+#ifdef WII_NATIVE
-+        void* original;
-+#endif
-     };
-     static Hook s_hooks[MAX];
-     static int s_count = 0;
-@@ -48,11 +63,17 @@ namespace RelStubs {
-         const u32* t = (const u32*)thunk;
-         if (t[0] != (0x3D800000 | (replacement >> 16)) || t[1] != (0x618C0000 | (replacement & 0xFFFF)))
-             return;
--        if (bl[1] != LWZ_R0_8 || bl[3] != LWZ_R0_94) return;   // v3.2.0's order already
--        bl[1] = LWZ_R0_94;
--        bl[3] = LWZ_R0_8;
-+        if (bl[1] == LWZ_R0_8 && bl[3] == LWZ_R0_94) {
-+            bl[1] = LWZ_R0_94;
-+            bl[3] = LWZ_R0_8;
-+        }
-+#ifdef WII_NATIVE
-+        publishCode(stub, 13 * 4);
-+        publishCode(target, 4);
-+#else
-         DCFlushRange(bl, 16);
-         ICInvalidateRange(bl, 16);
-+#endif
-     }
-
-     static void onModuleLoaded(gfModuleInfo* info)
-@@ -60,11 +81,26 @@ namespace RelStubs {
-         gfModuleHeader* header = info->m_module->header;
-         const u32 text = header->getTextSectionAddr();
-         for (int i = 0; i < s_count; i++) {
--            if (s_hooks[i].moduleId == (int)header->id) fix(text + s_hooks[i].offset, s_hooks[i].replacement);
-+            const Hook& h = s_hooks[i];
-+            if (h.moduleId != (int)header->id) continue;
-+            const u32 target = text + h.offset;
-+#ifdef WII_NATIVE
-+            // The original is a two-word trampoline for replacements.
-+            // Simple hooks have only the single branch in the hook record.
-+            if (!h.replacement) {
-+                const u32 branch = branchTarget(target, 0);
-+                if (branch < 0x80000000 || branch >= 0x81800000) continue;
-+                if (h.original) publishCode((u32)h.original, 8);
-+                publishCode(branch, 4);
-+                publishCode(target, 4);
-+                continue;
-+            }
-+#endif
-+            fix(target, h.replacement);
-         }
-     }
-
--    // The CoreApi the plugin's install sees: the loader's, with each module inline hook noted.
-+    // The plugin uses the loader's CoreApi with a record of the module hooks.
-     // Laid out as CoreApi (a class with the same virtual functions in the same order), as the
-     // loader's ThunkApi is.
-     // (Its functions are defined below the class, not in it: functions defined in a class are
-@@ -102,6 +138,9 @@ namespace RelStubs {
-     void Api::sySimpleHookRel(const u32 offset, const void* replacement, int moduleId)
-     {
-         s_api->sySimpleHookRel(offset, replacement, moduleId);
-+#ifdef WII_NATIVE
-+        if (s_count < MAX) s_hooks[s_count++] = {offset, moduleId, 0, nullptr};
-+#endif
-     }
-     void Api::syReplaceFunc(const u32 address, const void* replacement, void** original)
-     {
-@@ -110,6 +149,9 @@ namespace RelStubs {
-     void Api::syReplaceFuncRel(const u32 offset, const void* replacement, void** original, int moduleId)
-     {
-         s_api->syReplaceFuncRel(offset, replacement, original, moduleId);
-+#ifdef WII_NATIVE
-+        if (s_count < MAX) s_hooks[s_count++] = {offset, moduleId, 0, original ? *original : nullptr};
-+#endif
-     }
-     void Api::moduleLoadEventSubscribe(SyringeCore::ModuleLoadCB cb)
-     {
-diff --git a/game-code/PPOnline/source/wii/diagnostics.cpp b/game-code/PPOnline/source/wii/diagnostics.cpp
-new file mode 100644
-index 0000000..a2f829e
---- /dev/null
-+++ b/game-code/PPOnline/source/wii/diagnostics.cpp
-@@ -0,0 +1,148 @@
-+#ifdef WII_PLAYER
-+#include <revolution/types.h>
-+#include <OS/OSThread.h>
-+#include <OS/OSContext.h>
-+#include <OS/OSError.h>
-+#include <IPC/ipcclt.h>
-+#include <string.h>
-+#include "online.h"
-+
-+namespace wii {
-+namespace {
-+#define REPORT_HOST "brawl-wii-updates.firescribe-share-worker.workers.dev"
-+alignas(32) char host[64]=REPORT_HOST;
-+alignas(32) char path[32]="/dev/net/ip/top";
-+constexpr char prefix[]="POST /v1/game-report HTTP/1.1\r\nHost: " REPORT_HOST
-+    "\r\nContent-Length: 80\r\nConnection: close\r\n\r\n";
-+alignas(32) unsigned char packet[320],response[512],stack[6144];
-+alignas(32) unsigned arg[8],dns[0x460/4],addr[8];
-+alignas(32) IPCIOVector vec[4];
-+alignas(32) OSThread thread;
-+struct Record {
-+    unsigned ticket[8],sequence,type,frame,scene,previous,ms,fault[6];
-+};
-+static_assert(sizeof(Record)==80,"Wii report");
-+Record event;
-+volatile unsigned frames,scene,previous,now;
-+unsigned fault[6],ready;
-+bool enabled,started;
-+unsigned complete;
-+
-+bool post(int dev,int fd) {
-+    arg[0]=fd; arg[1]=1; arg[2]=0x08020050; arg[3]=dns[0x110/4];
-+    if(IOS_Ioctl(dev,4,arg,16,nullptr,0)) return false;
-+    memcpy(packet,prefix,sizeof(prefix)-1);
-+    memcpy(packet+sizeof(prefix)-1,&event,sizeof(event));
-+    unsigned len=sizeof(prefix)-1+sizeof(event);
-+    arg[0]=fd; arg[1]=arg[2]=arg[3]=arg[4]=0;
-+    vec[0]={packet,len}; vec[1]={arg,20};
-+    if(IOS_Ioctlv(dev,13,2,0,vec)!=int(len)) return false;
-+    arg[0]=fd; arg[1]=0;
-+    vec[0]={arg,8}; vec[1]={response,sizeof(response)}; vec[2]={addr,8};
-+    return IOS_Ioctlv(dev,12,1,2,vec)>=12 && response[9]=='2' && response[10]=='0' && response[11]=='4';
-+}
-+bool sendRecord() {
-+    int dev=IOS_Open(path,IPC_OPEN_NONE);
-+    if(dev<0) return false;
-+    bool ok=false;
-+    if(!IOS_Ioctl(dev,17,host,sizeof(host),dns,sizeof(dns)) && dns[0x340/4]) {
-+        arg[0]=2; arg[1]=1; arg[2]=0;
-+        int fd=IOS_Ioctl(dev,15,arg,12,nullptr,0);
-+        if(fd>=0) {
-+            ok=post(dev,fd);
-+            arg[0]=fd;
-+            IOS_Ioctl(dev,3,arg,4,nullptr,0);
-+        }
-+    }
-+    IOS_Close(dev);
-+    return ok;
-+}
-+// Only this thread uses IOS. A stopped scheduler or loss of power can still
-+// prevent a final upload, so checkpoint scene changes before a possible fault.
-+void* worker(void*) {
-+    unsigned last=0,idle=0,delay=0,heartbeat=0,seen=99;
-+    bool stalled=false;
-+    while(event.sequence<20000) {
-+        OSSleepTicks(6075000);
-+        unsigned f=frames;
-+        if(f!=last) { idle=0; stalled=false; last=f; }
-+        else ++idle;
-+        unsigned s=scene;
-+        bool crashed=__atomic_load_n(&ready,__ATOMIC_ACQUIRE);
-+        if(!crashed && (idle<150 || stalled)) {
-+            if(delay) { --delay; continue; }
-+            if(idle>=150 || (seen==s && ++heartbeat<600)) continue;
-+        }
-+        event.type=crashed?2:idle>=150?1:0;
-+        event.frame=f; event.scene=s; event.previous=previous; event.ms=now;
-+        if(crashed) memcpy(event.fault,fault,sizeof(fault));
-+        ++event.sequence;
-+        bool ok=sendRecord();
-+        OSReport("[BO-Wii] report type=%u seq=%u scene=%u ack=%u\n",event.type,event.sequence,s,unsigned(ok));
-+        if(crashed) {
-+            for(int n=0;!ok && n<2;++n) { OSSleepTicks(60750000); ok=sendRecord(); }
-+            __atomic_store_n(&complete,1,__ATOMIC_RELEASE);
-+            return nullptr;
-+        }
-+        if(event.type==1) stalled=true;
-+        seen=s; heartbeat=0; delay=ok?5:100;
-+    }
-+    return nullptr;
-+}
-+}
-+
-+void (*originalException)(unsigned,void*,unsigned,unsigned);
-+void captureException(unsigned error,void* ptr,unsigned dsisr,unsigned dar) {
-+    if(ptr && (error==2 || error==3 || error==5 || error==6) &&
-+       !__atomic_load_n(&ready,__ATOMIC_RELAXED)) {
-+        OSContext* ctx=(OSContext*)ptr;
-+        fault[0]=error; fault[1]=ctx->srr0; fault[2]=ctx->lr;
-+        fault[3]=dar; fault[4]=dsisr; fault[5]=ctx->srr1;
-+        __atomic_store_n(&ready,1,__ATOMIC_RELEASE);
-+        // The default fatal path halts with interrupts off. Give the existing
-+        // worker a bounded opportunity to run only for unhandled faults in
-+        // interruptible code. Leave registered exception handlers alone.
-+        if(started && (ctx->srr1&0x8002)==0x8002 &&
-+           !((volatile unsigned*)0x804dd190)[error] &&
-+           !(error==6 && (ctx->srr1&0x100000) && *(volatile unsigned*)0x804dd1d0)) {
-+            unsigned begin,t;
-+            asm volatile("mftb %0":"=r"(begin));
-+            // Save the original register dump before interrupts can reuse
-+            // the current OS context. EE requires RI on the exception path.
-+            static OSContext saved;
-+            memcpy(&saved,ptr,sizeof(saved));
-+            ptr=&saved;
-+            unsigned msr;
-+            asm volatile("mfmsr %0":"=r"(msr));
-+            asm volatile("mtmsr %0; isync"::"r"(msr|0x8002):"memory");
-+            do {
-+                asm volatile("mftb %0":"=r"(t));
-+            } while(t-begin<60750000u*4 && !__atomic_load_n(&complete,__ATOMIC_ACQUIRE));
-+            asm volatile("mtmsr %0; isync"::"r"(msr):"memory");
-+        }
-+    }
-+    originalException(error,ptr,dsisr,dar);
-+}
-+bool reportsEnabled() {
-+    const unsigned* src=(const unsigned*)0x8057ffe0;
-+    enabled=src[0]==0x424f4531;
-+    if(enabled) memcpy(event.ticket,src,32);
-+    return enabled;
-+}
-+void diagnosticTick(unsigned ms) {
-+    if(!enabled) return;
-+    unsigned s=Online::inScene("muMenuMain")?1:Online::inScene("scSelctCharacter")?2:
-+        Online::inScene("scSelStage")?3:Online::inScene("scMelee")?4:
-+        Online::inScene("scVsResult")?5:0;
-+    if(s && s!=scene) { previous=scene; scene=s; }
-+    now=ms;
-+    ++frames;
-+
-+    if(!started && s==1) {
-+        if(OSCreateThread(&thread,worker,nullptr,stack+sizeof(stack),sizeof(stack),7,0))
-+            { started=true; OSResumeThread(&thread); }
-+        else enabled=false;
-+    }
-+}
-+}
-+#endif

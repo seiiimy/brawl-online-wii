@@ -162,6 +162,7 @@ static bool usbAsSd=false;
 #include "usb_apps.h"
 #include "game.h"
 #include "sd_launch.h"
+#include "channel_install.h"
 #include "menus.h"
 static const char* menuIssue;
 #include "direct.h"
@@ -992,6 +993,7 @@ int main(int argc,char **argv) {
             (readExact("installed.bin",installed,4) && wire::load(installed)<=Build);
 #ifndef BO_MEDIA_LAB
         ui::homebrewWarning=!current || !homebrew::sync(Build);
+        wiichannel::ensure();
 #else
         (void)current;
 #endif

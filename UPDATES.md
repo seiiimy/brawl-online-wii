@@ -36,6 +36,25 @@ a larger DOL. It checks the bytes returned to the old and new receivers.
 Run console/run_download_ui.py, console/run_self_update.py and
 console/run_recovery.py to exercise the host-side Wii code.
 
+## Following the PC client
+
+Game 7 is built from brawlonline.net commit 9e3d7a67 (PC 0.2.63) with wii-native.patch.
+The matchmaking server refuses a client older than the oldest published PC feed that has
+reached its version. Game 6 reported 0.2.59, so it fell behind when every feed reached 0.2.63.
+After each PC release merge game-code, set the version in wii/player.cpp, play Direct and
+Unranked against that PC client, then replace gameplay/PPOnline.rel. Never raise the version
+without the merge and the matches.
+
+Game 8 is Game 7 with source/wii/unpack.cpp. Brawl moves a compressed costume through a block of
+its own size in the Network heap, where the plugin lives on a Wii. 78 of Project+ 3.2.1's 854
+costumes (Sheik's first one, Samus 9) did not fit, and the game stopped on the loading screen
+whichever player had picked one. The block now comes from an idle heap when there is no room.
+Tested with Samus 9 and Sheik on both sides: 8 full games, Direct and Unranked with rematches,
+0 desyncs. gameplay/upstream.json names the PC commit the game is built from.
+
+Signed in, the Wii shows the PC captions and character select. Create Room, Join Room,
+Ranked and 2V2 are still unsupported on Wii.
+
 ## Historical setup notes
 
 For current publication follow [AGENTS.md](AGENTS.md). The downloads and manual signing notes below refer to earlier releases.

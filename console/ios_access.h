@@ -1,0 +1,36 @@
+#pragma once
+/* Two in-memory patches of the running IOS, for software that Homebrew Channel (or our channel's own TMD) already
+ * gave full hardware access. Nothing is written to the Wii's NAND, and both are gone after the next IOS start.
+ * Shared by the launcher (C++) and the channel's forwarder (C). */
+#include <gctypes.h>
+#include <string.h>
+#include <ogc/cache.h>
+static inline int iosAccess(void) { return *(volatile u32*)0xCD800064==0xFFFFFFFFu; }
+/* Write `value` at `offset` from every match of `pattern`; returns how many. Host tests call this on IOS modules. */
+static inline int iosPatchRange(u8 *from,u8 *to,const u8 *pattern,unsigned length,unsigned offset,u8 value) {
+    int found=0;
+    u8 *p;
+    for(p=from;p+offset<to && p+length<=to;p+=2) {
+        if(*p!=*pattern || memcmp(p,pattern,length)) continue;
+        p[offset]=value;
+        DCFlushRange((void*)((u32)(p+offset)&~31u),32);
+        ++found;
+    }
+    return found;
+}
+static inline int iosPatch(const u8 *pattern,unsigned length,unsigned offset,u8 value) {
+    if(!iosAccess()) return -1;
+    *(volatile u16*)0xCD8B420A=0;   /* MEM2 protection off: IOS lives at the top of MEM2 */
+    DCInvalidateRange((void*)0x93400000,0xC00000);
+    return iosPatchRange((u8*)0x93400000,(u8*)0x94000000,pattern,length,offset,value);
+}
+/* ES gives the program hardware access again after an IOS reload instead of taking it away. */
+static const u8 esAccessPattern[]={0x68,0x5B,0x22,0xEC,0x00,0x52,0x18,0x9B,0x68,0x1B,0x46,0x98,0x07,0xDB};
+static inline int iosKeepAccess(void) { return iosPatch(esAccessPattern,sizeof esAccessPattern,25,0x01); }
+/* The signature comparison, as homebrew title installers patch it (older and newer IOS builds). */
+static const u8 signOldPattern[]={0x20,0x07,0x23,0xA2},signNewPattern[]={0x20,0x07,0x4B,0x0B};
+static inline int iosAllowHomebrewTitles(void) {
+    int a=iosPatch(signOldPattern,4,1,0x00);
+    if(a<0) return a;
+    return a+iosPatch(signNewPattern,4,1,0x00);
+}

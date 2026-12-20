@@ -40,7 +40,7 @@ void playerTick(unsigned ms) {
             menu.loginNotice="Offline. Run Link Wii.bat on PC.";
             return;
         }
-        player={profile.uid,profile.key,profile.code,profile.name,"0.2.59","0.1.0-wii",profile.game};
+        player={profile.uid,profile.key,profile.code,profile.name,"0.2.63","0.1.0-wii",profile.game};
     }
     if(!player.uid || denied) return;
     if(socket && socket->state()==Failed && !menu.inRoom) {
