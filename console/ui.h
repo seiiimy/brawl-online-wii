@@ -60,7 +60,7 @@ static int percent=-1;
 static const char* download=nullptr;
 static bool installing=false;
 static unsigned receivedBytes,totalBytes;
-static char report[96];
+static char report[96],linked[72];
 static const char* savedMethod="Load Method: Unknown";
 static const char* guardHint=nullptr;
 static const char *controls=nullptr,*context=nullptr;
@@ -190,13 +190,17 @@ static void draw(const char* action,bool done=false) {
         const bool focus=nav.focus==Play && ready;
         rounded(52,119,536,98,focus?Mint+26:Panel+8);
         rounded(54,121,532,94,focus?Mint:Panel);
-        centre(134,"Play",ready?252:156,true);
-        centre(175,ready?startInfo:action,236);
+        centre(134,ready && !linked[0]?"Play offline":"Play",ready?252:156,true);
+        centre(175,ready?(linked[0]?linked:"Multiplayer needs a linked PC account"):action,236);
         if(nav.enabled[Sources]) row(241,"Sources",savedMethod,nav.focus==Sources,true);
         row(293,"Options","Game info, updates and more",nav.focus==More,true);
-        if(report[0]) centre(370,report,240);
+        if(ready && !linked[0] && !report[0]) {
+            centre(353,"Sign in to Brawl Online on PC first.",248);
+            centre(381,"Run Link Wii.bat with your USB or SD connected.",228);
+        } else if(report[0]) centre(370,report,240);
         else if(homebrewWarning) centre(370,"Check free space for the Homebrew label.",232);
         else if(!ready && game[0]) centre(370,game,205);
+        else if(ready && startInfo[0]) centre(370,startInfo,205);
         else if(pc[0]) centre(370,pc,205);
         footer="Up / Down   Move       A   Select       HOME / START   Exit";
     } else if(nav.visible) {
@@ -221,6 +225,8 @@ static void draw(const char* action,bool done=false) {
     } else if(nav.reports) {
         centre(105,"Reports",248,true);
         row(150,"Tester reports",consent?"On   /   Select to stop":"Off   /   Select to enable and send",nav.reportRow==0);
+        centre(270,"Automatic reports include game activity,",210);
+        centre(295,"stalls and crash addresses over HTTP.",210);
         row(207,"Report a problem","Send one issue report",nav.reportRow==1);
         centre(344,context?context:"Reports are optional.",210);
         footer="Up / Down   Move       A   Select       B   Back";

@@ -14,6 +14,14 @@
 //                          fullwidth form or a lookalike it has (Text::fallbackChar)
 #ifdef WII_NATIVE
 #include "wii/menu.h"
+#ifdef WII_PLAYER
+namespace wii {
+void diagnosticTick(unsigned);
+bool reportsEnabled();
+void captureException(unsigned,void*,unsigned,unsigned);
+extern void (*originalException)(unsigned,void*,unsigned,unsigned);
+}
+#endif
 #include <OS/OSCache.h>
 #include <OS/OSError.h>
 #ifdef WII_STAGING
@@ -158,6 +166,30 @@ namespace Online {
             // A NULL msbin means "the MuMsg's own data" (MuMsg::setMsgData).
             const void* data = msbin ? msbin : self->m_msgData;
             const char* text = Text::overrideFor(self, window, line, data, lr);
+#if defined(WII_NATIVE) && defined(WII_PLAYER)
+            if (text && Online::inScene("muMenuMain")) {
+                bool friends=!strcmp(text,"Play a specific person.");
+                if(friends || !strcmp(text,"Compete against online opponents.")) {
+                    const auto& menu=wii::menu;
+                    if(menu.net && menu.account && !menu.needsClose) {
+                        static char label[48];
+                        const char* code=menu.account->connectCode;
+                        const char* action=friends?"  /  Direct 1v1":"  /  Unranked";
+                        unsigned pos=0;
+                        for(char c:"Signed in  ") if(c) label[pos++]=c;
+                        for(unsigned i=0;i<8 && code[i];++i) label[pos++]=code[i];
+                        while(*action) label[pos++]=*action++;
+                        label[pos]=0;
+                        text=label;
+                    } else text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
+                } else if(!strcmp(text,"Play ranked matches."))
+                    text="Ranked is unavailable on Wii.";
+                else if(!strcmp(text,"Make a room for 2 to 4 players.") ||
+                        !strcmp(text,"Join a room with its code.") ||
+                        !strcmp(text,"Play 2v2 with random teams."))
+                    text="Wii supports Direct 1v1 and Unranked.";
+            }
+#endif
             if (text) {
                 dbg.overrides++;
                 Text::printStyled(self, window, data, line, text);
@@ -214,6 +246,7 @@ namespace Online {
         wii::stagingTick(ms);
 #else
 #ifdef WII_PLAYER
+        wii::diagnosticTick(ms);
         wii::playerTick(ms);
         wii::gameTick(ms);
 #endif
@@ -458,6 +491,10 @@ namespace Online {
             api->sySimpleHook(0x800172d0,reinterpret_cast<void*>(elapsedHook));
             api->sySimpleHook(0x8001730c,reinterpret_cast<void*>(stepsHook));
         }
+#endif
+#if defined(WII_NATIVE) && defined(WII_PLAYER)
+        if(wii::reportsEnabled() && *(volatile u32*)0x801d8a44==0x9421ffd0)
+            api->syReplaceFunc(0x801d8a44,reinterpret_cast<void*>(wii::captureException),(void**)&wii::originalException);
 #endif
         PPOM::g_block.debug.cfg = PPOM::CFG_TEXT | PPOM::CFG_WIFI_HOOKS | PPOM::CFG_LOG;
         PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)

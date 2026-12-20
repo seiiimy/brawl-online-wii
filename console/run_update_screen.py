@@ -5,7 +5,7 @@ import tempfile
 from pathlib import Path
 
 src=Path(__file__).with_name("main.cpp").read_text(encoding="utf8")
-cloud=src[src.index("static void linkError("):src.index("static bool sendDiagnostic(")]
+cloud=src[src.index("static void linkError("):src.index("static Byte gameTicket[")]
 screen=src[src.index("static bool checkScreen("):src.index("int main(")]
 stubs=r"""
 #include <stdio.h>
@@ -27,7 +27,7 @@ int sourceRow=0;
 const char *imageChoice="",*packChoice="";
 
 bool details,allowDetails,verified,usbAutoMiss,refresh,restart,consent=true;
-char game[100],pc[100],sources[96],report[96],startInfo[100];
+char game[100],pc[100],sources[96],report[96],startInfo[100],linked[72]="Linked TEST#1";
 const char *boot,*loader,*savedMethod,*context,*controls,*guardHint,*autoInfo="Auto";
 const char *action;
 void draw(const char* text,bool=false){action=text;}

@@ -61,3 +61,25 @@ assert.deepEqual(await send("BWP2",6,[],false,"/prep"),[...new Uint8Array(pack)]
 assert.equal(await send("BWP2",7,[],false,"/prep"),204);
 assert.equal(await send("BWP2",6,[],true,"/prep"),null);
 assert.equal(await send("BWU1",6,[],false,"/prep"),null);
+const ticket=(await send("BWD2",42,[6,120,0,1])).slice(1);
+assert.equal(ticket.length,32);
+let saved;
+async function logEvent(type, tamper=false) {
+  const body=new Uint8Array(80);
+  body.set(ticket);
+  if(tamper) body[31]^=1;
+  const v=new DataView(body.buffer);
+  [1,type,111,5,4,3000,2,0x80012344].slice(0,type===2?8:6).forEach((n,i)=>v.setUint32(32+4*i,n));
+  return (await handler.fetch(new Request("http://test.invalid/v1/game-report",
+    {method:"POST",headers:{"content-length":"80"},body}),
+    {REPORTS:{put:async(k,b,o)=>{saved=[k,JSON.parse(b),o]}}})).status;
+}
+assert.equal(await logEvent(2,true),404);
+assert.equal(await logEvent(3),404);
+for(const [i,name] of ["game","freeze","crash"].entries()) {
+  assert.equal(await logEvent(i),204);
+  assert(saved[0].startsWith(name+"-"));
+  assert.deepEqual(saved[1],saved[2].metadata);
+  assert.equal(saved[1].pc,i===2?0x80012344:0);
+}
+console.log("Game, freeze and crash routes verified");

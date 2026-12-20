@@ -1413,10 +1413,19 @@ namespace OnlineMatch {
         const u8 mePort = OnlineMenu::nobodyPlaysHere() ? 0xFF : me.localPort;
         Online::setRumblePorts(g_onlineCss && g_onlineMatchGame, mePort < 4 ? s_portPad[mePort] : 0xFF,
                                me.lockPad);
+#ifdef WII_PLAYER
+        // On console PPOnline lives in Network. In local Versus the pause
+        // and Game Set preloads of home_eng.pac need 0xd0260 bytes after
+        // the 0x1d000 scratch block, but v41 only had 0x9ada0 free.
+        // Use the same temporary HOME ban as online. offMatch clears it.
+        banHomeMenu(true);
+        if (g_onlineCss && g_onlineMatchGame) noPause();
+#else
         if (g_onlineCss && g_onlineMatchGame) {
             banHomeMenu(true);
             noPause();
         }
+#endif
         if ((g_onlineCss && g_onlineMatchGame) || (dbg.cfg & PPOM::CFG_TEST_GONE)) tickPlayers();
         if (pairRoom()) TrainingRoom::pairSandbag(*(u32*)GAME_FRAME);
         // This player quit a 3-4 player match (pponline_pauseResult) and Dolphin has ended the

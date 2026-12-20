@@ -81,7 +81,7 @@ static __attribute__((noreturn,noinline)) void fail(char phase)
 #define SleepTicks ((void (*)(unsigned long long))0x801e1a80)
 #define Async ((s32 (*)(s32,u32,u32,u32,IOVec *,void (*)(s32,void *),void *))0x80212fac)
 #define PENDING (-2147483647)
-#define LED (*(volatile u32 *)0xcd0000c0)
+/* Drive activity is not a fault. Leave the Wii slot light under system control. */
 static u32 now(void)
 {
     u32 ticks;
@@ -110,7 +110,6 @@ static s32 request(u32 op, u32 inputs)
         if (now()-start >= 607500000u) fail('D');
         SleepTicks(60750);
     }
-    LED |= 32;
     result = PENDING;
     start = now();
     s32 r = Async(g_fd, op, inputs, 1, g_vec, completed, 0);
@@ -123,7 +122,6 @@ static s32 request(u32 op, u32 inputs)
             if (elapsed > 12000) SleepTicks(12000);
         }
     }
-    LED &= ~32u;
     Resume();
     return r;
 }

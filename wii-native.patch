@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index 3b0d43e..3353e89 100644
+index 3b0d43e..8ccd3c5 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -43,7 +43,7 @@ index 3b0d43e..3353e89 100644
  CXXFLAGS	:= $(CCFLAGS)
 +ifeq ($(WII_NATIVE),1)
 +dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o: CXXFLAGS += -DWII_NATIVE=1
-+menu.o live_log.o player.o: CXXFLAGS += -Oz
++menu.o live_log.o player.o diagnostics.o: CXXFLAGS += -Oz
 +ifeq ($(WII_PLAYER),1)
 +ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS) $(WII_SPARSE_AUDIT) $(WII_CORRECTION_TEST) $(WII_PREDICT_TEST)),)
 +$(error Player gameplay cannot include staging fixtures or scripted controls)
@@ -2277,15 +2277,23 @@ index ce65298..c788573 100644
          api->sySimpleHook(0x8014B5FC, reinterpret_cast<void*>(setToLoggedIn2));
          api->sySimpleHook(0x80033b48, reinterpret_cast<void*>(disableMiiRender));
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 916670c..78f5425 100644
+index 3a41fc5..1931972 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
-@@ -12,6 +12,20 @@
+@@ -12,6 +12,28 @@
  //                          on the controller they locked in with
  //   ResFont code map lookup 0x8015E410 replace -> a character the font lacks is drawn as a
  //                          fullwidth form or a lookalike it has (Text::fallbackChar)
 +#ifdef WII_NATIVE
 +#include "wii/menu.h"
++#ifdef WII_PLAYER
++namespace wii {
++void diagnosticTick(unsigned);
++bool reportsEnabled();
++void captureException(unsigned,void*,unsigned,unsigned);
++extern void (*originalException)(unsigned,void*,unsigned,unsigned);
++}
++#endif
 +#include <OS/OSCache.h>
 +#include <OS/OSError.h>
 +#ifdef WII_STAGING
@@ -2301,7 +2309,38 @@ index 916670c..78f5425 100644
  #include <gf/gf_scene.h>
  #include <memory.h>
  #include <mu/mu_msg.h>
-@@ -151,6 +165,28 @@ namespace Online {
+@@ -144,6 +166,30 @@ namespace Online {
+             // A NULL msbin means "the MuMsg's own data" (MuMsg::setMsgData).
+             const void* data = msbin ? msbin : self->m_msgData;
+             const char* text = Text::overrideFor(self, window, line, data, lr);
++#if defined(WII_NATIVE) && defined(WII_PLAYER)
++            if (text && Online::inScene("muMenuMain")) {
++                bool friends=!strcmp(text,"Play a specific person.");
++                if(friends || !strcmp(text,"Compete against online opponents.")) {
++                    const auto& menu=wii::menu;
++                    if(menu.net && menu.account && !menu.needsClose) {
++                        static char label[48];
++                        const char* code=menu.account->connectCode;
++                        const char* action=friends?"  /  Direct 1v1":"  /  Unranked";
++                        unsigned pos=0;
++                        for(char c:"Signed in  ") if(c) label[pos++]=c;
++                        for(unsigned i=0;i<8 && code[i];++i) label[pos++]=code[i];
++                        while(*action) label[pos++]=*action++;
++                        label[pos]=0;
++                        text=label;
++                    } else text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
++                } else if(!strcmp(text,"Play ranked matches."))
++                    text="Ranked is unavailable on Wii.";
++                else if(!strcmp(text,"Make a room for 2 to 4 players.") ||
++                        !strcmp(text,"Join a room with its code.") ||
++                        !strcmp(text,"Play 2v2 with random teams."))
++                    text="Wii supports Direct 1v1 and Unranked.";
++            }
++#endif
+             if (text) {
+                 dbg.overrides++;
+                 Text::printStyled(self, window, data, line, text);
+@@ -185,6 +231,29 @@ namespace Online {
          useOwnTracklists();
          Build::soloPokemonModules();
          Build::publish();
@@ -2320,6 +2359,7 @@ index 916670c..78f5425 100644
 +        wii::stagingTick(ms);
 +#else
 +#ifdef WII_PLAYER
++        wii::diagnosticTick(ms);
 +        wii::playerTick(ms);
 +        wii::gameTick(ms);
 +#endif
@@ -2330,10 +2370,10 @@ index 916670c..78f5425 100644
          OnlineMenu::tick();
          StageLegal::tick();
          SssPortraits::tick();
-@@ -267,8 +303,128 @@ namespace Online {
+@@ -301,8 +370,132 @@ namespace Online {
          return m;
      }
- 
+
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // Match the desktop pacing hooks in HLE_Misc.cpp. Brawl can normally
 +    // run several logic ticks after one controller pass when a VI is late.
@@ -2456,17 +2496,21 @@ index 916670c..78f5425 100644
 +            api->sySimpleHook(0x8001730c,reinterpret_cast<void*>(stepsHook));
 +        }
 +#endif
++#if defined(WII_NATIVE) && defined(WII_PLAYER)
++        if(wii::reportsEnabled() && *(volatile u32*)0x801d8a44==0x9421ffd0)
++            api->syReplaceFunc(0x801d8a44,reinterpret_cast<void*>(wii::captureException),(void**)&wii::originalException);
++#endif
          PPOM::g_block.debug.cfg = PPOM::CFG_TEXT | PPOM::CFG_WIFI_HOOKS | PPOM::CFG_LOG;
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 532bf57..e38095f 100644
+index bd46fa3..b1ea221 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
-@@ -47,6 +47,13 @@ extern "C" {
+@@ -48,6 +48,13 @@ extern "C" {
      u8 g_onlinePickStage = 0;
  }
- 
+
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
 +#include <OS/OSError.h>
 +#ifdef WII_PLAYER
@@ -2475,9 +2519,9 @@ index 532bf57..e38095f 100644
 +namespace wii { void observeStocks(unsigned,int); bool trialRunning(); bool traceDesktop(); void stagingStage(unsigned char*); void stagingInit(unsigned char*); void stagingMatch(unsigned,const unsigned char*,const unsigned char*); void stagingResult(unsigned,unsigned,int,int,unsigned,unsigned); }
 +#endif
  namespace OnlineMatch {
- 
+
      static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
-@@ -687,6 +694,9 @@ namespace OnlineMatch {
+@@ -718,6 +725,9 @@ namespace OnlineMatch {
          }
          PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                            ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
@@ -2487,7 +2531,7 @@ index 532bf57..e38095f 100644
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -840,6 +850,20 @@ namespace OnlineMatch {
+@@ -871,6 +881,20 @@ namespace OnlineMatch {
              s_pickedAsl = picked ? s_sssAsl : 0;
          }
          s_sssAsl = 0;
@@ -2508,7 +2552,7 @@ index 532bf57..e38095f 100644
          backToCss(seq);
          return 1;
      }
-@@ -878,6 +902,17 @@ namespace OnlineMatch {
+@@ -909,6 +933,17 @@ namespace OnlineMatch {
          for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
              if ((s_matchQuitPorts >> p) & 1) quitter = p;
          }
@@ -2526,7 +2570,7 @@ index 532bf57..e38095f 100644
          if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
          else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
          backToCss(seq);
-@@ -970,6 +1005,25 @@ namespace OnlineMatch {
+@@ -1027,6 +1062,25 @@ namespace OnlineMatch {
      //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
      // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
      // fighter tables before this one builds its own is never read as "out".
@@ -2552,7 +2596,7 @@ index 532bf57..e38095f 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -1003,6 +1057,73 @@ namespace OnlineMatch {
+@@ -1060,6 +1114,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -2626,7 +2670,7 @@ index 532bf57..e38095f 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1188,6 +1309,41 @@ namespace OnlineMatch {
+@@ -1250,6 +1371,41 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -2668,10 +2712,30 @@ index 532bf57..e38095f 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1923,8 +2079,64 @@ namespace OnlineMatch {
+@@ -1257,10 +1413,19 @@ namespace OnlineMatch {
+         const u8 mePort = OnlineMenu::nobodyPlaysHere() ? 0xFF : me.localPort;
+         Online::setRumblePorts(g_onlineCss && g_onlineMatchGame, mePort < 4 ? s_portPad[mePort] : 0xFF,
+                                me.lockPad);
++#ifdef WII_PLAYER
++        // On console PPOnline lives in Network. In local Versus the pause
++        // and Game Set preloads of home_eng.pac need 0xd0260 bytes after
++        // the 0x1d000 scratch block, but v41 only had 0x9ada0 free.
++        // Use the same temporary HOME ban as online. offMatch clears it.
++        banHomeMenu(true);
++        if (g_onlineCss && g_onlineMatchGame) noPause();
++#else
+         if (g_onlineCss && g_onlineMatchGame) {
+             banHomeMenu(true);
+             noPause();
+         }
++#endif
+         if ((g_onlineCss && g_onlineMatchGame) || (dbg.cfg & PPOM::CFG_TEST_GONE)) tickPlayers();
+         if (pairRoom()) TrainingRoom::pairSandbag(*(u32*)GAME_FRAME);
+         // This player quit a 3-4 player match (pponline_pauseResult) and Dolphin has ended the
+@@ -1985,8 +2150,64 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
- 
+
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // Immediately after the call at 0x80949c18 the volatile registers
 +    // are dead. Replay the displaced load and continue into the original
@@ -4218,7 +4282,7 @@ index 0000000..34217d2
 +}
 diff --git a/game-code/PPOnline/source/wii/player.cpp b/game-code/PPOnline/source/wii/player.cpp
 new file mode 100644
-index 0000000..27f7558
+index 0000000..de160b5
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/player.cpp
 @@ -0,0 +1,97 @@
@@ -4261,7 +4325,7 @@ index 0000000..27f7558
 +        tried=true;
 +        if(!readProfile()) {
 +            liveAuth=1;
-+            menu.loginNotice="Companion > Account > Link Wii. Then restart.";
++            menu.loginNotice="Offline. Run Link Wii.bat on PC.";
 +            return;
 +        }
 +        player={profile.uid,profile.key,profile.code,profile.name,"0.2.59","0.1.0-wii",profile.game};
@@ -4309,7 +4373,7 @@ index 0000000..27f7558
 +        verified=result==Authenticated;
 +        if(!verified) {
 +            denied=result==Rejected || result==InvalidReply;
-+            menu.loginNotice=denied ? "Check updates and your account in Companion."
++            menu.loginNotice=denied ? "Sign-in failed. Relink with Link Wii.bat."
 +                                    : "Connection lost. Retrying in 30 seconds.";
 +            retryAt=ms+30000;
 +            return;
@@ -15065,3 +15129,157 @@ index 04b4a59..07d25a7 100644
      }
      void Api::moduleLoadEventSubscribe(SyringeCore::ModuleLoadCB cb)
      {
+diff --git a/game-code/PPOnline/source/wii/diagnostics.cpp b/game-code/PPOnline/source/wii/diagnostics.cpp
+new file mode 100644
+index 0000000..a2f829e
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/diagnostics.cpp
+@@ -0,0 +1,148 @@
++#ifdef WII_PLAYER
++#include <revolution/types.h>
++#include <OS/OSThread.h>
++#include <OS/OSContext.h>
++#include <OS/OSError.h>
++#include <IPC/ipcclt.h>
++#include <string.h>
++#include "online.h"
++
++namespace wii {
++namespace {
++#define REPORT_HOST "brawl-wii-updates.firescribe-share-worker.workers.dev"
++alignas(32) char host[64]=REPORT_HOST;
++alignas(32) char path[32]="/dev/net/ip/top";
++constexpr char prefix[]="POST /v1/game-report HTTP/1.1\r\nHost: " REPORT_HOST
++    "\r\nContent-Length: 80\r\nConnection: close\r\n\r\n";
++alignas(32) unsigned char packet[320],response[512],stack[6144];
++alignas(32) unsigned arg[8],dns[0x460/4],addr[8];
++alignas(32) IPCIOVector vec[4];
++alignas(32) OSThread thread;
++struct Record {
++    unsigned ticket[8],sequence,type,frame,scene,previous,ms,fault[6];
++};
++static_assert(sizeof(Record)==80,"Wii report");
++Record event;
++volatile unsigned frames,scene,previous,now;
++unsigned fault[6],ready;
++bool enabled,started;
++unsigned complete;
++
++bool post(int dev,int fd) {
++    arg[0]=fd; arg[1]=1; arg[2]=0x08020050; arg[3]=dns[0x110/4];
++    if(IOS_Ioctl(dev,4,arg,16,nullptr,0)) return false;
++    memcpy(packet,prefix,sizeof(prefix)-1);
++    memcpy(packet+sizeof(prefix)-1,&event,sizeof(event));
++    unsigned len=sizeof(prefix)-1+sizeof(event);
++    arg[0]=fd; arg[1]=arg[2]=arg[3]=arg[4]=0;
++    vec[0]={packet,len}; vec[1]={arg,20};
++    if(IOS_Ioctlv(dev,13,2,0,vec)!=int(len)) return false;
++    arg[0]=fd; arg[1]=0;
++    vec[0]={arg,8}; vec[1]={response,sizeof(response)}; vec[2]={addr,8};
++    return IOS_Ioctlv(dev,12,1,2,vec)>=12 && response[9]=='2' && response[10]=='0' && response[11]=='4';
++}
++bool sendRecord() {
++    int dev=IOS_Open(path,IPC_OPEN_NONE);
++    if(dev<0) return false;
++    bool ok=false;
++    if(!IOS_Ioctl(dev,17,host,sizeof(host),dns,sizeof(dns)) && dns[0x340/4]) {
++        arg[0]=2; arg[1]=1; arg[2]=0;
++        int fd=IOS_Ioctl(dev,15,arg,12,nullptr,0);
++        if(fd>=0) {
++            ok=post(dev,fd);
++            arg[0]=fd;
++            IOS_Ioctl(dev,3,arg,4,nullptr,0);
++        }
++    }
++    IOS_Close(dev);
++    return ok;
++}
++// Only this thread uses IOS. A stopped scheduler or loss of power can still
++// prevent a final upload, so checkpoint scene changes before a possible fault.
++void* worker(void*) {
++    unsigned last=0,idle=0,delay=0,heartbeat=0,seen=99;
++    bool stalled=false;
++    while(event.sequence<20000) {
++        OSSleepTicks(6075000);
++        unsigned f=frames;
++        if(f!=last) { idle=0; stalled=false; last=f; }
++        else ++idle;
++        unsigned s=scene;
++        bool crashed=__atomic_load_n(&ready,__ATOMIC_ACQUIRE);
++        if(!crashed && (idle<150 || stalled)) {
++            if(delay) { --delay; continue; }
++            if(idle>=150 || (seen==s && ++heartbeat<600)) continue;
++        }
++        event.type=crashed?2:idle>=150?1:0;
++        event.frame=f; event.scene=s; event.previous=previous; event.ms=now;
++        if(crashed) memcpy(event.fault,fault,sizeof(fault));
++        ++event.sequence;
++        bool ok=sendRecord();
++        OSReport("[BO-Wii] report type=%u seq=%u scene=%u ack=%u\n",event.type,event.sequence,s,unsigned(ok));
++        if(crashed) {
++            for(int n=0;!ok && n<2;++n) { OSSleepTicks(60750000); ok=sendRecord(); }
++            __atomic_store_n(&complete,1,__ATOMIC_RELEASE);
++            return nullptr;
++        }
++        if(event.type==1) stalled=true;
++        seen=s; heartbeat=0; delay=ok?5:100;
++    }
++    return nullptr;
++}
++}
++
++void (*originalException)(unsigned,void*,unsigned,unsigned);
++void captureException(unsigned error,void* ptr,unsigned dsisr,unsigned dar) {
++    if(ptr && (error==2 || error==3 || error==5 || error==6) &&
++       !__atomic_load_n(&ready,__ATOMIC_RELAXED)) {
++        OSContext* ctx=(OSContext*)ptr;
++        fault[0]=error; fault[1]=ctx->srr0; fault[2]=ctx->lr;
++        fault[3]=dar; fault[4]=dsisr; fault[5]=ctx->srr1;
++        __atomic_store_n(&ready,1,__ATOMIC_RELEASE);
++        // The default fatal path halts with interrupts off. Give the existing
++        // worker a bounded opportunity to run only for unhandled faults in
++        // interruptible code. Leave registered exception handlers alone.
++        if(started && (ctx->srr1&0x8002)==0x8002 &&
++           !((volatile unsigned*)0x804dd190)[error] &&
++           !(error==6 && (ctx->srr1&0x100000) && *(volatile unsigned*)0x804dd1d0)) {
++            unsigned begin,t;
++            asm volatile("mftb %0":"=r"(begin));
++            // Save the original register dump before interrupts can reuse
++            // the current OS context. EE requires RI on the exception path.
++            static OSContext saved;
++            memcpy(&saved,ptr,sizeof(saved));
++            ptr=&saved;
++            unsigned msr;
++            asm volatile("mfmsr %0":"=r"(msr));
++            asm volatile("mtmsr %0; isync"::"r"(msr|0x8002):"memory");
++            do {
++                asm volatile("mftb %0":"=r"(t));
++            } while(t-begin<60750000u*4 && !__atomic_load_n(&complete,__ATOMIC_ACQUIRE));
++            asm volatile("mtmsr %0; isync"::"r"(msr):"memory");
++        }
++    }
++    originalException(error,ptr,dsisr,dar);
++}
++bool reportsEnabled() {
++    const unsigned* src=(const unsigned*)0x8057ffe0;
++    enabled=src[0]==0x424f4531;
++    if(enabled) memcpy(event.ticket,src,32);
++    return enabled;
++}
++void diagnosticTick(unsigned ms) {
++    if(!enabled) return;
++    unsigned s=Online::inScene("muMenuMain")?1:Online::inScene("scSelctCharacter")?2:
++        Online::inScene("scSelStage")?3:Online::inScene("scMelee")?4:
++        Online::inScene("scVsResult")?5:0;
++    if(s && s!=scene) { previous=scene; scene=s; }
++    now=ms;
++    ++frames;
++
++    if(!started && s==1) {
++        if(OSCreateThread(&thread,worker,nullptr,stack+sizeof(stack),sizeof(stack),7,0))
++            { started=true; OSResumeThread(&thread); }
++        else enabled=false;
++    }
++}
++}
++#endif

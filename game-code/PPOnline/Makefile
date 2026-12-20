@@ -57,7 +57,7 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
 CXXFLAGS	:= $(CCFLAGS)
 ifeq ($(WII_NATIVE),1)
 dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o: CXXFLAGS += -DWII_NATIVE=1
-menu.o live_log.o player.o: CXXFLAGS += -Oz
+menu.o live_log.o player.o diagnostics.o: CXXFLAGS += -Oz
 ifeq ($(WII_PLAYER),1)
 ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS) $(WII_SPARSE_AUDIT) $(WII_CORRECTION_TEST) $(WII_PREDICT_TEST)),)
 $(error Player gameplay cannot include staging fixtures or scripted controls)
