@@ -88,6 +88,14 @@ and 200 ms and up to 3 % loss. All of it ran in Dolphin: a real console's speed,
 are still to be confirmed. A tie that goes to sudden death never came up in a test.
 
 
+Launcher v50 fixes a crash on a real Wii right after opening it ("Exception (DSI)", reported by Seimy on
+v48). To add the Wii Menu channel the launcher looks through IOS's memory, and it dropped the processor's
+cache for everything from 0x93400000 up first. Our own USB and Bluetooth heaps are in there (0x935E0000 to
+0x93600000 with IOS 58): what they had only in the cache was lost, and the next Wii Remote packet stopped
+the console. It now starts where IOS begins and writes the cache back. The channel's starter program had
+the same routine, so the channel gets internal version 2; it looks the same and is replaced by itself.
+Dolphin shows this only with Enable Write-Back Cache (AccurateCPUCache).
+
 ## Historical setup notes
 
 For current publication follow [AGENTS.md](AGENTS.md). The downloads and manual signing notes below refer to earlier releases.

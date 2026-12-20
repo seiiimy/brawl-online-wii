@@ -9,7 +9,7 @@ channel=here.parent
 sys.path.insert(0,str(channel))
 from archive import u8
 TITLE=b"BOWI"
-VERSION=1          # raise it with each change: the launcher replaces an older channel
+VERSION=2          # raise it with each change: the launcher replaces an older channel
 IOS=58
 NAME="Brawl Online"
 BASE="e4ff454f5d03a7a783f49919345f3679530519a8af43915e957fb221cf0765b5"
