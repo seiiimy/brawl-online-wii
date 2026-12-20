@@ -1,7 +1,7 @@
 param([Parameter(Mandatory)][string]$Source, [switch]$BuildPlayerOnly)
 $ErrorActionPreference = 'Stop'
 $native = (Resolve-Path -LiteralPath $Source).Path
-$pin = '580a5e2494506cda3887b03735cd043a7a032003'
+$pin = '9e3d7a67426a1a33a576bf0405b7124010f249d7'
 $dir = Join-Path $env:TEMP ('bo-login-' + [guid]::NewGuid().ToString('N'))
 $env:BO_COMPANION_DIR = Join-Path $PSScriptRoot 'companion'
 $env:PYTHONPATH = Join-Path $native 'run/deps'

@@ -171,17 +171,9 @@ namespace Online {
                 bool friends=!strcmp(text,"Play a specific person.");
                 if(friends || !strcmp(text,"Compete against online opponents.")) {
                     const auto& menu=wii::menu;
-                    if(menu.net && menu.account && !menu.needsClose) {
-                        static char label[48];
-                        const char* code=menu.account->connectCode;
-                        const char* action=friends?"  /  Direct 1v1":"  /  Unranked";
-                        unsigned pos=0;
-                        for(char c:"Signed in  ") if(c) label[pos++]=c;
-                        for(unsigned i=0;i<8 && code[i];++i) label[pos++]=code[i];
-                        while(*action) label[pos++]=*action++;
-                        label[pos]=0;
-                        text=label;
-                    } else text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
+                    // Signed in: the PC client's own caption. Otherwise what keeps it offline.
+                    if(!menu.net || !menu.account || menu.needsClose)
+                        text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
                 } else if(!strcmp(text,"Play ranked matches."))
                     text="Ranked is unavailable on Wii.";
                 else if(!strcmp(text,"Make a room for 2 to 4 players.") ||

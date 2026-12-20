@@ -36,6 +36,18 @@ a larger DOL. It checks the bytes returned to the old and new receivers.
 Run console/run_download_ui.py, console/run_self_update.py and
 console/run_recovery.py to exercise the host-side Wii code.
 
+## Following the PC client
+
+Game 7 is built from brawlonline.net commit 9e3d7a67 (PC 0.2.63) with wii-native.patch.
+The matchmaking server refuses a client older than the oldest published PC feed that has
+reached its version. Game 6 reported 0.2.59, so it fell behind when every feed reached 0.2.63.
+After each PC release merge game-code, set the version in wii/player.cpp, play Direct and
+Unranked against that PC client, then replace gameplay/PPOnline.rel. Never raise the version
+without the merge and the matches.
+
+Signed in, the Wii shows the PC captions and character select. Create Room, Join Room,
+Ranked and 2V2 are still unsupported on Wii.
+
 ## Historical setup notes
 
 For current publication follow [AGENTS.md](AGENTS.md). The downloads and manual signing notes below refer to earlier releases.

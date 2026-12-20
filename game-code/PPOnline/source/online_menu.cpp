@@ -71,9 +71,6 @@ extern "C" {
     extern u8 g_onlinePickStage;
 }
 
-#ifdef WII_NATIVE
-namespace RoomCss { void prepareSingles(); void singlesPeer(const PanelView&); }
-#endif
 namespace OnlineMenu {
 
     enum Phase { PH_IDLE = 0, PH_SEARCHING = 1, PH_CONNECTING = 2, PH_CONNECTED = 3, PH_ERROR = 4 };
@@ -982,10 +979,6 @@ namespace OnlineMenu {
         // 2v2: the party's CSS between searches, the plain one while its four play (a session).
         if (s.mode == PPOM::MODE_TWOS)
             s.roomEntry = PPOM::g_block.local.state >= PPOM::LS_CONNECTING ? ROOM_ENTRY_NONE : ROOM_ENTRY_TWOS;
-#ifdef WII_NATIVE
-        if (s.mode==PPOM::MODE_DIRECT || s.mode==PPOM::MODE_UNRANKED) RoomCss::prepareSingles();
-        else
-#endif
         if (roomCss() || s.mode == PPOM::MODE_TWOS) RoomCss::prepareRecords();   // (2v2: its four)
         if (s.mode >= 0) restoreTag();
     }
@@ -5521,49 +5514,6 @@ namespace OnlineMenu {
         const bool characterSelect = strcmp(scene, "scSelctCharacter") == 0;
         if (characterSelect) rememberPanels(cssTask());
         bool onCss = g_onlineCss && s.mode >= 0 && characterSelect;
-#ifdef WII_NATIVE
-        // The hand's world coordinates, like RoomCss::panelUnderHand.
-        // Do not touch the other panels or change the local character pick.
-        wii::room.moveHand(false,0,0);
-        if (onCss && wii::menu.inRoom && !wii::menu.needsClose) {
-            u8* area = playerArea();
-            u8* hand = area ? *(u8**)(area + 0x1A8) : NULL;
-            if (isPtr((u32)hand))
-                wii::room.moveHand(true,*(float*)(hand + 0x90),*(float*)(hand + 0x94));
-        }
-        // Use the existing room panel renderer. Keep the local player in
-        // area zero and never write the remote pick to the local lock.
-        static bool showedPeer;
-        const auto& lobby=wii::room;
-        const bool connected=onCss && wii::menu.inRoom && !wii::menu.needsClose &&
-            !lobby.inputsActive && (lobby.state==wii::Present || lobby.state==wii::BothLocked);
-        if(onCss && s.cssMsg && (connected || showedPeer)) {
-            RoomCss::PanelView views[3]={};
-            for(auto& v:views) {
-                v.kind=RoomCss::PV_CLOSED;
-                v.css=Build::CSS_NONE;
-                v.team=PPOM::TEAM_NONE;
-            }
-            if(connected) {
-                auto& v=views[0];
-                u16Name(v.name,lobby.match.peerName);
-                const auto& pick=lobby.remote;
-                const bool current=pick.game==lobby.index+1 && wii::menu.now-lobby.stateAt<1000;
-                v.kind=current && pick.ready ? RoomCss::PV_READY : RoomCss::PV_CHOOSING;
-                if(current && pick.kind!=255) {
-                    // Derive the portrait from the local roster. A random
-                    // pick stays random even when the match resolved it.
-                    int css=pick.css==Build::CSS_RANDOM ? Build::CSS_RANDOM : cssOfKind(pick.kind);
-                    if(css>=0 && css<Build::CSS_IDS && css!=Build::CSS_NONE) {
-                        v.css=(u8)css;
-                        v.costume=css==Build::CSS_RANDOM ? 0 : pick.costume & PPOM::COSTUME_COLOUR;
-                    }
-                }
-            }
-            RoomCss::singlesPeer(views[0]);
-        }
-        showedPeer=connected;
-#endif
         if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
         g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
         if (g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0) {

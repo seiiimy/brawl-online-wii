@@ -13,7 +13,7 @@ Set-Location $lab
 git clone --branch lab/dec13-usb-mode-tests https://github.com/seiiimy/brawl-online-wii.git port
 git clone https://github.com/sarahkittyy/brawlonline.net.git native
 Set-Location native
-git switch --detach 580a5e2494506cda3887b03735cd043a7a032003
+git switch --detach 9e3d7a67426a1a33a576bf0405b7124010f249d7
 git submodule update --init --recursive game-code/lib/BrawlHeaders dolphin/Externals/enet/enet dolphin/Externals/xxhash/xxHash
 git apply --check ../port/wii-native.patch
 git apply ../port/wii-native.patch
