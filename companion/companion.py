@@ -444,7 +444,7 @@ def main(profile=None):
                         os._exit(4)
                 view=AccountWindow(root)
                 view.withdraw()
-                if "Sign in" not in view.actions:
+                if not {"Sign in","Use my PC launcher login","Unlink Wii"}.issubset(view.actions):
                     os._exit(2)
                 view.destroy()
                 root.destroy()

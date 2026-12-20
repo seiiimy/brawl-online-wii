@@ -17,8 +17,14 @@ class PcAccount:
             raise AccountError("Unexpected PC account format. Sign in again.")
         self.user={k:data.get(k) for k in ("uid","playKey","displayName","connectCode")}
         wi.encode(self.user,"Project+:"+"0"*32)
+    @property
+    def code(self):
+        return self.user["connectCode"]
     def game_identity(self):
         return self.user
+
+def pc_path():
+    return Path(os.environ["APPDATA"])/"Brawl Online/netplay/User/Online/user.json"
 
 def drives():
     for letter in "DEFGHIJKLMNOPQRSTUVWXYZAB":
@@ -33,7 +39,7 @@ def drives():
 
 def main():
     print("Brawl Online  /  Link Wii\n")
-    path=Path(os.environ["APPDATA"])/"Brawl Online/netplay/User/Online/user.json"
+    path=pc_path()
     if not path.is_file():
         print("Sign in on PC, then launch Brawl Online once.")
         custom=input("Custom install? Drop your Brawl Online User/Online/user.json here or press Enter to exit.\n").strip().strip('"')

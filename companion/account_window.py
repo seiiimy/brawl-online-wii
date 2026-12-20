@@ -6,6 +6,7 @@ import tkinter as tk
 from tkinter import ttk, filedialog, messagebox
 from pathlib import Path
 import wii_account
+from link_pc import PcAccount, pc_path
 from volumes import verify_volume
 
 from accounts import Account, AccountError
@@ -70,6 +71,9 @@ class AccountWindow(tk.Toplevel):
             text(title, 20)
             text("Use your Brawl Online login or create an account. "
                  "After verification, choose Link Wii to save a game profile.", 10)
+            if not account._staging and not self.register:
+                action("Use my PC launcher login", self.link_pc, True)
+                text("Or sign in below with email",10)
             if self.register:
                 field("Display name")
             field("Email")
@@ -143,9 +147,29 @@ class AccountWindow(tk.Toplevel):
         if self.logout_failed:
             action("Close locally only", self.destroy)
 
-    def card_link(self,remove=False):
+    def link_pc(self):
         if self.busy or self.session._staging:
             return
+        try:
+            path=pc_path()
+            if not path.is_file():
+                chosen=filedialog.askopenfilename(parent=self,
+                    title="Choose Brawl Online / User / Online / user.json",
+                    filetypes=[("Brawl Online profile","user.json")])
+                if not chosen: return
+                path=Path(chosen)
+                if path.name.lower()!="user.json" or path.parent.name.lower()!="online" or path.drive.startswith(chr(92)*2):
+                    raise ValueError
+            account=PcAccount(path)
+        except (ValueError,AccountError,OSError,KeyError):
+            self.render("Sign in to Brawl Online on PC and launch the game once.")
+            return
+        self.card_link(source=account)
+
+    def card_link(self,remove=False,source=None):
+        if self.busy or self.session._staging:
+            return
+        source=source or self.session
         selected=filedialog.askdirectory(parent=self,title="Select the Wii SD card or USB drive root",mustexist=True)
         if not selected:
             return
@@ -162,12 +186,12 @@ class AccountWindow(tk.Toplevel):
                 self.start(wii_account.unlink,"Wii link removed. Restart the game.",root,volume)
             return
         if not messagebox.askyesno("Link Wii",
-                f"Save {self.session.code} to {root}? Anyone with this drive can use its game key. "
+                f"Save {source.code} to {root}? Anyone with this drive can use its game key. "
                 "Only link a private SD card or USB drive.",parent=self,default="no"):
             return
         backup=messagebox.askyesnocancel("Back up first?", "Save a backup of this card on the computer before linking? The game key is excluded.",parent=self,default="yes")
         if backup is not None:
-            self.start(wii_account.link,"Wii profile saved. Safely eject your drive.",self.session,root,volume,backup)
+            self.start(wii_account.link,"Wii profile saved. Safely eject your drive.",source,root,volume,backup)
             self.status.configure(text="Backing up and linking your Wii..." if backup else "Linking your Wii...")
 
     def show_rooms(self):
