@@ -23,6 +23,7 @@ static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
 alignas(32) static Byte reply[wire::Max+52];
 #include "ui.h"
+#include "wii/player.h"
 // Every public build carries this tag with its number. A folder boot.dol without it, or with
 // another number, is not the build that is running (a hand-copied lab build, or this app sent
 // over Wi-Fi with Wiiload): Start then reinstalls the current signed release into the folder.
@@ -317,9 +318,10 @@ static bool cloudCheck(const bench::Metrics& m) {
     else ui::note(false,"Plugin update failed. Check SD.");
     return true;
 }
+static Byte gameTicket[32];
 static bool sendDiagnostic(const bench::Metrics& m,unsigned reason) {
     Byte msg[64]={};
-    memcpy(msg,"BWD1",4);
+    memcpy(msg,reason==1?"BWD2":"BWD1",4);
     wire::store(msg+4,Build);
     uint64_t id=gettime()^((uint64_t)time(nullptr)<<32);
     memcpy(msg+8,&id,8);
@@ -329,7 +331,12 @@ static bool sendDiagnostic(const bench::Metrics& m,unsigned reason) {
     wire::store(msg+24,m.failures);
     wire::store(msg+28,reason);
     ui::draw("Sending a tester report...");
-    bool ok=direct::request(msg) && wire::load(reply+16)==0;
+    bool ok=direct::request(msg);
+    if(reason==1) {
+        ok=ok && wire::load(reply+16)==32 && !memcmp(reply+20,"BOE1",4);
+        if(ok) memcpy(gameTicket,reply+20,32);
+        else memset(gameTicket,0,32);
+    } else ok=ok && wire::load(reply+16)==0;
     if(ok) snprintf(ui::report,sizeof ui::report,"Report sent. Receipt %08x",wire::load(msg+12));
     else snprintf(ui::report,sizeof ui::report,"Report failed. B then 1/X flags an issue.");
     return ok;
@@ -429,6 +436,18 @@ static void findMedia() {
         usb=!usb;
     }
     ui::verified=!problem && start::plan.loader[0];
+    ui::linked[0]=0;
+    if(ui::verified) {
+        const char* drive=start::mountFor(usb,usbAsSd,cardMoved);
+        if(drive) {
+            char file[96];
+            snprintf(file,sizeof file,"%s:/Project+/pf/plugins/bo-player.bin",drive);
+            wii::PlayerProfile user{};
+            if(readExact(file,(Byte*)&user,sizeof user) && user.valid())
+                snprintf(ui::linked,sizeof ui::linked,"Linked %s   /   Signing in when game starts",user.code);
+            user.clear();
+        }
+    }
     if(problem) start::plan.issue=problem;
     else if(game!=sources::Disc && scan.copies>1) start::plan.issue="Multiple copies on selected Brawl drive.";
     else if(game==sources::SD && ok && !media::layout(scan.selected,scan.selectedWbfs))
@@ -600,7 +619,11 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
         if(ui::nav.visible && !ui::nav.selectable(ui::nav.focus)) ui::nav.move(1);
 #ifndef MANUAL_START
-        if(initialDraw && readyToLaunch()) launch.frames=120;
+        if(initialDraw && readyToLaunch()
+#ifndef START_TEST
+           && ui::linked[0]
+#endif
+        ) launch.frames=120;
         initialDraw=false;
 #endif
         ui::draw(launch.frames?"Starting Brawl Online... B to stay here.":

@@ -81,7 +81,7 @@ static bool request(Byte* msg) {
     unsigned last=0;
     const char *item=!memcmp(msg,"BWG3",4)?"Game update":
         !memcmp(msg,"BWL2",4)?"Launcher update":"Wii Check";
-    bool show=len && memcmp(msg,"BWM1",4);
+    bool show=len && memcmp(msg,"BWM1",4) && memcmp(msg,"BWD2",4);
     if(show) ui::progress(0,len+32,last,item);
     for(unsigned pos=0;pos<len+32;) {
         unsigned part=len+32-pos;

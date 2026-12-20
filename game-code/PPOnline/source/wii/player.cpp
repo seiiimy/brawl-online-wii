@@ -37,7 +37,7 @@ void playerTick(unsigned ms) {
         tried=true;
         if(!readProfile()) {
             liveAuth=1;
-            menu.loginNotice="Companion > Account > Link Wii. Then restart.";
+            menu.loginNotice="Offline. Run Link Wii.bat on PC.";
             return;
         }
         player={profile.uid,profile.key,profile.code,profile.name,"0.2.59","0.1.0-wii",profile.game};
@@ -85,7 +85,7 @@ void playerTick(unsigned ms) {
         verified=result==Authenticated;
         if(!verified) {
             denied=result==Rejected || result==InvalidReply;
-            menu.loginNotice=denied ? "Check updates and your account in Companion."
+            menu.loginNotice=denied ? "Sign-in failed. Relink with Link Wii.bat."
                                     : "Connection lost. Retrying in 30 seconds.";
             retryAt=ms+30000;
             return;

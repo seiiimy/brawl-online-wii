@@ -130,7 +130,8 @@ static bool onlineCodes(Plan& p) {
 #else
     constexpr unsigned extraSize=sizeof extra+sizeof idle;
 #endif
-    static Byte codes[usbGctPrefix+extraSize+sizeof usbGctTail+reserve];
+    static Byte codes[0x80580000u-0x80566528u];
+    static_assert(usbGctPrefix+extraSize+sizeof usbGctTail+reserve+32<=sizeof codes,"No room for ticket");
     static_assert(sizeof codes<=0x80580000u-0x80566528u,"Online GCT exceeds code area");
     unsigned size=usbGctPrefix+extraSize;
     if(usb) {
@@ -157,6 +158,10 @@ static bool onlineCodes(Plan& p) {
     size+=reserve;
 #endif
     if(mkdir(dir,0777) && errno!=EEXIST) return false;
+    // Trailer follows the Gecko terminator. Also clear stale tickets on opt-out.
+    memset(codes+size,0,sizeof codes-size);
+    if(ui::consent) memcpy(codes+sizeof codes-32,gameTicket,32);
+    size=sizeof codes;
     if(!onlineFile(dir,"gc.txt",gc,configSize) || !onlineFile(dir,"RSBE01.GCT",codes,size))
         return false;
     snprintf(p.codes,sizeof p.codes,"-codespath=%s:%s",usb?"usb":"sd",folder);
