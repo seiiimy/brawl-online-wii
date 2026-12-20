@@ -73,7 +73,6 @@ static bool writeExact(const char* path,const Byte* data,unsigned n) {
     return fclose(f)==0 && ok;
 }
 static const char *spaceIssue(unsigned bytes,unsigned files);
-#include "chat_key.h"
 #include "homebrew.h"
 static const char *updateIssue=nullptr;
 static bool apply(unsigned n,const Byte* key,unsigned floor=Build) {
@@ -164,6 +163,7 @@ static bool usbAsSd=false;
 #include "game.h"
 #include "sd_launch.h"
 #include "channel_install.h"
+#include "chat_key.h"
 #include "menus.h"
 static const char* menuIssue;
 #include "direct.h"
