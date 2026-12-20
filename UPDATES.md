@@ -64,8 +64,29 @@ controller always sends its controller type in the same field, so those matches 
 Tested against PC 0.2.64 with every frame's state compared on both sides: 10 games, 11,345
 frames, 0 different (held button on the PC, on the Wii, none, Unranked, PC on a Classic Controller).
 
-Signed in, the Wii shows the PC captions and character select. Create Room, Join Room,
-Ranked and 2V2 are still unsupported on Wii.
+Game 11 adds rooms for two players (Create Room, Join Room), chat and quick chat, and real rollback.
+
+- The plugin file carries three more code blocks beside the plugin (wii/block.h, tools/gamecode/reltool.py
+  pack). Chat and rooms are loaded once on the main menu into the Sound heap, which keeps about 740 KB
+  free and never moves. Rollback is loaded for each match into an idle fighter's heap and given back.
+  A block that does not fit or does not match its checksum is left out: the rest works without it.
+- Rollback: pages of the game's state are read only until their first store, which keeps a copy. Up to
+  seven frames are played on guesses, as on the PC. The depth follows the time a frame costs on this
+  console; one that is too slow waits for both inputs, as Game 10 does. It tests the processor's traps
+  once per session. An empty file Project+/pf/plugins/bo-norb.bin switches it off.
+- Both sides exchange a checksum of every confirmed frame and compare it.
+- A match that waits for both inputs now also waits for files, sounds and songs that are still being
+  read, as the PC client does. Without that, a change of Zelda or Sheik could come some frames later on
+  the Wii than on the PC: a desync that Game 10 and earlier could not notice.
+- Chat's identity key is Project+/pf/plugins/bo-chat.bin. Link Wii and the launcher make it once.
+- Ranked, 2V2 and rooms with three or four players are still refused with a line.
+
+Tested on this build against the PC 0.2.64 client, every confirmed frame compared on both sides, 0
+different: 45 room games (sets of 3 and 5, changed rules, kick, rejoin, dropped connection, sit out, quits,
+chat), 31 Direct and Unranked games with rollback and 16 without it, with 14 pairs of characters at 0, 100
+and 200 ms and up to 3 % loss. All of it ran in Dolphin: a real console's speed, and its traps under load,
+are still to be confirmed. A tie that goes to sudden death never came up in a test.
+
 
 ## Historical setup notes
 

@@ -19,8 +19,10 @@ bool Link::begin(unsigned id,unsigned now) {
     __atomic_store_n(&earlyLimit,0u,__ATOMIC_RELEASE);
     earlyAcks=0;
     stopped=conflict=sendSync=ackPending=false;
+    to={0,0};
+    advantage=theirAdvantage=0; healthPending=false; healthSeen=0;
     lastSync=now-200; lastInput=now-16;
-    for(unsigned i=0;i<Window;++i) own[i].tag=other[i].tag=0;
+    for(unsigned i=0;i<Window;++i) own[i].tag=other[i].tag=health[i].tag=0; // a game's checksums are not the next one's
     return true;
 }
 bool Link::submit(unsigned frame,const Pad& pad) {
@@ -35,6 +37,14 @@ bool Link::consume(unsigned frame,Pad& local,Pad& remote) {
     local=own[frame%Window].pad;
     remote=other[frame%Window].pad;
     ++next;
+    return true;
+}
+bool Link::give(unsigned frame,const Byte* pad) {
+    if(frame!=received || frame>=0x40000000u || frame>=next+Window) return false;
+    Cell& cell=other[frame%Window];
+    for(unsigned j=0;j<64;++j) cell.pad.data[j]=pad[j];
+    cell.tag=frame+1;
+    ++received;
     return true;
 }
 bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
@@ -58,13 +68,24 @@ bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
             header(reply,7,peer,4);
             for(unsigned i=0;i<8;++i) reply[5+i]=p[i];
             reply[13]=1;
-            net.send(reply,sizeof(reply));
+            net.send(reply,sizeof(reply),to);
+        }
+        return true;
+    }
+    if(type==6 && variant==3 && n==13) {
+        // SessionHealth: the opponent's checksum of a frame both sides have confirmed.
+        unsigned frame=read32(p);
+        if(frame<0x40000000u && frame<next+Window) {
+            Health& h=health[frame%Window];
+            h.frame=frame; h.sum=read32(p+4); h.tag=frame+1;
+            ++healthSeen;
         }
         return true;
     }
     if(type==3 && variant==1 && n==10) {
         unsigned last=read32(p);
         if(last>=0x40000000u) return false;
+        theirAdvantage=(signed char)p[4];
         unsigned end=last+1;
         if(end>submitted) {
             // The peer may already have consumed the next one or two
@@ -130,14 +151,21 @@ void Link::pump(Transport& net,unsigned now) {
         bool reply=sendSync || syncs;
         header(small,reply?5:4,reply?peer:0,2);
         put16(small+5,magic);
-        if(net.send(small,7)) { sendSync=false; lastSync=now; }
+        if(net.send(small,7,to)) { sendSync=false; lastSync=now; }
     }
     if(!ready()) return;
     if(ackPending) {
         header(small,3,peer,1);
         put32(small+5,received-1);
-        small[9]=0;
-        if(net.send(small,10)) ackPending=false;
+        small[9]=Byte(advantage);
+        if(net.send(small,10,to)) ackPending=false;
+    }
+    if(healthPending) {
+        header(small,6,peer,3);
+        Byte more[13];
+        for(unsigned i=0;i<5;++i) more[i]=small[i];
+        put32(more+5,healthFrame); put32(more+9,healthSum);
+        if(net.send(more,13,to)) healthPending=false;
     }
     if(acked==submitted || now-lastInput<8) return;
     Packet* q=net.tx.reserve();
@@ -151,6 +179,7 @@ void Link::pump(Transport& net,unsigned now) {
     for(unsigned i=0;i<count;++i)
         for(unsigned j=0;j<64;++j) p[18+i*64+j]=own[(acked+i)%Window].pad.data[j];
     q->size=18+count*64;
+    q->source=to;
     net.tx.publish();
     lastInput=now;
 }

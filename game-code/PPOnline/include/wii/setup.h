@@ -1,4 +1,5 @@
 #pragma once
+#include "wii/set_play.h"
 namespace wii {
 void matchSeeds(unsigned session,unsigned index,unsigned out[3]);
 struct Fighter {
@@ -25,7 +26,7 @@ struct StartData {
     bool positions,haveHolds;                 // haveHolds: the host knows what both players hold
     char names[8192]; // length-prefixed names, 255 terminates each list
 };
-bool readStart(const char*,unsigned,StartData&);
+bool readStart(const char*,unsigned,StartData&,unsigned ports=3);   // ports: the match's (bits)
 struct Signals {
     bool atS,applied,atStart,go;
     unsigned hash[2];
@@ -39,6 +40,7 @@ struct Offer {
     unsigned seed;
     Setup setup;
     Signals status;
+    GsMessage steps;                          // the peer's stage steps in a set ("x")
 };
 // No writes to game memory here. Only the caller that actually installed the
 // sync block and task order may confirm application on the joining console.

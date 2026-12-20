@@ -17,12 +17,18 @@
 #include <sy_core.h>
 
 namespace wii {
+bool unpackAside; // rb_load.cpp: rollback has taken those heaps
 typedef void* (*PoolAlloc)(gfMemoryPool*,unsigned,int);
 static gfMemoryPool* roomFor(gfMemoryPool* network,unsigned size) {
     const unsigned need=size+64;
     if(network && network->getMaxFreeBlockSize()>=need) return network;
     gfMemoryPool* best=network;
     unsigned room=0;
+    // With rollback on, the third and fourth fighters' heaps hold its snapshots; the fourth's has this
+    // much left free for us. Never a fighter's own heap then: it needs the room for the unpacked file.
+    gfMemoryPool* fourth=g_HeapInfos[Heaps::Fighter4Resource].m_memoryPool;
+    const bool snapshots=__atomic_load_n(&unpackAside,__ATOMIC_RELAXED);
+    if(snapshots && fourth && fourth->getMaxFreeBlockSize()>=need) return fourth;
     for(unsigned i=0;i<0x47;++i) {
         gfMemoryPool* pool=g_HeapInfos[i].m_memoryPool;
         const unsigned a=unsigned(pool), total=g_HeapInfos[i].m_size;

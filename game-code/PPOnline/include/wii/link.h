@@ -29,12 +29,20 @@ struct Link {
             __atomic_store_n(&earlyLimit,frame+1,__ATOMIC_RELEASE);
     }
     bool sendSync,ackPending,stopped,conflict;
+    // Rollback: how far ahead of the opponent we play (GekkoNet's frame advantage, sent with the
+    // acknowledgements), our checksum of the newest confirmed frame, and the opponent's of theirs.
+    signed char advantage,theirAdvantage;     // ours, and the opponent's as their last acknowledgement had it
+    struct Health { unsigned frame,sum,tag; } health[Window];
+    unsigned healthFrame,healthSum,healthSeen;
+    bool healthPending;
     Byte scratch[1024];
+    Endpoint to;                              // {0,0}: the transport's only peer (mesh.cpp sets it)
     bool begin(unsigned sessionMagic,unsigned now);
     bool ready() const { return magic && syncs==4 && !stopped && !conflict; }
     bool submit(unsigned frame,const Pad& pad);
     bool consume(unsigned frame,Pad& local,Pad& remote);
     bool accept(const Byte* wire,unsigned n,Transport& net);
+    bool give(unsigned frame,const Byte* pad); // the next input of a player who left, from another peer
     void pump(Transport& net,unsigned now);
 };
 extern Link link1v1;

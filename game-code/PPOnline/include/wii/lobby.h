@@ -34,6 +34,7 @@ struct Lobby {
     bool haveInit,peerSmallPieces;
     unsigned char init[32];
     Signals peerStatus;
+    GsMessage steps,peerSteps;                // a set's stage steps, ours and theirs (net_game.cpp)
 #if defined(WII_STAGING) || defined(WII_PLAYER)
     StartData startData;
     bool haveStart;

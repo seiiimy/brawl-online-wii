@@ -8,9 +8,9 @@ Open **Homebrew Channel → Brawl Online for Wii** online, with the drive connec
 
 Abre **Homebrew Channel → Brawl Online for Wii** con internet y con la unidad conectada. Se actualiza solo y añade un **canal Brawl Online al menú de Wii**: desde entonces el canal abre la aplicación, y Start abre el juego. Pulsa − o L para repetir la actualización.
 
-For multiplayer, choose **Multiplayer sign-in and Link Wii** in Easy Companion. Direct 1v1 and Unranked work against PC players. Create Room, Join Room, 2V2, chat and Ranked are not available on Wii yet.
+For multiplayer, choose **Multiplayer sign-in and Link Wii** in Easy Companion. Direct 1v1, Unranked, rooms for two players and chat work against PC players, with rollback. 2V2, Ranked and bigger rooms are not available on Wii yet.
 
-Para jugar en línea, elige **Multiplayer sign-in and Link Wii** en Easy Companion. Direct 1v1 y Unranked funcionan contra jugadores de PC. Create Room, Join Room, 2V2, el chat y Ranked todavía no están en Wii.
+Para jugar en línea, elige **Multiplayer sign-in and Link Wii** en Easy Companion. Direct 1v1, Unranked, las salas de dos jugadores y el chat funcionan contra jugadores de PC, con rollback. 2V2, Ranked y las salas más grandes todavía no están en Wii.
 
 **Developers** Read [AGENTS.md](AGENTS.md). The shared release branch automatically publishes launcher and gameplay updates. Earlier status and manual release notes below are historical.
 
