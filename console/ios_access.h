@@ -18,11 +18,17 @@ static inline int iosPatchRange(u8 *from,u8 *to,const u8 *pattern,unsigned lengt
     }
     return found;
 }
+/* Where IOS's own memory begins: right after the buffers it shares with us, whose end is at 0x80003134. Everything
+ * below is ours: with IOS 58 that is up to 0x93600000, and the USB and Bluetooth heaps are in its last 256 KB.
+ * Up to v49 all of it from 0x93400000 was invalidated here: what those heaps had only in the cache was lost, and the
+ * next packet of a Wii Remote stopped a real Wii ("Exception (DSI)", v48). So: start at IOS, and flush, never invalidate. */
+static inline u8 *iosStart(u32 shared) { return (u8*)(shared>=0x93400000u && shared<0x93800000u ? shared : 0x93600000u); }
 static inline int iosPatch(const u8 *pattern,unsigned length,unsigned offset,u8 value) {
     if(!iosAccess()) return -1;
+    u8 *from=iosStart(*(volatile u32*)0x80003134);
     *(volatile u16*)0xCD8B420A=0;   /* MEM2 protection off: IOS lives at the top of MEM2 */
-    DCInvalidateRange((void*)0x93400000,0xC00000);
-    return iosPatchRange((u8*)0x93400000,(u8*)0x94000000,pattern,length,offset,value);
+    DCFlushRange(from,(u32)(0x94000000-(u32)from));
+    return iosPatchRange(from,(u8*)0x94000000,pattern,length,offset,value);
 }
 /* ES gives the program hardware access again after an IOS reload instead of taking it away. */
 static const u8 esAccessPattern[]={0x68,0x5B,0x22,0xEC,0x00,0x52,0x18,0x9B,0x68,0x1B,0x46,0x98,0x07,0xDB};

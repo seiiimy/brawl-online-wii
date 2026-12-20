@@ -24,3 +24,7 @@ for size in range(166,180):
         start=304-height//2+min(text)*height//160
         assert start-end>=20 and start>60 and 304+height//2<420
 print("Launcher texture offsets, formats, animation bounds and spacing passed")
+# Looking through IOS's memory must never drop the cache of our own heaps below it (a real Wii stopped on that, v44 to v49).
+ios=(root.parent/'console/ios_access.h').read_text()
+assert 'DCInvalidateRange' not in ios and 'iosStart(*(volatile u32*)0x80003134)' in ios
+print("IOS memory search starts at IOS and keeps our cache")
