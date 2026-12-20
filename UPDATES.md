@@ -52,6 +52,12 @@ whichever player had picked one. The block now comes from an idle heap when ther
 Tested with Samus 9 and Sheik on both sides: 8 full games, Direct and Unranked with rematches,
 0 desyncs. gameplay/upstream.json names the PC commit the game is built from.
 
+Game 9 follows PC 0.2.64 (76cd2fda). What that release changes for a console is Ranked's badges,
+and Ranked is refused on Wii: their drawing is left out (WII_NATIVE in room_bar.cpp and
+sss_portraits.cpp), and build.sh writes empty 4x4 badges instead of 87 KB. room_bar.o had been
+built without optimization and is now -Oz. The plugin asks 583,356 bytes of the Network heap
+(Game 8: 591,253): what it leaves there is for costumes and the match.
+
 Signed in, the Wii shows the PC captions and character select. Create Room, Join Room,
 Ranked and 2V2 are still unsupported on Wii.
 

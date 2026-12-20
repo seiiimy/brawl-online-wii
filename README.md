@@ -1,12 +1,16 @@
-# Brawl Online for Wii · v43 / Game 6 beta
+# Brawl Online for Wii
 
-[Wii update](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g6-c43) · [Easy Companion for Windows](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43) · [Recording instructions and handoff](SEIMY-V43.md)
+Brawl Online is by sarahkittyy. Wii port by Hero88go and Seimy.
 
-Open **Homebrew Channel → Brawl Online for Wii** online. Leave the drive connected. Press Minus or GameCube L to retry. Reopen if prompted. Older versions may update in two steps. The opening is built into the launcher. A separate Wii Menu channel is unavailable.
+[Newest Wii update](https://github.com/seiiimy/brawl-online-wii/releases) · [Easy Companion for Windows](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43) · [Wii updates](UPDATES.md)
 
-Abre **Homebrew Channel → Brawl Online for Wii** con internet. Deja conectada la unidad. Pulsa − o L para repetir la consulta y vuelve a abrir la aplicación si te lo pide. Las versiones antiguas pueden necesitar dos actualizaciones. La animación está incluida en la aplicación. No se instala un canal independiente en el menú de Wii.
+Open **Homebrew Channel → Brawl Online for Wii** online, with the drive connected. It updates itself and adds a **Brawl Online channel to the Wii Menu**: from then on the channel opens the launcher, and Start opens the game. Press Minus or GameCube L to retry an update.
 
-For multiplayer, choose **Multiplayer sign-in and Link Wii** in Easy Companion. Direct 1v1 and Unranked are in testing. Ranked and rooms are unfinished. See the [v43 notes](SEIMY-V43.md) for test coverage, hardware limitations and reporting.
+Abre **Homebrew Channel → Brawl Online for Wii** con internet y con la unidad conectada. Se actualiza solo y añade un **canal Brawl Online al menú de Wii**: desde entonces el canal abre la aplicación, y Start abre el juego. Pulsa − o L para repetir la actualización.
+
+For multiplayer, choose **Multiplayer sign-in and Link Wii** in Easy Companion. Direct 1v1 and Unranked work against PC players. Create Room, Join Room, 2V2, chat and Ranked are not available on Wii yet.
+
+Para jugar en línea, elige **Multiplayer sign-in and Link Wii** en Easy Companion. Direct 1v1 y Unranked funcionan contra jugadores de PC. Create Room, Join Room, 2V2, el chat y Ranked todavía no están en Wii.
 
 **Developers** Read [AGENTS.md](AGENTS.md). The shared release branch automatically publishes launcher and gameplay updates. Earlier status and manual release notes below are historical.
 
