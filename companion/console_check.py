@@ -77,6 +77,21 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
         if p.is_symlink() or p.is_junction() or not p.resolve().is_relative_to(root):
             raise ValueError("Unsafe installation path")
     binary=executable(assets)
+    version,meta=VERSION,META
+    # A packaged Companion can install its signed release directly, even offline.
+    bundled=Path(getattr(sys,"_MEIPASS",assets))/"checker.bwc"
+    if bundled.is_file():
+        import updates
+        packet=bundled.read_bytes()
+        version=updates.verify(packet,b"BWC1")
+        if version<42 or f"BOWII-BUILD-TAG:{version};".encode() not in packet[72:]:
+            raise ValueError("Unexpected bundled launcher")
+        binary=packet[72:]
+        meta=(META.replace(b"Brawl Online Wii Check",b"Brawl Online for Wii")
+              .replace(b"<version>11</version>",f"<version>{version}</version>".encode())
+              .replace(b"Direct Wii updates and timing",b"Play and update Brawl Online")
+              .replace(b"This app does not launch online games. ",b"")
+              .replace(b"</app>",b"<ahb_access/></app>"))
     license_text=(assets/"mbedtls-LICENSE.txt").read_bytes()
     if not 256<=len(binary)<=MAX_PAYLOAD-64:
         raise ValueError("Invalid Wii Check build")
@@ -89,17 +104,18 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
             raise ValueError("Unexpected item in Wii Check folder")
     if any((folder/name).exists() for name in managed) and (
             not (folder/"meta.xml").is_file() or
-            b"<name>Brawl Online Wii Check</name>" not in (folder/"meta.xml").read_bytes()):
+            not any(name in (folder/"meta.xml").read_bytes() for name in
+                    (b"<name>Brawl Online Wii Check</name>",b"<name>Brawl Online for Wii</name>"))):
         raise ValueError("Existing app does not match Wii Check")
     marker=folder/"installed.bin"
     if marker.exists():
         if marker.stat().st_size!=4:
             raise ValueError("Invalid Wii Check version marker. Check the card backup.")
         installed=int.from_bytes(marker.read_bytes(),"big")
-        if installed>VERSION:
+        if installed>version:
             raise ValueError("This card has a newer Wii Check. Open a newer companion to pair.")
     cfg=b"BWP1"+socket.inet_aton(ip)+key+struct.pack(">I",int(logs))
-    for name,data in [("meta.xml",META),("mbedtls-LICENSE.txt",license_text),("pair.bin",cfg),("boot.dol",binary)]:
+    for name,data in [("meta.xml",meta),("mbedtls-LICENSE.txt",license_text),("pair.bin",cfg),("boot.dol",binary)]:
         verify_volume(root,expected)
         dest=folder/name
         if dest.is_symlink():
@@ -111,7 +127,7 @@ def install(root,expected,ip,key,logs,assets=ASSETS):
             atomic(folder/"previous.dol",previous)
         atomic(dest,data)
     verify_volume(root,expected)
-    atomic(marker,struct.pack(">I",VERSION))
+    atomic(marker,struct.pack(">I",version))
     return folder
 
 def response(packet,key,dol,save,game=None):
