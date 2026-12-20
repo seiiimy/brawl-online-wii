@@ -23,6 +23,7 @@ static constexpr unsigned Build=CHECK_BUILD;
 static const char* root="sd:/apps/brawl-wii-check";
 alignas(32) static Byte reply[wire::Max+52];
 #include "ui.h"
+#include "opening.h"
 #include "wii/player.h"
 // Every public build carries this tag with its number. A folder boot.dol without it, or with
 // another number, is not the build that is running (a hand-copied lab build, or this app sent
@@ -951,11 +952,15 @@ int main(int argc,char **argv) {
     ui::target=static_cast<unsigned int*>(fb);
     ui::stride=mode->fbWidth;
     ui::height=mode->xfbHeight;
-    ui::draw("Starting Brawl Online for Wii...");
+    if(mode->fbWidth==640 && mode->xfbHeight && mode->xfbHeight<=576) {
+        opening::render(ui::target,mode->xfbHeight,0);
+        DCFlushRange(fb,640*mode->xfbHeight*2);
+    } else ui::draw("Starting Brawl Online for Wii...");
     VIDEO_Configure(mode); VIDEO_SetNextFramebuffer(MEM_K0_TO_K1(fb)); VIDEO_SetBlack(false);
     VIDEO_Flush(); VIDEO_WaitVSync();
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();
     PAD_Init(); WPAD_Init();
+    opening::play(mode,fb);
     bool mounted=fatInitDefault();
     {
         // Use the drive that holds the Wii Check folder. A readable SD without

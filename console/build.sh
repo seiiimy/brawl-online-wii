@@ -1,6 +1,7 @@
 #!/bin/bash
 set -euo pipefail
 cd "$(dirname "$0")"
+python3 -B ../channel/check.py
 export DEVKITPRO="${DEVKITPRO:-/opt/devkitpro}"
 export DEVKITPPC="$DEVKITPRO/devkitPPC"
 export PATH="$DEVKITPPC/bin:$DEVKITPRO/tools/bin:$PATH"

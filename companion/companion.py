@@ -433,6 +433,14 @@ def main(profile=None):
                         payload=Path(sys._MEIPASS)/"game.bwg"
                         if payload.exists(): updates.verify(payload.read_bytes(),b"BWG1")
                         target=check.install(Path(folder),None,"192.168.1.2",bytes(32),False)
+                        signed=Path(sys._MEIPASS)/"checker.bwc"
+                        if signed.exists():
+                            data=signed.read_bytes()
+                            if ((target/"boot.dol").read_bytes()!=data[72:] or
+                                (target/"installed.bin").read_bytes()!=data[4:8] or
+                                b"<ahb_access/>" not in (target/"meta.xml").read_bytes()):
+                                os._exit(9)
+                            check.install(Path(folder),None,"192.168.1.2",bytes(32),False)
                         if not (target/"boot.dol").is_file() or (target/"pair.bin").stat().st_size!=44:
                             os._exit(5)
                     if not path.get() or any("disabled" in b.state() for b in install_buttons):
