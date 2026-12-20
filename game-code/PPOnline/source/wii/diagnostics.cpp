@@ -6,6 +6,9 @@
 #include <IPC/ipcclt.h>
 #include <string.h>
 #include "online.h"
+#ifdef WII_ROLLBACK
+#include "wii/rb_stats.h"
+#endif
 
 namespace wii {
 namespace {
@@ -93,10 +96,26 @@ void* worker(void*) {
 
 void (*originalException)(unsigned,void*,unsigned,unsigned);
 void captureException(unsigned error,void* ptr,unsigned dsisr,unsigned dar) {
+#ifdef WII_LOCAL
+    if(ptr && error!=8) {
+        OSContext* c=(OSContext*)ptr;
+        OSReport("[BO-Fault] %u pc %08x lr %08x dar %08x dsisr %08x r3 %08x r4 %08x r31 %08x\n",error,c->srr0,c->lr,dar,dsisr,c->gprs[3],c->gprs[4],c->gprs[31]);
+        unsigned sp=c->gprs[1];
+        for(unsigned i=0;i<14 && sp>=0x80004000 && sp<0x93400000 && !(sp&3);++i) {
+            const unsigned* f=(const unsigned*)sp;
+            OSReport("[BO-Fault]  frame %08x ret %08x\n",sp,f[0]>=0x80004000 && f[0]<0x93400000 ? ((const unsigned*)f[0])[1] : 0);
+            sp=f[0];
+        }
+    }
+#endif
     if(ptr && (error==2 || error==3 || error==5 || error==6) &&
        !__atomic_load_n(&ready,__ATOMIC_RELAXED)) {
         OSContext* ctx=(OSContext*)ptr;
-        fault[0]=error; fault[1]=ctx->srr0; fault[2]=ctx->lr;
+        fault[0]=error;
+#ifdef WII_ROLLBACK
+        if(rb::match.on) fault[0]|=0x100; // the report's error word: rollback was running
+#endif
+        fault[1]=ctx->srr0; fault[2]=ctx->lr;
         fault[3]=dar; fault[4]=dsisr; fault[5]=ctx->srr1;
         __atomic_store_n(&ready,1,__ATOMIC_RELEASE);
         // The default fatal path halts with interrupts off. Give the existing

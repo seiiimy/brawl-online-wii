@@ -36,7 +36,8 @@ ifeq ($(BUILD),$(notdir $(CURDIR)))
 $(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))): wii_enet_%.o: $(ENET_DIR)/%.c
 	$(CC) $(CCFLAGS) $(ENET_FLAGS) -MMD -MP -MF $(DEPSDIR)/wii_enet_$*.d -c $< -o $@
 endif
-ticket.o: CXXFLAGS += $(ENET_FLAGS)
+ticket.o enet_context.o rooms_load.o: CXXFLAGS += $(ENET_FLAGS)
+block.o chat_load.o rooms_load.o enet_context.o frame_audit.o rb_check.o: CXXFLAGS += -Oz
 udp.o dwc_udp.o response.o mm.o lobby.o setup.o link.o stage_session.o: CXXFLAGS += -Oz
 endif
 
@@ -59,12 +60,25 @@ ifeq ($(WII_NATIVE),1)
 dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o room_bar.o sss_portraits.o: CXXFLAGS += -DWII_NATIVE=1
 # Memory first on a console: the room bar was built without optimization (24 KB).
 room_bar.o: CXXFLAGS += -Oz -fno-builtin-memcmp -fno-builtin-bcmp
-menu.o live_log.o player.o diagnostics.o: CXXFLAGS += -Oz
+# The rest that was still -O0 (2026-12-20): none of it is hot.
+button_art.o online_button.o final_smash.o stage_clock.o prediction.o inputs.o rollback.o play.o unpack.o bgm_start_delay.o costume_swapper.o: CXXFLAGS += -Oz -fno-builtin-memcmp -fno-builtin-bcmp
+menu.o live_log.o player.o diagnostics.o rb_load.o rb_test.o: CXXFLAGS += -Oz
 ifeq ($(WII_PLAYER),1)
 ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS) $(WII_SPARSE_AUDIT) $(WII_CORRECTION_TEST) $(WII_PREDICT_TEST)),)
 $(error Player gameplay cannot include staging fixtures or scripted controls)
 endif
 CXXFLAGS += -DWII_PLAYER=1
+ifeq ($(WII_CHAT_DEMO),1)
+CXXFLAGS += -DWII_CHAT_DEMO=1
+endif
+# Rollback (source/wii/rb_*.cpp). WII_ROLLBACK=0 leaves the confirmed-input build as it was.
+WII_ROLLBACK ?= 1
+ifeq ($(WII_ROLLBACK),1)
+CXXFLAGS += -DWII_ROLLBACK=1
+ifeq ($(WII_RB_TEST),1)
+CXXFLAGS += -DWII_RB_TEST=1
+endif
+endif
 # Sparse correction can run out of reversible pages during a fight.
 # The standalone player exchanges early inputs and applies confirmed
 # pads only. Keep speculative writes and memory audits in test builds.
@@ -129,7 +143,11 @@ export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 # automatically build a list of object files for our project
 #---------------------------------------------------------------------------------
 CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
-CPPFILES	:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp)))
+# Chat is a code block of its own (../PPOnlineChat); only its loader is the plugin's.
+CHAT_BLOCK	:= chat_core.cpp chat_crypto.cpp chat_jobs.cpp chat_text.cpp chat_quick.cpp chat_thread.cpp chat_ui.cpp chat_demo.cpp json.cpp
+# Rooms too (../PPOnlineRooms, wii/rooms_api.h); the 3-4 player session is not connected yet.
+ROOMS_BLOCK	:= rooms.cpp net_game.cpp set_play.cpp set_steps.cpp rules.cpp game_ticket.cpp mmlink.cpp mesh.cpp mesh_room.cpp
+CPPFILES	:=	$(filter-out $(CHAT_BLOCK) $(ROOMS_BLOCK),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
 sFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))

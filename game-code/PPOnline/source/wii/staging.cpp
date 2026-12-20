@@ -9,6 +9,13 @@
 #include <stl/new>
 #endif
 #include "wii/menu.h"
+#ifdef WII_PLAYER
+#include "wii/rooms_api.h"
+#endif
+#include "wii/rb_check.h"
+#ifdef WII_LOCAL
+#include "wii/frame_audit.h"
+#endif
 #if defined(WII_TRAINING_TEST) || defined(WII_PLAYER)
 #include "online.h"
 #endif
@@ -16,11 +23,17 @@
 #include "wii/static_regions.h"
 #include "wii/word_undo.h"
 #include "wii/menu_key.h"
+#include "wii/setup_key.h"
 #include "wii/task_order.h"
 #include "wii/early.h"
 #include "wii/link.h"
 #include "wii/play.h"
 #include "wii/stage_session.h"
+#ifdef WII_ROLLBACK
+#include "wii/rb_api.h"
+namespace OnlineMatch { unsigned rolledBack(unsigned char* at,bool restore); }
+#include "wii/rb_stats.h"
+#endif
 #include <OS/OSError.h>
 #include <OS/OSThread.h>
 #include <gf/gf_file_io_handle.h>
@@ -297,6 +310,9 @@ void observeStocks(unsigned port,int stocks) {
     else safePorts&=~(1u<<port);
 }
 #endif
+#ifndef WII_ROLLBACK
+static inline void rollbackClose() {}
+#endif
 static unsigned pendingEnd;
 static bool desktopFinished,simulationFailed;
 static unsigned char* heapCopy;
@@ -307,8 +323,20 @@ static void releaseAudit() {
 static unsigned repeatMiss,helped,hurt,waitMs,peakMs,waitFrames;
 static unsigned firstWait,activePeak,overField,overTwo,playedTicks;
 static void reportInputTotals();
+extern "C" unsigned boCompared,boMismatched,boFirstMismatch;
+#ifdef WII_ROLLBACK
+static bool rollbackHoldsResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db);
+void rollbackClose();
+#endif
 void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
     releaseAudit();
+#ifdef WII_ROLLBACK
+    if(rollbackHoldsResult(frame,stage,a,b,da,db)) return;
+#endif
+#ifdef WII_PLAYER
+    // Only here, where the deciding frame is confirmed: a guessed end may be taken back.
+    if(roomsCode::owns()) roomsCode::api->gameOver(PPOM::g_block.session.quitBy!=0,frame);
+#endif
 #ifdef WII_PREDICT_TEST
     // Never report an outcome whose deciding input is unconfirmed.
     if(pendingPad) {
@@ -323,6 +351,7 @@ void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigne
     // window. Keep sending neutral pads while the Game Set banner runs.
     if(cfg.version>=19 && room.barrier.started) { pendingEnd=32; desktopFinished=true; reportInputTotals(); }
     OSReport("[BO-Result] id=%s port=%u\n",room.match.id,room.match.localPort);
+    OSReport("[BO-Net] frames compared %u, mismatched %u, first %u\n",boCompared,boMismatched,boFirstMismatch);
     OSReport("[BO-Wii] final frame=%u stage=%u stocks=%d,%d damage=%08x,%08x\n",
              frame,stage,a,b,da,db);
 }
@@ -550,6 +579,7 @@ bool trialRunning() { return canonical!=nullptr; }
 #endif
 #endif
 static Link::Pad* volatile activePads;
+static volatile unsigned activeCount=2;      // pads behind activePads: 2, or 4 in a 3-4 player match
 static volatile unsigned restored;
 static void restoreSlots() {
     auto slots=activePads;
@@ -561,7 +591,7 @@ static void restoreSlots() {
     absent.data[0x38]=255;
     for(unsigned i=0;i<4;++i) {
         Link::Pad empty={};
-        const auto* pad=i<2?slots[i].data:absent.data;
+        const auto* pad=i<activeCount?slots[i].data:absent.data;
         bool wii=!pad[60] && !pad[61] && !pad[62] && pad[63]>=1 && pad[63]<=3;
         empty.data[0x38]=255; empty.data[0x3f]=wii?0:2;
         memcpy((void*)(0x805bad00+i*64),wii?empty.data:pad,64);
@@ -608,7 +638,15 @@ static bool usingClassic() {
     return (cfg.version>=25 && cfg.version<=26) || (cfg.version>=21 && cfg.version<=22) || (cfg.version>=15 && cfg.seat);
 #endif
 }
+#ifdef WII_RB_TEST
+bool rbTestTick();
+bool rbTestPads();
+bool rbTestLive();
+#endif
 extern "C" void boRestorePads() {
+#ifdef WII_RB_TEST
+    if(rbTestPads()) return;
+#endif
     if(!activePads) return;
     if(cfg.version>=11) {
         unsigned n=published+1;
@@ -635,6 +673,14 @@ extern "C" void boRestorePads() {
     ++restored;
     restoreSlots();
 }
+#ifdef WII_ROLLBACK
+#include "rb_match.inc"
+static bool rollbackHoldsResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
+    if(!drive.on) return false;
+    drive.result={true,drive.sim,frame,stage,da,db,a,b};
+    return true;
+}
+#endif
 static bool sampleLatest(Sample& out) {
     for(int attempt=0;attempt<3;++attempt) {
         unsigned n=published;
@@ -811,7 +857,7 @@ static bool applyStart() {
     return true;
 }
 void inspectSetup(const unsigned char* mm,const unsigned char* rules,unsigned persistent) {
-    if(!mm || !rules || mm[0x13] || rules[5]==2) return;
+    if(!mm || !rules) return;
     const unsigned char* pads=(const unsigned char*)0x805b7480;
     unsigned char key[133];
     memcpy(key,mm+8,32);
@@ -843,17 +889,20 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules,unsigned pe
         hex[i]="0123456789abcdef"[(key[i/2]>>(i%2?0:4))&15];
     hex[266]=0;
     OSReport("[BO-Wii] setup prefix=%s\n",hex);
-    static unsigned char buffer[133+1024+5];
-    unsigned char* values=buffer+133;
+    static unsigned char buffer[SetupKey::Most+1024+5];
+    const unsigned head=SetupKey::write(key,mm,rules[5]==2,buffer);
+    unsigned char* values=buffer+head;
     int size=MenuKey::read((const unsigned char*)0x804e0000,values,1024);
     if(size>0) {
-        memcpy(buffer,key,133);
         // Default 120-frame start, countdown input version 2, big endian.
         const unsigned char suffix[]={0,0,0,120,2};
         memcpy(values+size,suffix,5);
-        auto hash=XXH3_64bits(buffer,133+size+5);
+        auto hash=XXH3_64bits(buffer,head+size+5);
         if(!room.barrier.local.atS) {
             OSReport("[BO-Wii] frame one persistent=%u\n",persistent);
+#ifdef WII_ROLLBACK
+            if(rb::match.force!=1) rb::load(); // while both sides still load: a file read here is nobody's wait
+#endif
             bool host=room.match.host;
             room.barrier.local.hold=sampleHold();
             if(host) room.haveStart=captureStart();
@@ -1003,6 +1052,28 @@ static bool cancelPrediction(unsigned game) {
     return restored;
 }
 #endif
+// Every frame here is final once it was played: its checksum goes to the opponent, theirs is
+// compared with ours. The PC client ends a game whose checksums differ only if it gets any.
+extern "C" { unsigned boCompared,boMismatched,boFirstMismatch; }
+static void checkFrame(unsigned f) {
+    static struct { unsigned frame,sum; } sums[Link::Window];
+    Link& s=link1v1;
+    if(!f) { boCompared=boMismatched=boFirstMismatch=0; for(auto& x:sums) x.frame=~0u; return; }
+    --f;                                      // GekkoNet saves after a frame is played: this state is frame f-1's
+    const unsigned sum=rb::checksum();
+    sums[f%Link::Window]={f,sum};
+    if(!s.healthPending) { s.healthFrame=f; s.healthSum=sum; s.healthPending=true; }
+    for(Link::Health& h:s.health) {
+        if(!h.tag || h.frame>f) continue;
+        h.tag=0;
+        if(sums[h.frame%Link::Window].frame!=h.frame) continue;
+        ++boCompared;
+        if(sums[h.frame%Link::Window].sum!=h.sum && !boMismatched++) boFirstMismatch=h.frame;
+    }
+}
+#ifdef WII_PLAYER
+static void newMatchEnd();
+#endif
 void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rules) {
     static unsigned tick,last=~0u,hash=2166136261u,waits;
     bool& failed=simulationFailed;
@@ -1019,11 +1090,18 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         pendingPad=replaying=false;
         safePorts=0;
 #endif
-        tick=waits=0; last=~0u; hash=2166136261u; failed=false;
+        tick=waits=0; last=~0u; hash=2166136261u; failed=false; playedTicks=0;
+#ifdef WII_PLAYER
+        newMatchEnd();
+#endif
         latest=Sample{};
         repeatMiss=helped=hurt=waitMs=peakMs=waitFrames=0;
     }
     bool desktop=cfg.version>=19;
+#ifdef WII_ROLLBACK
+    // Called from within a pass: the game is not over in the frame it plays.
+    if(drive.on && mm && drive.result.pending && drive.sim<=drive.result.sim) drive.result.pending=false;
+#endif
     if(desktop && mm && room.barrier.countdown) return;
     if(desktop && (!room.barrier.countdown || game<120)) {
         if(game==1 && last!=1) {
@@ -1056,6 +1134,9 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         if(game!=last+1 || game!=tick+121) { failed=true; return; }
         --game;
     }
+#elif defined(WII_ROLLBACK)
+    // This frame's own input is on its way already; frames before it were played again meanwhile.
+    const bool resuming=drive.on && drive.prepared;
 #else
     constexpr bool resuming=false;
 #endif
@@ -1089,9 +1170,26 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     auto& stream=link1v1;
     const unsigned first=desktop?0:601, target=first+tick;
     const unsigned port=room.match.localPort-1;
-    if(!menu.inRoom || port>1 || !stream.ready() || stream.next!=target) {
+#ifdef WII_ROLLBACK
+    if(!tick && !drive.on) rollbackOpen();
+    const bool behind=drive.on?stream.next>target:stream.next!=target;
+#else
+    const bool behind=stream.next!=target;
+#endif
+    if(!menu.inRoom || port>1 || !stream.ready() || behind) {
         failed=true; OSReport("[BO-Wii] play session lost\n"); return;
     }
+#ifdef WII_ROLLBACK
+    // With rollback rb_match.inc sends and compares the checksums of confirmed frames: here only a match that waits.
+    static bool waitingMode;
+    if(!tick) waitingMode=!drive.on;
+#else
+    constexpr bool waitingMode=true;
+#endif
+    if(!resuming && waitingMode) checkFrame(tick);
+#ifdef WII_LOCAL
+    if(!resuming && waitingMode) auditFrame(tick);           // the bench compares it with the PC's (frame_audit.h)
+#endif
     const bool live=cfg.version>=11;
 
     Link::Pad earlyPad;
@@ -1181,7 +1279,14 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         }
 #endif
     }
-    if(live && !resuming) {
+#ifdef WII_ROLLBACK
+    // Seven frames past the opponent's last input there is no guess for this one yet: rollbackFrame waits
+    // for the next input first. (Asked here, it ended the match.)
+    const bool guessNow=!drive.on;
+#else
+    constexpr bool guessNow=true;
+#endif
+    if(live && !resuming && guessNow) {
 
         if(!gameplayPrediction.predict(tick)) {
             failed=true; OSReport("[BO-Wii] prediction mismatch\n"); return;
@@ -1193,6 +1298,13 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     if(ackMs) start=due;
     Link::Pad slots[2];
     unsigned elapsed=ackMs;
+#ifdef WII_ROLLBACK
+    if(drive.on) {
+        drive.prepared=true;
+        if(rollbackFrame(tick,port,start)) { drive.prepared=false; playedTicks=++tick; }
+        return;
+    }
+#endif
 #ifdef WII_PREDICT_TEST
     // Re-train on each new 300-tick epoch. Leave the final endpoint
     // in each window for cleanup. Only one frame may await confirmation.
@@ -1368,14 +1480,77 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     if(++tick%120==0)
         OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
 }
-extern "C" void boLoopTick() {
 #ifdef WII_PLAYER
-    if(menu.needsClose || simulationFailed) return;
+} namespace OnlineMatch { unsigned endFlags(); void reportEnd(); } namespace wii {
+// The end of a match, step for step the PC client's (GameplaySession.cpp, "Match end"): the winner is read from the
+// state 19 frames after the game set on both machines, so a second KO in between counts the same for both; a tie goes
+// on to sudden death in the same session. Looked at where the PC looks: at the loop top, after the frame `game`.
+static struct MatchEnd { int set,tie,clear; unsigned stage; } matchEnd={-1,-1,-1,0};
+enum : int { EndAfterGameSet=19 };            // MAX_ROLLBACK_FRAMES + 12
+static void newMatchEnd() { matchEnd=MatchEnd{-1,-1,-1,0}; }
+#ifdef WII_ROLLBACK
+// rb_match.inc: from a tie on until the sudden death runs (the stage is built anew), no frame is guessed.
+static bool matchEnding() { return matchEnd.stage==1 || (!matchEnd.stage && matchEnd.tie>=0); }
+#endif
+static bool matchEnded(int game,bool again) {
+    MatchEnd& e=matchEnd;
+    const unsigned flags=OnlineMatch::endFlags();
+    const bool rule=flags&1,tie=rule && (flags&2);
+    const int frame=game+1;
+    bool over=false;
+    if(e.stage==0) {
+        if(!tie) e.tie=-1; else if(e.tie<0 || game<e.tie) e.tie=game;
+        if(e.tie>=0 && !again && frame>=e.tie+EndAfterGameSet) { e.stage=1; OSReport("[BO-Net] tie at %d: sudden death\n",e.tie); }
+        over=rule && !tie;
+    } else if(e.stage==1) {
+        if(flags&4) e.clear=-1; else if(e.clear<0 || game<e.clear) e.clear=game;
+        if(e.clear>=0 && !again && frame>=e.clear+EndAfterGameSet) e.stage=2;
+    } else over=rule && (flags&4);
+    if(over) { if(e.set<0 || game<e.set) e.set=game; }
+    else if(e.set>=0 && game<=e.set) e.set=-1;            // a rollback undid it
+    return e.set>=0 && !again && frame>=e.set+EndAfterGameSet;
+}
+#endif
+extern "C" void boLoopTick() {
+#ifdef WII_RB_TEST
+    if(rbTestTick()) return;
+#endif
+#ifdef WII_PLAYER
+    if(menu.needsClose || simulationFailed) { rollbackClose(); return; }
 #endif
     if(!traceDesktop() || !room.barrier.countdown || !menu.inRoom ||
-       PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH || desktopFinished) return;
+       PPOM::g_block.local.screen!=PPOM::SCREEN_MATCH || desktopFinished) { rollbackClose(); return; }
     unsigned game=*(volatile unsigned*)0x901812a4;
     if(game>=119 && !simulationFailed) {
+#ifdef WII_ROLLBACK
+        if(!drive.on) rb::waitForFiles(!room.barrier.started);
+#endif
+#ifdef WII_PLAYER
+        // The PC counts the frames it plays. The game's own counter moves only every fourth frame in the slow motion
+        // after a game set, so from frame 120 on this is the number of the frame just played.
+        if(room.barrier.started) {
+            unsigned played=playedTicks;
+#ifdef WII_ROLLBACK
+            if(drive.on) played=drive.sim+(drive.passing?1:0);
+#endif
+            if(game<119+played) game=119+played;
+        }
+#ifdef WII_ROLLBACK
+        // Frames played again count once they have caught up: then the state is a new frame's.
+        const bool again=drive.on && drive.passing && *rb::api->rerun && drive.sim+1<drive.cur,held=drive.on && drive.result.pending;
+#else
+        constexpr bool again=false,held=false;
+#endif
+        if(matchEnded(int(game),again) && !held) {
+            OnlineMatch::reportEnd();
+            if(desktopFinished) { rollbackClose(); return; }
+        }
+#endif
+#ifdef WII_ROLLBACK
+        watchHeaps(game);
+        if(drive.on && rollbackTop(game,room.match.localPort-1) && !simulationFailed) return;
+        if(!simulationFailed)
+#endif
 #ifdef WII_PREDICT_TEST
         replaying=false;
         if(pendingPad) {
@@ -1415,7 +1590,22 @@ extern "C" void boLoopTick() {
         } else
 #endif
         stagingMatch(game+1,nullptr,nullptr);
+#ifdef WII_PLAYER
+        // The opponent's last packets never came, but the game set itself is confirmed: that is the result, no lost match.
+        if(simulationFailed && matchEnd.set>=120 && link1v1.next>unsigned(matchEnd.set-120)
+#ifdef WII_ROLLBACK
+           && (!drive.on || rb::match.fail==Fail::Opponent)
+#endif
+           ) {
+            OSReport("[BO-Net] the end of the game set's banner never came: frame %u\n",game);
+            simulationFailed=false;
+            rollbackClose();
+            OnlineMatch::reportEnd();
+            return;
+        }
+#endif
         if(simulationFailed) {
+            rollbackClose();
             releaseAudit();
 #ifdef WII_PLAYER
             // Return timing to the engine so the existing disconnect
@@ -1436,12 +1626,16 @@ extern "C" void boLoopTick() {
 #ifdef WII_PLAYER
 void gameTick(unsigned ms) {
     clockMs=ms;
+#ifdef WII_RB_TEST
+    if(rbTestLive()) return;
+#endif
     auto& block=PPOM::g_block;
     auto& seat=block.session;
     if(menu.needsClose || simulationFailed || !menu.inRoom) {
         static bool counted;
         if(simulationFailed && !counted) { ++liveFailures; counted=true; }
         if(simulationFailed) menu.needsClose=true;
+        rollbackClose();
         activePads=nullptr;
         __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
         boDriveGame=0;
@@ -1451,7 +1645,7 @@ void gameTick(unsigned ms) {
         if(!menu.inRoom && block.local.screen!=PPOM::SCREEN_MATCH) {
             simulationFailed=false;
             counted=false;
-            if(seat.state!=PPOM::SS_NONE) {
+            if(seat.state!=PPOM::SS_NONE && !roomsCode::inRoom()) {
                 seat.state=PPOM::SS_NONE;
                 seat.game=0;
                 ++seat.seq;
@@ -1470,6 +1664,8 @@ void gameTick(unsigned ms) {
         activePads=nullptr;
         __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
         boDriveGame=0;
+        // Room games, Ranked and 2v2 say whether this session plays another one.
+        if(!roomsCode::goesOn()) return;
         if(!Online::inScene("scSelctCharacter") || !room.nextGame(ms)) return;
         desktopFinished=false;
         pendingEnd=0;
@@ -1478,6 +1674,15 @@ void gameTick(unsigned ms) {
         passHints=InputLink{};
     }
     if(room.state!=Present && room.state!=BothLocked) return;
+    if(roomsCode::owns()) {
+        if(!roomsCode::api->matchTick(ms)) return;
+        ++playerRound;
+        early=EarlyPass{};
+        passHints=InputLink{};
+        published=0;
+        padIndex=block.local.lockPad;
+        return;
+    }
     const bool direct=menu.requestedMode==Direct;
     if(menu.requestedMode!=Unranked && !direct) return;
     if(seat.game!=room.index+1 || seat.state==PPOM::SS_NONE) {

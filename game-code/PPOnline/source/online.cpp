@@ -31,6 +31,12 @@ namespace wii { void stagingTick(unsigned); }
 namespace wii { void liveTick(unsigned); }
 #ifdef WII_PLAYER
 class CoreApi;
+#include "wii/chat_api.h"
+#include "wii/rooms_api.h"
+#include "room_rules.h"
+#ifdef WII_CHAT_DEMO
+namespace wii { void heapWatch(const char* scene); }
+#endif
 namespace wii { void gameTick(unsigned); void installUnpack(CoreApi*); }
 #endif
 #endif
@@ -176,11 +182,9 @@ namespace Online {
                     if(!menu.net || !menu.account || menu.needsClose)
                         text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
                 } else if(!strcmp(text,"Play ranked matches."))
-                    text="Ranked is unavailable on Wii.";
-                else if(!strcmp(text,"Make a room for 2 to 4 players.") ||
-                        !strcmp(text,"Join a room with its code.") ||
-                        !strcmp(text,"Play 2v2 with random teams."))
-                    text="Wii supports Direct 1v1 and Unranked.";
+                    text="Ranked is not on the Wii yet.";
+                else if(!strcmp(text,"Play 2v2 with random teams."))
+                    text="2v2 is not on the Wii yet.";
             }
 #endif
             if (text) {
@@ -240,12 +244,23 @@ namespace Online {
 #else
 #ifdef WII_PLAYER
         wii::diagnosticTick(ms);
+        if(Online::inScene("muMenuMain")) wii::roomsCode::load();
         wii::playerTick(ms);
+        wii::roomsCode::tick(ms);
         wii::gameTick(ms);
+#ifdef WII_CHAT_DEMO
+        if(Online::inScene("muMenuMain")) wii::chat::load();
+        wii::chat::demo(ms);
+        wii::heapWatch(currentSceneName());
+#endif
+        wii::chat::pads(ms,RoomRules::isOpen() || CodeEntry::active() || !Online::inScene("scSelctCharacter"));
 #endif
         wii::liveTick(ms);
 #endif
         wii::menu.tick(PPOM::g_block.mailbox,ms,&PPOM::g_block.local);
+#ifdef WII_PLAYER
+        wii::roomsCode::publish(ms);
+#endif
 #endif
         OnlineMenu::tick();
         StageLegal::tick();
@@ -487,7 +502,13 @@ namespace Online {
 #endif
 #if defined(WII_NATIVE) && defined(WII_PLAYER)
         wii::installUnpack(api);
-        if(wii::reportsEnabled() && *(volatile u32*)0x801d8a44==0x9421ffd0)
+        if(
+#ifdef WII_LOCAL
+           (wii::reportsEnabled() || true)
+#else
+           wii::reportsEnabled()
+#endif
+           && *(volatile u32*)0x801d8a44==0x9421ffd0)
             api->syReplaceFunc(0x801d8a44,reinterpret_cast<void*>(wii::captureException),(void**)&wii::originalException);
 #endif
         PPOM::g_block.debug.cfg = PPOM::CFG_TEXT | PPOM::CFG_WIFI_HOOKS | PPOM::CFG_LOG;

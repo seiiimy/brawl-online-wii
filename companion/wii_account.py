@@ -2,6 +2,7 @@
 import hashlib
 import os
 import re
+import secrets
 import struct
 import tempfile
 from pathlib import Path
@@ -13,6 +14,16 @@ from volumes import verify_volume
 
 PROFILE = struct.Struct(">4s64s256s9s61s42s")
 NAME = "bo-player.bin"
+CHAT_NAME = "bo-chat.bin"
+
+def chat_key():
+    """This install's chat identity (game-code chat_store.h): "BWC1", the Ed25519 seed, 32 more random bytes, CRC-32."""
+    body=b"BWC1"+secrets.token_bytes(64)
+    return body+struct.pack(">I",zlib.crc32(body))
+
+def chat_valid(data):
+    return (len(data)==72 and data[:4]==b"BWC1" and any(data[4:36]) and
+            zlib.crc32(data[:68])==int.from_bytes(data[68:],"big"))
 
 def encode(user, game):
     def field(key, size):
@@ -160,8 +171,38 @@ def link(account,root,volume,backup=True):
                 os.fsync(stream.fileno())
         if destination(root,volume).read_bytes()!=data:
             raise OSError
+        ensure_chat(root,volume)
     except (ValueError,OSError):
         raise AccountError("Cannot verify the card. Check its connection and available space.") from None
+
+def ensure_chat(root,volume):
+    """Makes bo-chat.bin beside the profile if there is no good one. True: there is one now. A good one is never
+    touched: it is who this install is to the players who ignored or reported it. Chat works without the file (the
+    game then makes an identity for the session), so a failure here is no failed link."""
+    try:
+        path=destination(root,volume).with_name(CHAT_NAME)
+        if path.exists():
+            snapshots.check_path(path)
+            if chat_valid(path.read_bytes()[:73]):
+                return True
+        data=chat_key()
+        with tempfile.NamedTemporaryFile(dir=path.parent,prefix=".bo-chat-",delete=False) as stream:
+            temp=Path(stream.name)
+            try:
+                stream.write(data)
+                stream.flush()
+                os.fsync(stream.fileno())
+                stream.close()
+                if destination(root,volume).parent!=path.parent or temp.read_bytes()!=data:
+                    return False
+                os.replace(temp,path)
+            finally:
+                stream.close()
+                if temp.exists():
+                    temp.unlink()
+        return path.read_bytes()==data
+    except (ValueError,OSError):
+        return False
 
 def unlink(root,volume):
     try:

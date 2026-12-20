@@ -63,6 +63,14 @@ bool active;
 // Only the IOS worker resolves the service. No network destination is
 // accepted from a card profile. Publish LAN text before Searching.
 static char* localAddress;
+#ifdef WII_LOCAL
+static bool resolvePlayer(Endpoint& server) {
+    server={0x7f000001,43314};
+    unsigned i=0;
+    for(char c:"127.0.0.1:43323") localAddress[i++]=c;
+    return true;
+}
+#else
 alignas(32) char officialHost[32]="mm.brawlonline.net";
 alignas(32) unsigned dns[0x460/4];
 static bool resolvePlayer(Endpoint& server) {
@@ -85,6 +93,7 @@ static bool resolvePlayer(Endpoint& server) {
     for(char c:":43323") *p++=c;
     return true;
 }
+#endif
 #endif
 #ifndef WII_STAGING
 // Separate ephemeral socket. Never redirect a match packet to the log listener.
@@ -132,6 +141,8 @@ static Transport* startWorker(Endpoint server, unsigned short port) {
     session.tx.head = session.tx.tail = session.rx.head = session.rx.tail = 0;
     session.dropped = session.sendErrors = session.stop = 0;
     session.earlyReady=session.hintReady=0;
+    session.otherCount=0;
+    for(auto& p : session.tx.data) p.source={0,0};
     session.port = port;
     session.server = server;
     session.set(Opening);

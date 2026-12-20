@@ -73,6 +73,7 @@ static bool writeExact(const char* path,const Byte* data,unsigned n) {
     return fclose(f)==0 && ok;
 }
 static const char *spaceIssue(unsigned bytes,unsigned files);
+#include "chat_key.h"
 #include "homebrew.h"
 static const char *updateIssue=nullptr;
 static bool apply(unsigned n,const Byte* key,unsigned floor=Build) {
@@ -445,8 +446,10 @@ static void findMedia() {
             char file[96];
             snprintf(file,sizeof file,"%s:/Project+/pf/plugins/bo-player.bin",drive);
             wii::PlayerProfile user{};
-            if(readExact(file,(Byte*)&user,sizeof user) && user.valid())
+            if(readExact(file,(Byte*)&user,sizeof user) && user.valid()) {
                 snprintf(ui::linked,sizeof ui::linked,"Linked %s   /   Signing in when game starts",user.code);
+                chatkey::ensure(drive,user);
+            }
             user.clear();
         }
     }

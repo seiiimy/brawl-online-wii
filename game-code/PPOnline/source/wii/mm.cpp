@@ -54,14 +54,24 @@ unsigned lookupBytes(const char* code, unsigned char* out, unsigned capacity) {
     return separator ? n : 0;
 }
 
+unsigned roomBytes(const char* code, unsigned char* out, unsigned capacity) {
+    unsigned n = 0;
+    for (; code && *code; ++code) {
+        if (*code < 'A' || *code > 'Z' || n + 2 > capacity) return 0;
+        out[n++] = 0x82;
+        out[n++] = (unsigned char)(0x60 + *code - 'A');
+    }
+    return n;
+}
+
 unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
-                const char* lan, const unsigned char* code, unsigned count) {
+                const char* lan, const unsigned char* code, unsigned count, const SearchAgain* again) {
+    const bool coded = kind == Direct || kind == RoomGame || kind == Twos;
     if (!out || !capacity) return 0;
     *out = 0;
     if (!id.uid || !*id.uid || !id.playKey || !*id.playKey ||
         !id.version || !*id.version || !id.game || !*id.game ||
-        (kind != Hello && kind != Direct && kind != Unranked) ||
-        (kind == Direct ? (!code || !count || count > 32 || count % 2) : count != 0))
+        kind > Twos || (coded ? (!code || !count || count > 32 || count % 2) : count != 0))
         return 0;
     Writer w = {out, capacity};
     w.raw(R"({"type":)");
@@ -85,13 +95,20 @@ unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
     } else {
         w.raw(R"(,"connectCode":)"); w.quote(id.connectCode);
         w.raw(R"(,"displayName":)"); w.quote(id.displayName);
-        w.raw(R"(},"search":{"mode":)"); w.byte(kind == Direct ? 2 : 1);
+        w.raw(R"(},"search":{"mode":)"); w.byte(kind == Direct ? 2 : kind == RoomGame ? 3 : kind == Ranked ? 0 : kind == Twos ? 5 : 1);
         w.raw(R"(,"connectCode":[)");
         for (unsigned i = 0; i < count; ++i) {
             if (i) w.put(',');
             w.byte(code[i]);
         }
-        w.raw(R"(]},"ipAddressLan":)"); w.quote(lan);
+        w.raw("]");
+        if (again && again->requeue) w.raw(R"(,"requeue":true)");
+        if (again && again->avoidCount) {
+            w.raw(R"(,"avoid":[)");
+            for (unsigned i = 0; i < again->avoidCount && i < 3; ++i) { if (i) w.put(','); w.quote(again->avoid[i]); }
+            w.raw(R"(],"after":)"); w.quote(again->after);
+        }
+        w.raw(R"(},"ipAddressLan":)"); w.quote(lan);
     }
     w.raw(R"(,"platform":"wii","engine":"wii-native","netcode":2,"appVersion":)");
     w.quote(id.version);

@@ -1,5 +1,11 @@
 #include "wii/menu.h"
 #include "wii/stage_session.h"
+#ifdef WII_PLAYER
+#include "wii/rooms_api.h"
+#endif
+#ifdef WII_LOCAL
+#include <OS/OSError.h>
+#endif
 namespace wii {
 Menu menu;
 bool queueInvite(PPOM::Local& seat,Request mode,const char* code) {
@@ -143,9 +149,28 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
             selectFromGame(room,*local,lockSeen);
         publishLocal(*local,ms,inRoom && !needsClose,inRoom && needsClose);
     }
-    if(mb.reqRead==mb.reqWrite || mb.respCount!=mb.respSeen) return;
+    // GameBridge::Service: in order, one answer at a time, never over an unread one. The game's
+    // ring has four slots: requests it wrote over are lost, the others still count.
+    if(mb.reqWrite<mb.reqRead) mb.reqRead=mb.reqWrite;
+    if(mb.reqWrite-mb.reqRead>unsigned(PPOM::REQ_SLOTS)) {
+#ifdef WII_LOCAL
+        OSReport("[BO-Local] mailbox lost %u requests\n",mb.reqWrite-mb.reqRead-PPOM::REQ_SLOTS);
+        for(unsigned i=mb.reqWrite-PPOM::REQ_SLOTS;i!=mb.reqWrite;++i) {
+            const PPOM::Request& q=mb.req[i%PPOM::REQ_SLOTS];
+            OSReport("[BO-Local]   waiting %u: cmd %02x op %u arg %u, answers %u seen %u\n",q.seq,q.cmd,q.payload[0],q.payload[1],mb.respCount,mb.respSeen);
+        }
+#endif
+        mb.reqRead=mb.reqWrite-PPOM::REQ_SLOTS;
+    }
+    while(mb.reqRead!=mb.reqWrite && mb.req[mb.reqRead%PPOM::REQ_SLOTS].seq!=mb.reqRead+1) {
+#ifdef WII_LOCAL
+        OSReport("[BO-Local] mailbox slot seq %u, read %u, write %u\n",mb.req[mb.reqRead%PPOM::REQ_SLOTS].seq,mb.reqRead,mb.reqWrite);
+#endif
+        ++mb.reqRead;
+    }
+    if(mb.reqRead==mb.reqWrite) return;
     const PPOM::Request& req=mb.req[mb.reqRead%PPOM::REQ_SLOTS];
-    if(req.seq!=mb.reqRead+1) { mb.reqRead=mb.reqWrite; needsClose=true; return; }
+    if(req.cmd!=PPOM::CMD_CLEANUP_CONNECTION && mb.respCount!=mb.respSeen) return;
     ++mb.reqRead;
     if(req.cmd==PPOM::CMD_CLEANUP_CONNECTION) {
         if(local) {
@@ -161,6 +186,9 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
     PPOM::Response& r=mb.resp;
     r.seq=req.seq; r.cmd=req.cmd; r.status=0;
     for(auto& b:r.payload) b=0;
+#ifdef WII_PLAYER
+    if(roomsCode::command(req,r,ms)) { ++mb.respCount; return; }
+#endif
     if(req.cmd==PPOM::CMD_GET_ONLINE_STATUS) {
         auto& status=*(PPOM::OnlineStatus*)r.payload;
         if(net && account && !needsClose) {
@@ -180,7 +208,7 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
             unsigned char encoded[32];
             unsigned count=0;
             if(q.mode!=PPOM::MODE_DIRECT && q.mode!=PPOM::MODE_UNRANKED)
-                error="Only Direct and Unranked are supported.";
+                error=q.mode==PPOM::MODE_RANKED?"Ranked is not on the Wii yet.":"2v2 is not on the Wii yet.";
             else if(opening) error="Network starting. Try again.";
             else if(!net && needsClose) error="Network unavailable.";
             else if(!account || !net) error=loginNotice ? loginNotice : "Wii sign-in required.";
@@ -206,7 +234,7 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
                 }
             }
         }
-        if(!error && needsClose) error="Connection ended.";
+        if(!error && needsClose) error=*ticketError()?ticketError():"Connection ended.";
         if(!error && ticket!=Off) {
             if(const Match* match=ticketResult()) {
                 copyText(status.peerName,match->peerName);

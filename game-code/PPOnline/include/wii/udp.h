@@ -15,7 +15,7 @@ enum { MaxUdp = 1472, Slots = 8 };
 enum { MaxUdp = 1472, Slots = 4 };
 #endif
 struct Packet {
-    Endpoint source;
+    Endpoint source;             // received from; to send: the destination, port 0 the only peer
     unsigned size;
     unsigned char bytes[MaxUdp + 1]; // one spare byte detects truncated input
 };
@@ -64,14 +64,22 @@ struct Transport {
         return true;
     }
     Endpoint server, peer;
+    Endpoint others[2];          // a 3-4 player game: the opponents after `peer`
+    unsigned otherCount;
+    bool knows(Endpoint from) const {
+        if(peer.same(from)) return true;
+        for(unsigned i=0;i<otherCount;++i) if(others[i].same(from)) return true;
+        return false;
+    }
     unsigned short port;
     unsigned phase, stop;
     unsigned dropped, sendErrors; // worker-owned counters, read after join
     Phase state() const { return (Phase)__atomic_load_n(&phase, __ATOMIC_ACQUIRE); }
     void set(Phase p) { __atomic_store_n(&phase, (unsigned)p, __ATOMIC_RELEASE); }
     // Below: one caller on the game side. Never calls IOS.
-    bool send(const void* bytes, unsigned size);
+    bool send(const void* bytes, unsigned size, Endpoint to = {0, 0});
     bool handoff(Endpoint opponent);
+    bool handoff(const Endpoint* opponents, unsigned count);   // 1-3
     const Packet* receive(); // valid until release or handoff
     void release() { rx.pop(); }
     // Network worker only. Backend provides bindPort, write, read and closePort.
@@ -98,7 +106,8 @@ struct Transport {
             __atomic_store_n(&earlyReady,0u,__ATOMIC_RELEASE);
         }
         if (Packet* out = tx.front()) {
-            int n = io.write(remote, out->bytes, out->size);
+            int n = io.write(p == Playing && out->source.port ? out->source : remote, out->bytes, out->size);
+            out->source = {0, 0};        // the slot's next user may write to the only peer
             if (n < 0 || (unsigned)n != out->size) ++sendErrors;
             tx.pop();
         }
@@ -109,7 +118,7 @@ struct Transport {
         Packet* in = rx.reserve();
         if (!in || p == Switching) return true;
         int n = io.read(in->source, in->bytes, MaxUdp + 1);
-        if (n > 0 && n <= MaxUdp && remote.same(in->source)) {
+        if (n > 0 && n <= MaxUdp && (p == Playing ? knows(in->source) : remote.same(in->source))) {
             in->size = (unsigned)n;
             rx.publish();
         } else if (n != 0) ++dropped;

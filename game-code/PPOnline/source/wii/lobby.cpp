@@ -132,6 +132,15 @@ bool announce(Lobby& l) {
         o.str(R"(,"sc":[7,)"); o.coord(hand.x);
         o.put(','); o.coord(hand.y); o.str(",0]");
     }
+    if(l.steps.game) {
+        const GsMessage& g=l.steps;
+        o.str(R"(,"x":{"gs":{"g":)"); o.num(g.game);
+        if(g.asl) { o.str(R"(,"l":)"); o.num(g.asl); }
+        if(g.aslHigh) { o.str(R"(,"lh":)"); o.num(g.aslHigh); }
+        o.str(R"(,"a":[)");
+        for(unsigned i=0;i<g.actions.count && i<sizeof g.actions.stage;++i) { if(i) o.put(','); o.num(g.actions.stage[i]); }
+        o.str("]}}");
+    }
     const Signals& sig=l.barrier.local;
     o.str(R"(,"game":"RSBE01","match":)"); o.num(l.index); o.str(R"(,"at_s":)"); o.flag(sig.atS);
     o.str(R"(,"applied":)"); o.flag(sig.applied);
@@ -232,6 +241,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     pendingPiece=pendingStride=0;
     agreed=Offer{};
     haveInit=peerSmallPieces=false;
+    steps=peerSteps=GsMessage{};
     barrier=Barrier{};
 #if defined(WII_STAGING) || defined(WII_PLAYER)
     haveStart=false;
@@ -391,6 +401,7 @@ RoomState Lobby::step(unsigned now) {
                     if(ok) {
                         peerSmallPieces=incoming.smallPieces;
                         inputs.peerAccepts=incoming.suggestions;
+                        if(incoming.steps.game) peerSteps=incoming.steps;
                         peerStatus=incoming.status;
 #if defined(WII_STAGING) || defined(WII_PLAYER)
                         if(!match.host && incoming.configured && peerStatus.atS &&

@@ -324,7 +324,8 @@ bool readPick(Cursor& c,Pick& out,unsigned number,bool& pastLock) {
         } else if(k.eq("aslh")) {
             if(!once(flags,128) || !c.number(high,31)) return false;
         } else if(k.eq("team")) {
-            if(!once(flags,256) || !c.number(team,255) || team!=255) return false;
+            // A room's peer names its colour also in a 1v1, where teams have no effect.
+            if(!once(flags,256) || !c.number(team,255) || (team!=255 && team>2)) return false;
         } else if(k.eq("pv")) {
             Text pv;
             if(!once(flags,512) || !c.string(pv) || pv.n!=120) return false;
@@ -338,7 +339,7 @@ bool readPick(Cursor& c,Pick& out,unsigned number,bool& pastLock) {
             if(out.controls[57]>99) out.controls[57]=0;
             if(out.controls[58]>13) out.controls[58]=0;
             out.controls[59]&=1;
-        } else if(k.eq("px") || !c.skip()) return false;
+        } else if(!c.skip()) return false;   // px: picks for special modes, which this lobby never plays
     } while(c.take(','));
     if(!(out.asl&128)) out.asl|=high<<8;
     if(!c.take('}') || (flags&127)!=127) return false;
@@ -389,7 +390,7 @@ bool readSetup(Cursor& c,Setup& s,unsigned expected) {
                 }
             }
             if(!c.take(']')) return false;
-        } else return false; // no team, special or restore payloads
+        } else if(!key.eq("px") || !c.skip()) return false; // no team or restore payloads
     } while(c.take(','));
     if(!(s.asl&128)) s.asl|=high<<8;
     return (mask&15)==15 && c.take('}');
@@ -463,7 +464,7 @@ bool taskNames(Cursor& c,StartData& s) {
 }
 // Call only for an accepted, configured host state for the current match.
 // A partial message must never authorize an apply.
-bool readStart(const char* data,unsigned size,StartData& s) {
+bool readStart(const char* data,unsigned size,StartData& s,unsigned wanted) {
     s.flags=s.count=s.used=s.holdsUntil=0;
     s.positions=false;
     if(!data || !size || size>16384) return false;
@@ -477,12 +478,15 @@ bool readStart(const char* data,unsigned size,StartData& s) {
             if(!once(s.flags,1) || !syncFields(c,s)) return false;
         } else if(k.eq("ports")) {
             unsigned ports;
-            if(!once(s.flags,2) || !c.number(ports,3) || ports!=3) return false;
+            if(!once(s.flags,2) || !c.number(ports,15) || ports!=wanted) return false;
         } else if(k.eq("tasks")) {
             if(!once(s.flags,4) || !taskNames(c,s)) return false;
         } else if(k.eq("holds")) {
-            if(!once(s.flags,8) || !words(c,s.holds,4,65535) || s.holds[2] || s.holds[3]) return false;
-            for(unsigned& h:s.holds) h&=0x3f7f;   // the PC's HOLD_MASK: buttons, and the controller type in bits 12-13
+            if(!once(s.flags,8) || !words(c,s.holds,4,65535)) return false;
+            for(unsigned i=0;i<4;++i) {
+                if(s.holds[i] && !(wanted>>i&1)) return false;
+                s.holds[i]&=0x3f7f;           // the PC's HOLD_MASK: buttons, and the controller type in bits 12-13
+            }
         } else if(k.eq("holds_until")) {
             if(s.holdsUntil || !c.number(s.holdsUntil,65535)) return false;
             if(s.holdsUntil>180) s.holdsUntil=180;
@@ -491,6 +495,43 @@ bool readStart(const char* data,unsigned size,StartData& s) {
     if(!c.take('}')) return false;
     c.ws();
     return c.p==c.end && s.flags==15;
+}
+namespace {
+// A set's stage steps: {"gs":{"g":game,"a":[stages],"l":alternate,"lh":its high byte}}. Whole or nothing.
+bool readSteps(Cursor& c,GsMessage& out) {
+    out=GsMessage{};
+    if(!c.take('{')) return false;
+    if(c.take('}')) return true;
+    unsigned seen=0;
+    do {
+        Text k;
+        if(!c.string(k) || !c.take(':')) return false;
+        c.ws();
+        if(!k.eq("gs")) { if(!c.skip()) return false; continue; }
+        if(!once(seen,1) || !c.take('{')) return false;
+        unsigned fields=0,n=0;
+        do {
+            if(!c.string(k) || !c.take(':')) return false;
+            c.ws();
+            if(k.eq("g")) { if(!once(fields,1) || !c.number(n,255) || !n) return false; out.game=(unsigned char)n; }
+            else if(k.eq("l")) { if(!once(fields,2) || !c.number(n,255)) return false; out.asl=(unsigned char)n; }
+            else if(k.eq("lh")) { if(!once(fields,4) || !c.number(n,255)) return false; out.aslHigh=(unsigned char)n; }
+            else if(k.eq("a")) {
+                if(!once(fields,8) || !c.take('[')) return false;
+                if(!c.take(']')) {
+                    do {
+                        c.ws();
+                        if(out.actions.count>=sizeof out.actions.stage || !c.number(n,255) || !n) return false;
+                        out.actions.stage[out.actions.count++]=(unsigned char)n;
+                    } while(c.take(','));
+                    if(!c.take(']')) return false;
+                }
+            } else if(!c.skip()) return false;
+        } while(c.take(','));
+        if(!c.take('}') || (fields&9)!=9) return false;
+    } while(c.take(','));
+    return c.take('}');
+}
 }
 Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Offer* offer,unsigned expected) {
     if(expected>=255) return Ignore;
@@ -553,6 +594,11 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             Cursor trial=c;
             if(readPointer(trial,pick.stagePointer,true)) c=trial;
             else if(!c.skip()) return Ignore;
+        } else if(k.eq("x")) {
+            if(!once(flags,1048576)) return Ignore;
+            Cursor trial=c;
+            if(readSteps(trial,extra.steps)) c=trial;
+            else { extra.steps=GsMessage{}; if(!c.skip()) return Ignore; }
         } else if(k.eq("sg")) {
             unsigned version;
             if(!once(flags,16384) || !c.number(version,0xffffffffu)) return Ignore;

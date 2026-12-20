@@ -44,7 +44,23 @@ else
   "$PY" ../tools/gamecode/rank_badge_art.py
 fi
 $MK -C PPOnline WII_NATIVE="${WII_NATIVE:-0}"
-"$PY" ../tools/gamecode/reltool.py pack PPOnlineLoader/PPOnlineLoader.rel PPOnline/PPOnlineMain.rel PPOnline/PPOnline.rel
+RB=""
+if [ "${WII_NATIVE:-0}" = 1 ]; then
+  $MK -C PPOnlineRollback
+  RB=PPOnlineRollback/PPOnlineRollback.rel
+fi
+BLOCKS=""
+if [ "${WII_PLAYER:-0}" = 1 ]; then
+  $MK -s -C PPOnlineChat clean
+  $MK -C PPOnlineChat WII_NATIVE=1 WII_PLAYER=1 WII_CHAT_DEMO="${WII_CHAT_DEMO:-0}"
+  "$PY" ../tools/gamecode/reltool.py check PPOnlineChat/PPOnlineChat.rel --elf loader=PPOnlineChat/PPOnlineChat.elf
+  BLOCKS="--block CHAT=PPOnlineChat/PPOnlineChat.rel"
+  $MK -s -C PPOnlineRooms clean
+  $MK -C PPOnlineRooms WII_NATIVE=1 WII_PLAYER=1
+  "$PY" ../tools/gamecode/reltool.py check PPOnlineRooms/PPOnlineRooms.rel --elf loader=PPOnlineRooms/PPOnlineRooms.elf
+  BLOCKS="$BLOCKS --block ROOM=PPOnlineRooms/PPOnlineRooms.rel"
+fi
+"$PY" ../tools/gamecode/reltool.py pack PPOnlineLoader/PPOnlineLoader.rel PPOnline/PPOnlineMain.rel PPOnline/PPOnline.rel $RB $BLOCKS
 # Fail on references to symbols that are neither defined nor in the symbol maps (elf2rel only
 # warns and leaves them 0: a call goes to address 0, or loops), and on relative branches out of
 # the plugin (it runs from MEM2, out of their range). The ELFs name the symbol and its user.
