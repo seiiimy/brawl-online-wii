@@ -231,6 +231,7 @@ class Guide:
         return b
     def home(self):
         self.clear()
+        self.button(T("Multiplayer sign-in and Link Wii","Iniciar sesión y vincular Wii"),lambda:AccountWindow(self.root),True)
         self.line(T("1   /   Where is your Brawl?","1   /   ¿Dónde está tu Brawl?"),20)
         self.usb_button=self.button(T("My Brawl is on a USB drive","Mi Brawl está en un USB"),lambda:self.select(True),True)
         self.button(T("My Brawl is a disc","Mi Brawl es un disco"),lambda:self.select(False))
