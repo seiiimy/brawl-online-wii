@@ -343,6 +343,9 @@ static void boot(const char *self=nullptr) {
     }
     // libogc's USB storage keeps IOS handles that its shutdown does not close; without the
     // reload loader.dol cannot mount the drive (the launcher's comment on libogc issue #109).
+#ifndef START_HOST_TEST
+    if(self) iosKeepAccess();   // after a self-update the new program can use USB and add the channel at once
+#endif
     const int result=IOS_ReloadIOS(trace?entryIOS:IOS_GetVersion());
     if(trace) {
         const int after=IOS_GetVersion();
