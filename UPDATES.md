@@ -45,6 +45,13 @@ After each PC release merge game-code, set the version in wii/player.cpp, play D
 Unranked against that PC client, then replace gameplay/PPOnline.rel. Never raise the version
 without the merge and the matches.
 
+Game 8 is Game 7 with source/wii/unpack.cpp. Brawl moves a compressed costume through a block of
+its own size in the Network heap, where the plugin lives on a Wii. 78 of Project+ 3.2.1's 854
+costumes (Sheik's first one, Samus 9) did not fit, and the game stopped on the loading screen
+whichever player had picked one. The block now comes from an idle heap when there is no room.
+Tested with Samus 9 and Sheik on both sides: 8 full games, Direct and Unranked with rematches,
+0 desyncs. gameplay/upstream.json names the PC commit the game is built from.
+
 Signed in, the Wii shows the PC captions and character select. Create Room, Join Room,
 Ranked and 2V2 are still unsupported on Wii.
 

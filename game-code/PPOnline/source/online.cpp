@@ -30,7 +30,8 @@ namespace wii { void stagingTick(unsigned); }
 #include "wii/player.h"
 namespace wii { void liveTick(unsigned); }
 #ifdef WII_PLAYER
-namespace wii { void gameTick(unsigned); }
+class CoreApi;
+namespace wii { void gameTick(unsigned); void installUnpack(CoreApi*); }
 #endif
 #endif
 #endif
@@ -485,6 +486,7 @@ namespace Online {
         }
 #endif
 #if defined(WII_NATIVE) && defined(WII_PLAYER)
+        wii::installUnpack(api);
         if(wii::reportsEnabled() && *(volatile u32*)0x801d8a44==0x9421ffd0)
             api->syReplaceFunc(0x801d8a44,reinterpret_cast<void*>(wii::captureException),(void**)&wii::originalException);
 #endif

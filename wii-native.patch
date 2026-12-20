@@ -2200,10 +2200,10 @@ index b5d3b85..22af314 100644
          api->sySimpleHook(0x8014B5FC, reinterpret_cast<void*>(setToLoggedIn2));
          api->sySimpleHook(0x80033b48, reinterpret_cast<void*>(disableMiiRender));
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 3a41fc5..7dbe936 100644
+index 3a41fc5..96ae8ce 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
-@@ -12,6 +12,28 @@
+@@ -12,6 +12,29 @@
  //                          on the controller they locked in with
  //   ResFont code map lookup 0x8015E410 replace -> a character the font lacks is drawn as a
  //                          fullwidth form or a lookalike it has (Text::fallbackChar)
@@ -2225,14 +2225,15 @@ index 3a41fc5..7dbe936 100644
 +#include "wii/player.h"
 +namespace wii { void liveTick(unsigned); }
 +#ifdef WII_PLAYER
-+namespace wii { void gameTick(unsigned); }
++class CoreApi;
++namespace wii { void gameTick(unsigned); void installUnpack(CoreApi*); }
 +#endif
 +#endif
 +#endif
  #include <gf/gf_scene.h>
  #include <memory.h>
  #include <mu/mu_msg.h>
-@@ -144,6 +166,22 @@ namespace Online {
+@@ -144,6 +167,22 @@ namespace Online {
              // A NULL msbin means "the MuMsg's own data" (MuMsg::setMsgData).
              const void* data = msbin ? msbin : self->m_msgData;
              const char* text = Text::overrideFor(self, window, line, data, lr);
@@ -2255,7 +2256,7 @@ index 3a41fc5..7dbe936 100644
              if (text) {
                  dbg.overrides++;
                  Text::printStyled(self, window, data, line, text);
-@@ -185,6 +223,29 @@ namespace Online {
+@@ -185,6 +224,29 @@ namespace Online {
          useOwnTracklists();
          Build::soloPokemonModules();
          Build::publish();
@@ -2285,7 +2286,7 @@ index 3a41fc5..7dbe936 100644
          OnlineMenu::tick();
          StageLegal::tick();
          SssPortraits::tick();
-@@ -301,8 +362,132 @@ namespace Online {
+@@ -301,8 +363,133 @@ namespace Online {
          return m;
      }
  
@@ -2412,6 +2413,7 @@ index 3a41fc5..7dbe936 100644
 +        }
 +#endif
 +#if defined(WII_NATIVE) && defined(WII_PLAYER)
++        wii::installUnpack(api);
 +        if(wii::reportsEnabled() && *(volatile u32*)0x801d8a44==0x9421ffd0)
 +            api->syReplaceFunc(0x801d8a44,reinterpret_cast<void*>(wii::captureException),(void**)&wii::originalException);
 +#endif
@@ -7533,6 +7535,73 @@ index 0000000..0801b49
 +    return nullptr;
 +}
 +}
+diff --git a/game-code/PPOnline/source/wii/unpack.cpp b/game-code/PPOnline/source/wii/unpack.cpp
+new file mode 100644
+index 0000000..f43c1b2
+--- /dev/null
++++ b/game-code/PPOnline/source/wii/unpack.cpp
+@@ -0,0 +1,61 @@
++// Where Brawl puts a compressed file while it unpacks it.
++//
++// gfArchive's reader (text+0x15CA4) moves every compressed costume out of the way before it
++// unpacks it: a block of the file's size from the Network heap (archive+0x18), a copy, the
++// unpacking, the block freed again, all in one call. On a PC the Network heap is empty then. On
++// a Wii this plugin lives in it, and 78 of Project+ 3.2.1's 854 costumes (Sheik's first one,
++// 975,092 bytes; the biggest 1,096,170) no longer fit: the copy went to address 0 and the game
++// stopped with a data exception on the loading screen, for either player's character.
++//
++// The block only has to exist during that one call, so it may come from any heap with room. An
++// empty heap first: nothing else is placed in it meanwhile, so it is empty again afterwards.
++#ifdef WII_PLAYER
++#include <gf/gf_heap_manager.h>
++#include <gf/gf_memory_pool.h>
++#include <OS/OSError.h>
++#include "online.h"
++#include <sy_core.h>
++
++namespace wii {
++typedef void* (*PoolAlloc)(gfMemoryPool*,unsigned,int);
++static gfMemoryPool* roomFor(gfMemoryPool* network,unsigned size) {
++    const unsigned need=size+64;
++    if(network && network->getMaxFreeBlockSize()>=need) return network;
++    gfMemoryPool* best=network;
++    unsigned room=0;
++    for(unsigned i=0;i<0x47;++i) {
++        gfMemoryPool* pool=g_HeapInfos[i].m_memoryPool;
++        const unsigned a=unsigned(pool), total=g_HeapInfos[i].m_size;
++        if(!pool || pool==network || (a&31) || total<need ||
++           !((a>=0x80400000 && a<0x81800000) || (a>=0x90000000 && a<0x93600000))) continue;
++        const unsigned free=pool->getMaxFreeBlockSize();
++        if(free<need) continue;
++        // Nothing allocated (the pool's own header aside) beats any amount of room.
++        const unsigned score=free+256>=total ? 0x80000000u+(0x7fffffffu-free) : free;
++        if(score>room) { room=score; best=pool; }
++    }
++    return best;
++}
++extern "C" void* boUnpackBlock(gfMemoryPool* network,unsigned size,int align) {
++    gfMemoryPool* pool=roomFor(network,size);
++#ifdef WII_LOCAL
++    if(pool!=network) OSReport("[BO-Local] unpack %u bytes in pool %08x\n",size,unsigned(pool));
++#endif
++    return ((PoolAlloc)0x80025c58)(pool,size,align);
++}
++// In place of the allocation's `bl` (0x80015CBC). The volatile registers are the call's.
++__attribute__((naked)) static void unpackHook() {
++    asm volatile(
++        "bl boUnpackBlock\n\t"
++        "lis 12,0x8001\n\t"
++        "ori 12,12,0x5cc0\n\t"
++        "mtctr 12\n\t"
++        "bctr\n\t");
++}
++void installUnpack(CoreApi* api) {
++    if(*(volatile unsigned*)0x80015cbc==0x4800ff9d)
++        api->sySimpleHook(0x80015cbc,reinterpret_cast<void*>(unpackHook));
++    else OSReport("[BO-Wii] unpack hook mismatch\n");
++}
++}
++#endif
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
 index 0000000..a3c9c5e
