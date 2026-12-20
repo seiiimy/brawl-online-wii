@@ -58,6 +58,12 @@ sss_portraits.cpp), and build.sh writes empty 4x4 badges instead of 87 KB. room_
 built without optimization and is now -Oz. The plugin asks 583,356 bytes of the Network heap
 (Game 8: 591,253): what it leaves there is for costumes and the match.
 
+Game 10 plays the buttons held while a match loads (the PC's "hold", "holds" and "holds_until").
+Before, the Wii refused the host's start message when a button was held, and a PC host on a Wii
+controller always sends its controller type in the same field, so those matches never started.
+Tested against PC 0.2.64 with every frame's state compared on both sides: 10 games, 11,345
+frames, 0 different (held button on the PC, on the Wii, none, Unranked, PC on a Classic Controller).
+
 Signed in, the Wii shows the PC captions and character select. Create Room, Join Room,
 Ranked and 2V2 are still unsupported on Wii.
 

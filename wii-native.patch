@@ -928,10 +928,10 @@ index 0000000..db27eaf
 +}
 diff --git a/game-code/PPOnline/include/wii/setup.h b/game-code/PPOnline/include/wii/setup.h
 new file mode 100644
-index 0000000..3a1cb72
+index 0000000..5dd29e6
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/setup.h
-@@ -0,0 +1,49 @@
+@@ -0,0 +1,52 @@
 +#pragma once
 +namespace wii {
 +void matchSeeds(unsigned session,unsigned index,unsigned out[3]);
@@ -955,13 +955,16 @@ index 0000000..3a1cb72
 +struct StartData {
 +    unsigned frame[6],app,rng[3],serial,points[4],holds[4];
 +    unsigned count,used,flags;
-+    bool positions;
++    unsigned holdsUntil;                      // held buttons stay pressed before this game frame, 0: only in the countdown
++    bool positions,haveHolds;                 // haveHolds: the host knows what both players hold
 +    char names[8192]; // length-prefixed names, 255 terminates each list
 +};
 +bool readStart(const char*,unsigned,StartData&);
 +struct Signals {
 +    bool atS,applied,atStart,go;
 +    unsigned hash[2];
++    unsigned hold;                            // buttons held at the barrier, the controller type in bits 12-13
++    bool holdKnown,holdAfter;
 +};
 +struct Offer {
 +    bool seeded,configured,suggestions,smallPieces;
@@ -3691,10 +3694,10 @@ index 0000000..5fb29c0
 +#endif
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..b1c4cfe
+index 0000000..2875953
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
-@@ -0,0 +1,425 @@
+@@ -0,0 +1,441 @@
 +#include "wii/lobby.h"
 +#include "wii/link.h"
 +namespace wii {
@@ -3750,7 +3753,14 @@ index 0000000..b1c4cfe
 +        for(unsigned i=0;i<4;++i) { if(i) o.put(','); o.num(s.points[i]); }
 +        o.put(']');
 +    }
-+    o.str(R"(},"holds":[0,0,0,0],"tasks":[)");
++    o.put('}');
++    if(s.haveHolds) {
++        o.str(R"(,"holds":[)");
++        for(unsigned i=0;i<4;++i) { if(i) o.put(','); o.num(s.holds[i]); }
++        o.put(']');
++        if(s.holdsUntil) { o.str(R"(,"holds_until":)"); o.num(s.holdsUntil); }
++    }
++    o.str(R"(,"tasks":[)");
 +    unsigned cursor=0,count=0;
 +    for(unsigned list=0;list<71;++list) {
 +        if(list) o.put(',');
@@ -3828,9 +3838,18 @@ index 0000000..b1c4cfe
 +    o.str(R"(,"at_start":)"); o.flag(sig.atStart);
 +    o.str(R"(,"go":)"); o.flag(sig.go);
 +    o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
-+    if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
++    if(sig.atS) { o.str(R"(,"hold":)"); o.num(sig.hold); o.str(R"(,"hold_after":true)"); }
 +    if(l.match.host && l.agreed.configured) {
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
++        if(sig.atS && l.haveStart && !l.startData.haveHolds && l.peerStatus.atS && l.peerStatus.holdKnown) {
++            // The joiner applies our start state only with both players' held buttons in it.
++            StartData& s=l.startData;
++            for(unsigned& h:s.holds) h=0;
++            s.holds[l.match.localPort-1]=sig.hold;
++            s.holds[l.match.remotePort-1]=l.peerStatus.hold;
++            s.holdsUntil=l.peerStatus.holdAfter?140:0;
++            s.haveHolds=true;
++        }
 +        if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
 +#endif
 +        if(l.haveInit) {
@@ -4681,10 +4700,10 @@ index 0000000..6ce4ec1
 +}
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..4d1f28e
+index 0000000..75bc8bb
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
-@@ -0,0 +1,621 @@
+@@ -0,0 +1,636 @@
 +#include "wii/ticket.h"
 +
 +namespace wii {
@@ -5151,7 +5170,7 @@ index 0000000..4d1f28e
 +// Call only for an accepted, configured host state for the current match.
 +// A partial message must never authorize an apply.
 +bool readStart(const char* data,unsigned size,StartData& s) {
-+    s.flags=s.count=s.used=0;
++    s.flags=s.count=s.used=s.holdsUntil=0;
 +    s.positions=false;
 +    if(!data || !size || size>16384) return false;
 +    Cursor c={data,data+size};
@@ -5169,6 +5188,10 @@ index 0000000..4d1f28e
 +            if(!once(s.flags,4) || !taskNames(c,s)) return false;
 +        } else if(k.eq("holds")) {
 +            if(!once(s.flags,8) || !words(c,s.holds,4,65535) || s.holds[2] || s.holds[3]) return false;
++            for(unsigned& h:s.holds) h&=0x3f7f;   // the PC's HOLD_MASK: buttons, and the controller type in bits 12-13
++        } else if(k.eq("holds_until")) {
++            if(s.holdsUntil || !c.number(s.holdsUntil,65535)) return false;
++            if(s.holdsUntil>180) s.holdsUntil=180;
 +        } else if(!c.skip()) return false;
 +    } while(c.take(','));
 +    if(!c.take('}')) return false;
@@ -5261,6 +5284,17 @@ index 0000000..4d1f28e
 +            if(!once(flags,2048) || !c.boolean(extra.status.atStart)) return Ignore;
 +        } else if(k.eq("go")) {
 +            if(!once(flags,4096) || !c.boolean(extra.status.go)) return Ignore;
++        } else if(k.eq("hold")) {
++            if(!once(flags,2097152)) return Ignore;
++            Cursor trial=c;
++            unsigned held;
++            if(trial.number(held,65535)) { c=trial; extra.status.hold=held&0x3f7f; extra.status.holdKnown=true; }
++            else if(!c.skip()) return Ignore;
++        } else if(k.eq("hold_after")) {
++            if(!once(flags,4194304)) return Ignore;
++            Cursor trial=c;
++            if(trial.boolean(extra.status.holdAfter)) c=trial;
++            else if(!c.skip()) return Ignore;
 +        } else if(k.eq("setup")) {
 +            Text hash;
 +            if(!once(flags,8192) || !c.string(hash) || hash.n!=16) return Ignore;
@@ -5708,10 +5742,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..3acfb98
+index 0000000..31e4009
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1651 @@
+@@ -0,0 +1,1689 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
@@ -6400,9 +6434,45 @@ index 0000000..3acfb98
 +        p[1]=next;
 +    }
 +};
++// What a port's pad carries from the buttons held while the match loaded: pressed through the
++// countdown and up to holdsUntil, the controller type for the whole match (CountdownSlots,
++// HoldsAfterCountdown, KeepPortType). `frame`: the game frame, below 120 in the countdown.
++static void holdPad(unsigned char* pad,unsigned port,unsigned frame) {
++    const StartData& s=room.startData;
++    const unsigned type=s.holds[port]>>12&3;
++    if(type && !(!pad[60] && !pad[61] && !pad[62] && pad[63]>=1 && pad[63]<=3)) {
++        pad[60]=pad[61]=pad[62]=0;
++        pad[63]=(unsigned char)type;
++    }
++    if(frame>=120 && frame>=s.holdsUntil) return;
++    for(unsigned at=0;at<8;at+=4) { pad[at+2]|=(unsigned char)(s.holds[port]>>8&15); pad[at+3]|=(unsigned char)(s.holds[port]&0x7f); }
++}
++// What this player holds as the match starts (SampleHold): buttons, the controller type in bits 12-13.
++static unsigned sampleHold() {
++#ifdef WII_PLAYER
++    const volatile unsigned char* pad=(const volatile unsigned char*)(0x805bad00+64*(padIndex&7));
++    const bool wii=!pad[60] && !pad[61] && !pad[62] && pad[63]>=1 && pad[63]<=3;
++    const unsigned type=wii?unsigned(pad[63])<<12:0;
++    return pad[0x38]?type:((unsigned(pad[2])<<8|pad[3])&0xf7f)|type;
++#else
++    return 0;
++#endif
++}
++// Both machines play the countdown on these pads, not on whatever a controller does meanwhile.
++static void countdownPads() {
++    static Link::Pad pads[2];
++    activePads=nullptr;
++    asm volatile("sync" ::: "memory");
++    for(unsigned p=0;p<2;++p) { pads[p]=Link::Pad{}; holdPad(pads[p].data,p,0); }
++    asm volatile("sync" ::: "memory");
++    activePads=pads;
++    restoreSlots();
++}
 +static bool captureStart() {
 +    StartData& s=room.startData;
-+    s.flags=s.used=s.count=0;
++    s.flags=s.used=s.count=s.holdsUntil=0;
++    s.haveHolds=false;
++    for(unsigned& h:s.holds) h=0;
 +    unsigned app=*(volatile unsigned*)0x8059ffac;
 +    unsigned stage=*(volatile unsigned*)0x80b8a428;
 +    GameScheduler local={*(volatile unsigned*)0x805a0068};
@@ -6447,7 +6517,7 @@ index 0000000..3acfb98
 +}
 +static bool applyStart() {
 +    const auto& s=room.startData;
-+    if(!room.haveStart || s.flags!=15 || s.holds[0] || s.holds[1] ||
++    if(!room.haveStart || s.flags!=15 ||
 +       room.match.host || !room.peerStatus.atS || !room.peerStatus.applied ||
 +       room.peerStatus.hash[0]!=room.barrier.local.hash[0] ||
 +       room.peerStatus.hash[1]!=room.barrier.local.hash[1]) return false;
@@ -6533,6 +6603,7 @@ index 0000000..3acfb98
 +        if(!room.barrier.local.atS) {
 +            OSReport("[BO-Wii] frame one persistent=%u\n",persistent);
 +            bool host=room.match.host;
++            room.barrier.local.hold=sampleHold();
 +            if(host) room.haveStart=captureStart();
 +            if((!host || room.haveStart) &&
 +               room.barrier.enter(unsigned(hash>>32),unsigned(hash),host)) {
@@ -6563,7 +6634,7 @@ index 0000000..3acfb98
 +                    // A late VI may otherwise run multiple game ticks and
 +                    // skip frame 119, the only boundary for the first pad.
 +                    // Pace the countdown too, before enabling network inputs.
-+                    if(barrier.countdown && !barrier.mismatch) boDriveGame=1;
++                    if(barrier.countdown && !barrier.mismatch) { boDriveGame=1; countdownPads(); }
 +                    OSReport("[BO-Wii] countdown=%u\n",barrier.countdown);
 +                }
 +            }
@@ -6981,6 +7052,7 @@ index 0000000..3acfb98
 +#endif
 +    Link::sanitize(slots[0]);
 +    Link::sanitize(slots[1]);
++    if(desktop) for(unsigned i=0;i<2;++i) holdPad(slots[i].data,i,120+tick);
 +    auto next=confirmed[tick&1];
 +    memcpy(next,slots,sizeof(slots));
 +    asm volatile("sync" ::: "memory");
@@ -14099,10 +14171,10 @@ index 0000000..7e86e26
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..b3fa849
+index 0000000..083d8f3
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
-@@ -0,0 +1,746 @@
+@@ -0,0 +1,771 @@
 +"""Windows x64 test with Python 3.12, pyenet==1.3.17 and the pinned ENet submodule.
 +All UDP traffic stays on loopback. No credentials or external services required.
 +"""
@@ -14140,6 +14212,19 @@ index 0000000..b3fa849
 +API int inspectStart(char* buf,unsigned n) {
 +    static StartData data;
 +    return readStart(buf,n,data)?int(data.count):0;
++}
++API int inspectHolds(char* buf,unsigned n,unsigned* out) {
++    static StartData data;
++    if(!readStart(buf,n,data)) return 0;
++    for(unsigned i=0;i<4;++i) out[i]=data.holds[i];
++    out[4]=data.holdsUntil;
++    return 1;
++}
++API int inspectHold(char* buf,unsigned n) {
++    Match m={}; m.remotePort=2; m.host=true;
++    Pick parsed={}; Offer extra={};
++    if(parseRoom(buf,n,m,parsed,&extra,0)!=StateMessage) return -1;
++    return int(extra.status.hold)|extra.status.holdKnown<<16|extra.status.holdAfter<<17;
 +}
 +API int inspectPointer(char* buf,unsigned n,int x,int y) {
 +    Match m={}; m.remotePort=2; m.host=true;
@@ -14707,6 +14792,11 @@ index 0000000..b3fa849
 +                   dict(pv="zz"*60),dict(game=2),dict(team=1),dict(ready="true")):
 +        assert not check(dict(message,lock=dict(pick,**change)))
 +    print("PASS lobby role, slot, game, controller data, stage, costume, character bounds")
++    def held(**k): raw=data(dict(message,**k)); return client.inspectHold(raw,len(raw))
++    assert held()==0 and held(hold=0)==1<<16 and held(hold=0x100,hold_after=True)==0x30100
++    assert held(hold=65535)==0x13f7f and held(hold=0x2000|0x100)==0x12100      # only HOLD_MASK; a Wii controller's type stays
++    assert held(hold=65536)==0 and held(hold=-1)==0 and held(hold="1")==0 and held(hold=None,hold_after=1)==0
++    print("PASS a player's held buttons and controller type, broken ones count as not said")
 +
 +check_room()
 +
@@ -14730,6 +14820,13 @@ index 0000000..b3fa849
 +    for i in range(256):
 +        assert bool(check(dict(msg,ports=i)))==(i==3)
 +    assert not check(dict(msg,holds=[0,0,1,0]))
++    import ctypes as _c
++    out=(_c.c_uint*5)()
++    def holds(**k): raw=json.dumps(dict(msg,**k)).encode(); return list(out) if client.inspectHolds(raw,len(raw),out) else None
++    assert holds()==[0]*5 and holds(holds=[0x100,0x2040,0,0],holds_until=140)==[0x100,0x2040,0,0,140]
++    assert holds(holds=[65535,0,0,0])==[0x3f7f,0,0,0,0] and holds(holds_until=65535)[4]==180
++    for bad in (dict(holds=[65536,0,0,0]),dict(holds=[1,2,3]),dict(holds=[0,0,0,1]),dict(holds_until=65536),dict(holds_until=-1),dict(holds_until="140")): assert holds(**bad) is None,bad
++    print("PASS the host's held buttons: mask, controller type, last frame, bounds")
 +    print("PASS bounded desktop sync, list, frame and port checks")
 +
 +check_start()

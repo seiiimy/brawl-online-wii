@@ -21,13 +21,16 @@ inline bool mergeVariant(unsigned char* local,const unsigned char* host) {
 struct StartData {
     unsigned frame[6],app,rng[3],serial,points[4],holds[4];
     unsigned count,used,flags;
-    bool positions;
+    unsigned holdsUntil;                      // held buttons stay pressed before this game frame, 0: only in the countdown
+    bool positions,haveHolds;                 // haveHolds: the host knows what both players hold
     char names[8192]; // length-prefixed names, 255 terminates each list
 };
 bool readStart(const char*,unsigned,StartData&);
 struct Signals {
     bool atS,applied,atStart,go;
     unsigned hash[2];
+    unsigned hold;                            // buttons held at the barrier, the controller type in bits 12-13
+    bool holdKnown,holdAfter;
 };
 struct Offer {
     bool seeded,configured,suggestions,smallPieces;
