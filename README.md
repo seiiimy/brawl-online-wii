@@ -1,15 +1,14 @@
-# Brawl Online Wii
+# Brawl Online for Wii · v43 / Game 6 beta
 
-[Wii Check 16](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g3-c16) · [Handoff para Hero](HERO-HANDOFF.md) · [USB Play](USB-PLAY-CHECK.md)
+[Wii update](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g6-c43) · [Easy Companion for Windows](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43) · [Recording instructions and handoff](SEIMY-V43.md)
 
-Abre **Homebrew Channel → Brawl Online Wii Check** con internet. Deja conectados la SD y el USB. Si pide reiniciar, sal con HOME o START y vuelve a abrir la aplicación. Usa − o L para repetir la consulta. Check 16 actualiza el menú, el progreso de descarga y la ficha de Homebrew. La pantalla negra de Project+ sigue en investigación.
+Open **Homebrew Channel → Brawl Online for Wii** online. Leave the drive connected. Press Minus or GameCube L to retry. Reopen if prompted. Older versions may update in two steps. The opening is built into the launcher. A separate Wii Menu channel is unavailable.
 
-**Players** Open Brawl Online Wii Check online. Wait for the update. Reopen
-when prompted until current. Minus or GameCube L checks again on Check 11+.
+Abre **Homebrew Channel → Brawl Online for Wii** con internet. Deja conectada la unidad. Pulsa − o L para repetir la consulta y vuelve a abrir la aplicación si te lo pide. Las versiones antiguas pueden necesitar dos actualizaciones. La animación está incluida en la aplicación. No se instala un canal independiente en el menú de Wii.
 
-**Agents and developers** Follow [AGENTS.md](AGENTS.md). The shared branch
-automatically builds and publishes Wii Check. Older manual signing instructions
-below are historical. USB Play investigation is in [USB-PLAY-CHECK.md](USB-PLAY-CHECK.md).
+For multiplayer, choose **Multiplayer sign-in and Link Wii** in Easy Companion. Direct 1v1 and Unranked are in testing. Ranked and rooms are unfinished. See the [v43 notes](SEIMY-V43.md) for test coverage, hardware limitations and reporting.
+
+**Developers** Read [AGENTS.md](AGENTS.md). The shared release branch automatically publishes launcher and gameplay updates. Earlier status and manual release notes below are historical.
 
 ## Archivo de versiones anteriores
 
