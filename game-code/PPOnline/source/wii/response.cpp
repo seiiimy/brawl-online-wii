@@ -464,7 +464,7 @@ bool taskNames(Cursor& c,StartData& s) {
 // Call only for an accepted, configured host state for the current match.
 // A partial message must never authorize an apply.
 bool readStart(const char* data,unsigned size,StartData& s) {
-    s.flags=s.count=s.used=0;
+    s.flags=s.count=s.used=s.holdsUntil=0;
     s.positions=false;
     if(!data || !size || size>16384) return false;
     Cursor c={data,data+size};
@@ -482,6 +482,10 @@ bool readStart(const char* data,unsigned size,StartData& s) {
             if(!once(s.flags,4) || !taskNames(c,s)) return false;
         } else if(k.eq("holds")) {
             if(!once(s.flags,8) || !words(c,s.holds,4,65535) || s.holds[2] || s.holds[3]) return false;
+            for(unsigned& h:s.holds) h&=0x3f7f;   // the PC's HOLD_MASK: buttons, and the controller type in bits 12-13
+        } else if(k.eq("holds_until")) {
+            if(s.holdsUntil || !c.number(s.holdsUntil,65535)) return false;
+            if(s.holdsUntil>180) s.holdsUntil=180;
         } else if(!c.skip()) return false;
     } while(c.take(','));
     if(!c.take('}')) return false;
@@ -574,6 +578,17 @@ Control parseRoom(const char* data,unsigned size,const Match& m,Pick& result,Off
             if(!once(flags,2048) || !c.boolean(extra.status.atStart)) return Ignore;
         } else if(k.eq("go")) {
             if(!once(flags,4096) || !c.boolean(extra.status.go)) return Ignore;
+        } else if(k.eq("hold")) {
+            if(!once(flags,2097152)) return Ignore;
+            Cursor trial=c;
+            unsigned held;
+            if(trial.number(held,65535)) { c=trial; extra.status.hold=held&0x3f7f; extra.status.holdKnown=true; }
+            else if(!c.skip()) return Ignore;
+        } else if(k.eq("hold_after")) {
+            if(!once(flags,4194304)) return Ignore;
+            Cursor trial=c;
+            if(trial.boolean(extra.status.holdAfter)) c=trial;
+            else if(!c.skip()) return Ignore;
         } else if(k.eq("setup")) {
             Text hash;
             if(!once(flags,8192) || !c.string(hash) || hash.n!=16) return Ignore;

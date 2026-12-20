@@ -53,7 +53,14 @@ bool startFields(Out& o,const StartData& s) {
         for(unsigned i=0;i<4;++i) { if(i) o.put(','); o.num(s.points[i]); }
         o.put(']');
     }
-    o.str(R"(},"holds":[0,0,0,0],"tasks":[)");
+    o.put('}');
+    if(s.haveHolds) {
+        o.str(R"(,"holds":[)");
+        for(unsigned i=0;i<4;++i) { if(i) o.put(','); o.num(s.holds[i]); }
+        o.put(']');
+        if(s.holdsUntil) { o.str(R"(,"holds_until":)"); o.num(s.holdsUntil); }
+    }
+    o.str(R"(,"tasks":[)");
     unsigned cursor=0,count=0;
     for(unsigned list=0;list<71;++list) {
         if(list) o.put(',');
@@ -131,9 +138,18 @@ bool announce(Lobby& l) {
     o.str(R"(,"at_start":)"); o.flag(sig.atStart);
     o.str(R"(,"go":)"); o.flag(sig.go);
     o.str(R"(,"setup":")"); o.hex(sig.hash[0],8); o.hex(sig.hash[1],8); o.put('"');
-    if(sig.atS) o.str(R"(,"hold":0,"hold_after":true)");
+    if(sig.atS) { o.str(R"(,"hold":)"); o.num(sig.hold); o.str(R"(,"hold_after":true)"); }
     if(l.match.host && l.agreed.configured) {
 #if defined(WII_STAGING) || defined(WII_PLAYER)
+        if(sig.atS && l.haveStart && !l.startData.haveHolds && l.peerStatus.atS && l.peerStatus.holdKnown) {
+            // The joiner applies our start state only with both players' held buttons in it.
+            StartData& s=l.startData;
+            for(unsigned& h:s.holds) h=0;
+            s.holds[l.match.localPort-1]=sig.hold;
+            s.holds[l.match.remotePort-1]=l.peerStatus.hold;
+            s.holdsUntil=l.peerStatus.holdAfter?140:0;
+            s.haveHolds=true;
+        }
         if(sig.atS && !l.barrier.countdown && (!l.haveStart || !startFields(o,l.startData))) return false;
 #endif
         if(l.haveInit) {

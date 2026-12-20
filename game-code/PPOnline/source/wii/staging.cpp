@@ -686,9 +686,45 @@ struct GameScheduler {
         p[1]=next;
     }
 };
+// What a port's pad carries from the buttons held while the match loaded: pressed through the
+// countdown and up to holdsUntil, the controller type for the whole match (CountdownSlots,
+// HoldsAfterCountdown, KeepPortType). `frame`: the game frame, below 120 in the countdown.
+static void holdPad(unsigned char* pad,unsigned port,unsigned frame) {
+    const StartData& s=room.startData;
+    const unsigned type=s.holds[port]>>12&3;
+    if(type && !(!pad[60] && !pad[61] && !pad[62] && pad[63]>=1 && pad[63]<=3)) {
+        pad[60]=pad[61]=pad[62]=0;
+        pad[63]=(unsigned char)type;
+    }
+    if(frame>=120 && frame>=s.holdsUntil) return;
+    for(unsigned at=0;at<8;at+=4) { pad[at+2]|=(unsigned char)(s.holds[port]>>8&15); pad[at+3]|=(unsigned char)(s.holds[port]&0x7f); }
+}
+// What this player holds as the match starts (SampleHold): buttons, the controller type in bits 12-13.
+static unsigned sampleHold() {
+#ifdef WII_PLAYER
+    const volatile unsigned char* pad=(const volatile unsigned char*)(0x805bad00+64*(padIndex&7));
+    const bool wii=!pad[60] && !pad[61] && !pad[62] && pad[63]>=1 && pad[63]<=3;
+    const unsigned type=wii?unsigned(pad[63])<<12:0;
+    return pad[0x38]?type:((unsigned(pad[2])<<8|pad[3])&0xf7f)|type;
+#else
+    return 0;
+#endif
+}
+// Both machines play the countdown on these pads, not on whatever a controller does meanwhile.
+static void countdownPads() {
+    static Link::Pad pads[2];
+    activePads=nullptr;
+    asm volatile("sync" ::: "memory");
+    for(unsigned p=0;p<2;++p) { pads[p]=Link::Pad{}; holdPad(pads[p].data,p,0); }
+    asm volatile("sync" ::: "memory");
+    activePads=pads;
+    restoreSlots();
+}
 static bool captureStart() {
     StartData& s=room.startData;
-    s.flags=s.used=s.count=0;
+    s.flags=s.used=s.count=s.holdsUntil=0;
+    s.haveHolds=false;
+    for(unsigned& h:s.holds) h=0;
     unsigned app=*(volatile unsigned*)0x8059ffac;
     unsigned stage=*(volatile unsigned*)0x80b8a428;
     GameScheduler local={*(volatile unsigned*)0x805a0068};
@@ -733,7 +769,7 @@ static bool captureStart() {
 }
 static bool applyStart() {
     const auto& s=room.startData;
-    if(!room.haveStart || s.flags!=15 || s.holds[0] || s.holds[1] ||
+    if(!room.haveStart || s.flags!=15 ||
        room.match.host || !room.peerStatus.atS || !room.peerStatus.applied ||
        room.peerStatus.hash[0]!=room.barrier.local.hash[0] ||
        room.peerStatus.hash[1]!=room.barrier.local.hash[1]) return false;
@@ -819,6 +855,7 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules,unsigned pe
         if(!room.barrier.local.atS) {
             OSReport("[BO-Wii] frame one persistent=%u\n",persistent);
             bool host=room.match.host;
+            room.barrier.local.hold=sampleHold();
             if(host) room.haveStart=captureStart();
             if((!host || room.haveStart) &&
                room.barrier.enter(unsigned(hash>>32),unsigned(hash),host)) {
@@ -849,7 +886,7 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules,unsigned pe
                     // A late VI may otherwise run multiple game ticks and
                     // skip frame 119, the only boundary for the first pad.
                     // Pace the countdown too, before enabling network inputs.
-                    if(barrier.countdown && !barrier.mismatch) boDriveGame=1;
+                    if(barrier.countdown && !barrier.mismatch) { boDriveGame=1; countdownPads(); }
                     OSReport("[BO-Wii] countdown=%u\n",barrier.countdown);
                 }
             }
@@ -1267,6 +1304,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
 #endif
     Link::sanitize(slots[0]);
     Link::sanitize(slots[1]);
+    if(desktop) for(unsigned i=0;i<2;++i) holdPad(slots[i].data,i,120+tick);
     auto next=confirmed[tick&1];
     memcpy(next,slots,sizeof(slots));
     asm volatile("sync" ::: "memory");
