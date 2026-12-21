@@ -7,16 +7,25 @@
 #include <ogc/cache.h>
 static inline int iosAccess(void) { return *(volatile u32*)0xCD800064==0xFFFFFFFFu; }
 /* Write `value` at `offset` from every match of `pattern`; returns how many. Host tests call this on IOS modules. */
-static inline int iosPatchRange(u8 *from,u8 *to,const u8 *pattern,unsigned length,unsigned offset,u8 value) {
+static inline int iosPatchRangeVia(u8 *from,u8 *to,const u8 *pattern,unsigned length,unsigned offset,u8 value,int uncached) {
     int found=0;
     u8 *p;
     for(p=from;p+offset<to && p+length<=to;p+=2) {
         if(*p!=*pattern || memcmp(p,pattern,length)) continue;
-        p[offset]=value;
-        DCFlushRange((void*)((u32)(p+offset)&~31u),32);
+        if(uncached) {
+            /* On a Wii: the one byte through the uncached mirror (0x93... -> 0xD3...). A cached write and a flush wrote
+             * back the whole 32-byte line as this scan had read it, over anything IOS changed in it since (v51). */
+            *(volatile u8*)((u32)(p+offset)|0x40000000u)=value;
+        } else {
+            p[offset]=value;
+            DCFlushRange((void*)((u32)(p+offset)&~31u),32);
+        }
         ++found;
     }
     return found;
+}
+static inline int iosPatchRange(u8 *from,u8 *to,const u8 *pattern,unsigned length,unsigned offset,u8 value) {
+    return iosPatchRangeVia(from,to,pattern,length,offset,value,0);
 }
 /* Where IOS's own memory begins: right after the buffers it shares with us, whose end is at 0x80003134. Everything
  * below is ours: with IOS 58 that is up to 0x93600000, and the USB and Bluetooth heaps are in its last 256 KB.
@@ -28,7 +37,7 @@ static inline int iosPatch(const u8 *pattern,unsigned length,unsigned offset,u8 
     u8 *from=iosStart(*(volatile u32*)0x80003134);
     *(volatile u16*)0xCD8B420A=0;   /* MEM2 protection off: IOS lives at the top of MEM2 */
     DCFlushRange(from,(u32)(0x94000000-(u32)from));
-    return iosPatchRange(from,(u8*)0x94000000,pattern,length,offset,value);
+    return iosPatchRangeVia(from,(u8*)0x94000000,pattern,length,offset,value,1);
 }
 /* ES gives the program hardware access again after an IOS reload instead of taking it away. */
 static const u8 esAccessPattern[]={0x68,0x5B,0x22,0xEC,0x00,0x52,0x18,0x9B,0x68,0x1B,0x46,0x98,0x07,0xDB};
