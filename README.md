@@ -4,6 +4,8 @@ Brawl Online is by sarahkittyy. Wii port by Hero88go and Seimy.
 
 Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, rooms and chat, with rollback.
 
+**[Download the latest release](https://github.com/seiiimy/brawl-online-wii/releases/latest)**
+
 ## What you need
 
 - A Wii with the **Homebrew Channel**, connected to the internet.
@@ -17,7 +19,7 @@ Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, roo
 
 Use this if your Brawl is a **disc**, or a **USB drive**, and you have an SD card.
 
-1. Download **[Easy Companion](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43)** (`BrawlOnline-Wii-Companion.exe`) and open it.
+1. Download **[Easy Companion](https://github.com/seiiimy/brawl-online-wii/releases/latest/download/BrawlOnline-Wii-Companion.exe)** (`BrawlOnline-Wii-Companion.exe`) and open it.
 2. If your Brawl is on a USB drive, click **My Brawl is on a USB drive**. If it is a disc, keep the disc in the Wii.
 3. Put your **SD card** in the PC and pick it.
 4. Click **Install and pair**. It makes a backup of the SD first (you can skip that). Wait until it says it is done, then eject the SD safely.
@@ -27,7 +29,7 @@ Use this if your Brawl is a **disc**, or a **USB drive**, and you have an SD car
 
 Use this if your Brawl backup and your Homebrew Channel apps are on a **USB drive** and you do not use an SD card.
 
-1. Download **[USB-only setup](https://github.com/seiiimy/brawl-online-wii/releases/tag/usb-setup-v32)** (`BrawlOnlineForWii-USB-Setup.exe`) and open it.
+1. Download **[USB-only setup](https://github.com/seiiimy/brawl-online-wii/releases/latest/download/BrawlOnlineForWii-USB-Setup.exe)** (`BrawlOnlineForWii-USB-Setup.exe`) and open it.
 2. Plug in the **USB drive that has your Brawl game** (the drive with the `wbfs` folder) and pick it.
 3. Click **Install**. It adds Project+ and Brawl Online for Wii to that drive. It does not touch your games or other apps.
 4. Eject the USB drive safely and plug it back into the Wii.
@@ -64,13 +66,13 @@ Necesitas: una Wii con **Homebrew Channel** e internet, tu **Super Smash Bros. B
 **Elige UNA de las dos formas:**
 
 **A. Con tarjeta SD (la más fácil).** Para Brawl en disco o en USB.
-1. Descarga **[Easy Companion](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43)** y ábrelo.
+1. Descarga **[Easy Companion](https://github.com/seiiimy/brawl-online-wii/releases/latest/download/BrawlOnline-Wii-Companion.exe)** y ábrelo.
 2. Si tu Brawl está en un USB, pulsa **Mi Brawl está en un USB**. Si es disco, déjalo en la Wii.
 3. Pon la **SD** en la PC y elígela.
 4. Pulsa **Install and pair** y espera a que termine. Expulsa la SD con seguridad y ponla en la Wii.
 
 **B. Solo USB, sin SD.** Para quien tiene Brawl y Homebrew Channel en un USB.
-1. Descarga **[USB-only setup](https://github.com/seiiimy/brawl-online-wii/releases/tag/usb-setup-v32)** y ábrelo.
+1. Descarga **[USB-only setup](https://github.com/seiiimy/brawl-online-wii/releases/latest/download/BrawlOnlineForWii-USB-Setup.exe)** y ábrelo.
 2. Conecta el **USB con tu Brawl** (la unidad con la carpeta `wbfs`) y elígelo.
 3. Pulsa **Install**. No toca tus juegos ni otras apps. Expulsa el USB y conéctalo a la Wii.
 
