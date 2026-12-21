@@ -96,6 +96,16 @@ the console. It now starts where IOS begins and writes the cache back. The chann
 the same routine, so the channel gets internal version 2; it looks the same and is replaced by itself.
 Dolphin shows this only with Enable Write-Back Cache (AccurateCPUCache).
 
+Launcher v51 fixes a second crash on a real Wii right after an update (red "Exception (DSI)" screen on
+v50, Seimy): the Wii Remote's Bluetooth handling read a damaged record (`__wpad_eventCB`). Both crashes
+came on the first start after an update, the one that adds the Wii Menu channel while the Wii Remote stack
+was already running. The launcher now adds the channel before it starts the Wii Remote (a GameCube
+controller can still skip the opening), and writes its one-byte IOS patches through uncached memory, as
+Melee's launcher does, instead of writing back a whole cache line. Checked in Dolphin: the channel is
+replaced (1 to 2) with no memory fault, also with Enable Write-Back Cache and the Wii Remote pressing
+buttons during the install; the Wii Menu tile and a start from USB without SD work; the Wii Remote
+works on the launcher afterwards. A real Wii is the final check.
+
 ## Historical setup notes
 
 For current publication follow [AGENTS.md](AGENTS.md). The downloads and manual signing notes below refer to earlier releases.

@@ -963,7 +963,10 @@ int main(int argc,char **argv) {
     VIDEO_Configure(mode); VIDEO_SetNextFramebuffer(MEM_K0_TO_K1(fb)); VIDEO_SetBlack(false);
     VIDEO_Flush(); VIDEO_WaitVSync();
     if(mode->viTVMode&VI_NON_INTERLACE) VIDEO_WaitVSync();
-    PAD_Init(); WPAD_Init();
+    // The Wii Remote's Bluetooth stack starts after the Wii Menu channel is added (below): a real Wii crashed in its
+    // callbacks right after that install on v48 and v50 (__wpad_eventCB, Seimy's photos). Until then only a GameCube
+    // controller can skip the opening.
+    PAD_Init();
     opening::play(mode,fb);
     bool mounted=fatInitDefault();
     {
@@ -1005,6 +1008,7 @@ int main(int argc,char **argv) {
         Byte consent[4];
         ui::consent=readExact("reports.opt",consent,4) && !memcmp(consent,"YES1",4);
     }
+    WPAD_Init();
     auto* fixture=new bench::Fixture;
     if(!fixture) { ui::draw("Low memory. Restart your Wii.",true); return 1; }
     ui::draw("Testing rollback timing...");

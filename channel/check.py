@@ -26,5 +26,7 @@ for size in range(166,180):
 print("Launcher texture offsets, formats, animation bounds and spacing passed")
 # Looking through IOS's memory must never drop the cache of our own heaps below it (a real Wii stopped on that, v44 to v49).
 ios=(root.parent/'console/ios_access.h').read_text()
-assert 'DCInvalidateRange' not in ios and 'iosStart(*(volatile u32*)0x80003134)' in ios
-print("IOS memory search starts at IOS and keeps our cache")
+assert 'DCInvalidateRange' not in ios and 'iosStart(*(volatile u32*)0x80003134)' in ios and '|0x40000000u)=value' in ios and 'iosPatchRangeVia(from,(u8*)0x94000000,pattern,length,offset,value,1)' in ios
+main=(root.parent/'console/main.cpp').read_text()
+assert main.count('WPAD_Init();')==1 and main.index('wiichannel::ensure();')<main.index('WPAD_Init();')<main.index('new bench::Fixture')
+print("IOS memory search starts at IOS and keeps our cache; the Wii Remote starts after the channel install")
