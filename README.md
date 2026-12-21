@@ -2,15 +2,85 @@
 
 Brawl Online is by sarahkittyy. Wii port by Hero88go and Seimy.
 
-[Newest Wii update](https://github.com/seiiimy/brawl-online-wii/releases) · [Easy Companion for Windows](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43) · [Wii updates](UPDATES.md)
+Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, rooms and chat, with rollback.
 
-Open **Homebrew Channel → Brawl Online for Wii** online, with the drive connected. It updates itself and adds a **Brawl Online channel to the Wii Menu**: from then on the channel opens the launcher, and Start opens the game. Press Minus or GameCube L to retry an update.
+## What you need
 
-Abre **Homebrew Channel → Brawl Online for Wii** con internet y con la unidad conectada. Se actualiza solo y añade un **canal Brawl Online al menú de Wii**: desde entonces el canal abre la aplicación, y Start abre el juego. Pulsa − o L para repetir la actualización.
+- A Wii with the **Homebrew Channel**, connected to the internet.
+- Your **US copy of Super Smash Bros. Brawl**: the disc, or a backup on a USB drive.
+- A Windows PC for the one-time setup.
+- A **Brawl Online account** if you want to play online (make one in Brawl Online on PC).
 
-For multiplayer, choose **Multiplayer sign-in and Link Wii** in Easy Companion. Direct 1v1, Unranked, rooms for two players and chat work against PC players, with rollback. 2V2, Ranked and bigger rooms are not available on Wii yet.
+## Install: pick ONE of the two ways
 
-Para jugar en línea, elige **Multiplayer sign-in and Link Wii** en Easy Companion. Direct 1v1, Unranked, las salas de dos jugadores y el chat funcionan contra jugadores de PC, con rollback. 2V2, Ranked y las salas más grandes todavía no están en Wii.
+### A. With an SD card (easiest)
+
+Use this if your Brawl is a **disc**, or a **USB drive**, and you have an SD card.
+
+1. Download **[Easy Companion](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43)** (`BrawlOnline-Wii-Companion.exe`) and open it.
+2. If your Brawl is on a USB drive, click **My Brawl is on a USB drive**. If it is a disc, keep the disc in the Wii.
+3. Put your **SD card** in the PC and pick it.
+4. Click **Install and pair**. It makes a backup of the SD first (you can skip that). Wait until it says it is done, then eject the SD safely.
+5. Put the SD in the Wii. Skip to **First start** below.
+
+### B. USB only, no SD card
+
+Use this if your Brawl backup and your Homebrew Channel apps are on a **USB drive** and you do not use an SD card.
+
+1. Download **[USB-only setup](https://github.com/seiiimy/brawl-online-wii/releases/tag/usb-setup-v32)** (`BrawlOnlineForWii-USB-Setup.exe`) and open it.
+2. Plug in the **USB drive that has your Brawl game** (the drive with the `wbfs` folder) and pick it.
+3. Click **Install**. It adds Project+ and Brawl Online for Wii to that drive. It does not touch your games or other apps.
+4. Eject the USB drive safely and plug it back into the Wii.
+
+## First start (both ways)
+
+1. On the Wii, open **Homebrew Channel → Brawl Online for Wii**, with internet on.
+2. It **updates itself** to the newest version and **adds a Brawl Online channel to your Wii Menu**. If it asks, exit and open it again.
+3. From then on you can start from the **Wii Menu**: **Brawl Online channel → Start → Play**. The Homebrew Channel way keeps working too.
+
+If the Wii Menu channel could not be added, the launcher says so and **Play still works** from the Homebrew Channel.
+
+## Play online: link your account (once)
+
+1. Sign in to Brawl Online on your PC and start it once, then close it.
+2. Open **Easy Companion → Multiplayer sign-in and Link Wii**.
+3. Plug your Wii's **SD card or USB drive** into the PC, check the drive letter and your connect code, and link.
+4. Put the drive back in the Wii. The launcher shows **Linked (your code)**. Press **Play**.
+
+## Updates
+
+Nothing to download by hand. Every time you open Brawl Online on the Wii with internet, it checks for a newer launcher and game and installs them. Press **Minus** (Wii Remote) or **L** (GameCube controller) to check again.
+
+## Available now
+
+Direct 1v1, Unranked, Create Room and Join Room for two players, chat and quick chat, all against PC players and with rollback. Coming next: rooms for 3 and 4 players, 2v2 and Ranked.
+
+---
+
+## Instalación en español
+
+Necesitas: una Wii con **Homebrew Channel** e internet, tu **Super Smash Bros. Brawl de EE. UU.** (disco o copia en USB), una PC con Windows para la instalación, y una **cuenta de Brawl Online** para jugar en línea.
+
+**Elige UNA de las dos formas:**
+
+**A. Con tarjeta SD (la más fácil).** Para Brawl en disco o en USB.
+1. Descarga **[Easy Companion](https://github.com/seiiimy/brawl-online-wii/releases/tag/companion-43)** y ábrelo.
+2. Si tu Brawl está en un USB, pulsa **Mi Brawl está en un USB**. Si es disco, déjalo en la Wii.
+3. Pon la **SD** en la PC y elígela.
+4. Pulsa **Install and pair** y espera a que termine. Expulsa la SD con seguridad y ponla en la Wii.
+
+**B. Solo USB, sin SD.** Para quien tiene Brawl y Homebrew Channel en un USB.
+1. Descarga **[USB-only setup](https://github.com/seiiimy/brawl-online-wii/releases/tag/usb-setup-v32)** y ábrelo.
+2. Conecta el **USB con tu Brawl** (la unidad con la carpeta `wbfs`) y elígelo.
+3. Pulsa **Install**. No toca tus juegos ni otras apps. Expulsa el USB y conéctalo a la Wii.
+
+**Primer inicio (las dos formas):** abre **Homebrew Channel → Brawl Online for Wii** con internet. Se actualiza solo y añade un **canal Brawl Online al menú de Wii**. Desde entonces: **canal Brawl Online → Start → Play**.
+
+**Jugar en línea:** inicia Brawl Online en la PC una vez, luego **Easy Companion → Iniciar sesión y vincular Wii**, conecta la SD o el USB de la Wii, revisa la letra de la unidad y tu código, y vincula. En la Wii verás **Linked (tu código)**. Pulsa **Play**.
+
+**Actualizaciones:** automáticas cada vez que abres Brawl Online en la Wii con internet. **−** o **L** para buscar de nuevo.
+
+---
 
 **Developers** Read [AGENTS.md](AGENTS.md). The shared release branch automatically publishes launcher and gameplay updates. Earlier status and manual release notes below are historical.
 
