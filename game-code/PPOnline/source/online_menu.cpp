@@ -5721,7 +5721,11 @@ namespace OnlineMenu {
         }
         // 2v2: the group ended on the plain CSS: search again (once SESSION has the party's code
         // back), or back to the party's CSS (built again, as for a launcher join).
-        if (s.mode == PPOM::MODE_TWOS && !twosParty() && s.phase == PH_IDLE && !CodeEntry::active()) {
+        // When somebody leaves in-game, prepareCss can already have
+        // rebuilt the party panels before the end notice is delivered.
+        // Requeue from either layout. A return-only notice still needs
+        // a reload solely when the party panels are absent.
+        if (s.mode == PPOM::MODE_TWOS && (!twosParty() || s.twosRequeue) && s.phase == PH_IDLE && !CodeEntry::active()) {
             const bool partyBack = !roomActive() || (PPOM::g_block.session.roomFlags & PPOM::RF_IN);
             if (s.twosRequeue && partyBack) {
                 startTwosSearch();

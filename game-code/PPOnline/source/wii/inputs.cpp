@@ -22,6 +22,7 @@ bool InputLink::receive(const unsigned char* b,unsigned n) {
     ++received;
     return true;
 }
+#ifndef WII_PLAYER                    // the test fixture's (Lobby::suggest); a player's go through suggest.cpp
 bool InputLink::send(Transport& net,int frame,const unsigned char* pad,bool padThread) {
     if(!peerAccepts || !pad || frame<0 || net.state()!=Playing) return false;
     // Do not take the last transmit slot from authoritative game traffic.
@@ -37,6 +38,7 @@ bool InputLink::send(Transport& net,int frame,const unsigned char* pad,bool padT
     ++sent;
     return true;
 }
+#endif
 int earlyTarget(int loopFrame,int last,int delay,int elapsed,unsigned field) {
     if(loopFrame<0 || last< -1 || delay<0 || elapsed<=0 || !field) return -1;
     unsigned k=1+(unsigned(elapsed)-1)/field;

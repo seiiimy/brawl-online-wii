@@ -1,6 +1,9 @@
 #include "wii/lobby.h"
 #include "wii/link.h"
 namespace wii {
+// Where the peer's input suggestions go in a 1v1 (staging.cpp: its guesses), null when they are off: then
+// the state does not say "sg" and the peer sends none.
+HintSink lobbyHints;
 Lobby room;
 bool Pick::valid(unsigned number) const {
     if(css>255 || costume>255 || asl>0x1fff || (asl&128 && asl>255)) return false;
@@ -236,6 +239,7 @@ bool Lobby::start(Transport& udp,unsigned now) {
     if(!m || udp.state()!=Playing || !m->opponent.same(udp.peer) || pollTicket(now)!=RawReady) return false;
     net=&udp;
     inputs=InputLink{};
+    inputs.hint=lobbyHints;
     match=*m;
     index=sequence=0;
     pendingPiece=pendingStride=0;

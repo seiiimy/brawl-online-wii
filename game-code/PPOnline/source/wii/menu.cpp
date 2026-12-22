@@ -8,6 +8,8 @@
 #endif
 namespace wii {
 Menu menu;
+#ifndef WII_PLAYER
+// The test fixture's invitation (staging.cpp stagingTick); a player's comes from the menu itself.
 bool queueInvite(PPOM::Local& seat,Request mode,const char* code) {
     char prefix[4]={};
     unsigned number=PPOM::QUEUE_UNRANKED;
@@ -30,6 +32,7 @@ bool queueInvite(PPOM::Local& seat,Request mode,const char* code) {
     ++seat.directJoin; ++seat.seq;
     return true;
 }
+#endif
 namespace {
 void text(unsigned short* dst,const char* src,unsigned max) {
     unsigned bytes=0;
@@ -78,9 +81,15 @@ bool Menu::attach(Transport& t,const Identity& id,const char* endpoint) {
     ticket=Off; inRoom=needsClose=false;
     return true;
 }
+static void leaveRoom() {
+#ifdef WII_PLAYER
+    if(roomsCode::meshOn()) { roomsCode::api->meshLeave(); return; }
+#endif
+    if(room.state!=Left && room.state!=Silent) room.leave();
+}
 void Menu::detach() {
     if(net) {
-        if(inRoom && room.state!=Left && room.state!=Silent) room.leave();
+        if(inRoom) leaveRoom();
         cancelTicket();
     }
     inRoom=false; needsClose=false;
@@ -135,16 +144,27 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
             if(ticket==Matched) ticket=beginPeer(ms);
             if(ticket==RawReady) {
                 inRoom=room.start(*net,ms);
+#ifdef WII_PLAYER
+                // 3 or 4 players, or 2 on other ports: the room block's session, behind the same lobby.
+                if(inRoom && roomsCode::api && roomsCode::api->meshBegin(*net,ms)<0) inRoom=false;
+#endif
                 if(!inRoom) needsClose=true;
             } else if(ticket>=Cancelled && ticket<=IoError) needsClose=true;
         }
         if(inRoom) {
+#ifdef WII_PLAYER
+            RoomState s=roomsCode::meshOn()?roomsCode::api->meshStep(ms):room.step(ms);
+#else
             RoomState s=room.step(ms);
+#endif
             if(s==Silent || s==Left) needsClose=true;
         }
     }
     if(local) {
         if(inRoom && !needsClose && !room.inputsActive && !room.agreed.configured &&
+#ifdef WII_PLAYER
+           !roomsCode::meshOn() &&
+#endif
            (room.state==Present || room.state==BothLocked))
             selectFromGame(room,*local,lockSeen);
         publishLocal(*local,ms,inRoom && !needsClose,inRoom && needsClose);
@@ -173,12 +193,15 @@ void Menu::tick(PPOM::Mailbox& mb,unsigned ms,PPOM::Local* local) {
     if(req.cmd!=PPOM::CMD_CLEANUP_CONNECTION && mb.respCount!=mb.respSeen) return;
     ++mb.reqRead;
     if(req.cmd==PPOM::CMD_CLEANUP_CONNECTION) {
+#ifdef WII_PLAYER
+        roomsCode::command(req,mb.resp,ms);   // a 2v2 search hears it too (it answers nothing)
+#endif
         if(local) {
             lockSeen=local->lockIn.seq;
             publishLocal(*local,ms,false,false);
         }
         if(net && ticket!=Off) {
-            if(inRoom && room.state!=Left && room.state!=Silent) room.leave();
+            if(inRoom) leaveRoom();
             cancelTicket(); needsClose=true; inRoom=false;
         }
         return;

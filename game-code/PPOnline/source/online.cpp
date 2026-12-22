@@ -183,8 +183,6 @@ namespace Online {
                         text=menu.loginNotice?menu.loginNotice:"Checking your Brawl Online account...";
                 } else if(!strcmp(text,"Play ranked matches."))
                     text="Ranked is not on the Wii yet.";
-                else if(!strcmp(text,"Play 2v2 with random teams."))
-                    text="2v2 is not on the Wii yet.";
             }
 #endif
             if (text) {

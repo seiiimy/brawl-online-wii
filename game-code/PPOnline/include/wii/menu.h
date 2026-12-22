@@ -16,7 +16,7 @@ struct Menu {
     const char* lan;
     TicketState ticket;
     Request requestedMode;
-    bool inRoom,needsClose;
+    bool inRoom,needsClose,signedOut;   // signedOut: no account on this Wii (player.cpp): the ONLINE page offers the sign-in
     unsigned now,lockSeen;
     bool attach(Transport&,const Identity&,const char*);
     void detach();

@@ -38,7 +38,7 @@ $(addprefix wii_enet_,$(addsuffix .o,$(ENET_UNITS))): wii_enet_%.o: $(ENET_DIR)/
 endif
 ticket.o enet_context.o rooms_load.o: CXXFLAGS += $(ENET_FLAGS)
 block.o chat_load.o rooms_load.o enet_context.o frame_audit.o rb_check.o: CXXFLAGS += -Oz
-udp.o dwc_udp.o response.o mm.o lobby.o setup.o link.o stage_session.o: CXXFLAGS += -Oz
+udp.o dwc_udp.o response.o mm.o lobby.o setup.o link.o stage_session.o suggest.o: CXXFLAGS += -Oz
 endif
 
 #---------------------------------------------------------------------------------
@@ -145,8 +145,9 @@ export DEPSDIR	:=	$(CURDIR)/$(BUILD)
 CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 # Chat is a code block of its own (../PPOnlineChat); only its loader is the plugin's.
 CHAT_BLOCK	:= chat_core.cpp chat_crypto.cpp chat_jobs.cpp chat_text.cpp chat_quick.cpp chat_thread.cpp chat_ui.cpp chat_demo.cpp json.cpp
-# Rooms too (../PPOnlineRooms, wii/rooms_api.h); the 3-4 player session is not connected yet.
-ROOMS_BLOCK	:= rooms.cpp net_game.cpp set_play.cpp set_steps.cpp rules.cpp game_ticket.cpp mmlink.cpp mesh.cpp mesh_room.cpp
+# Rooms too (../PPOnlineRooms, wii/rooms_api.h), with the session of 3 and 4 players (mesh*.cpp).
+ROOMS_BLOCK	:= rooms.cpp net_game.cpp set_play.cpp set_steps.cpp rules.cpp game_ticket.cpp mmlink.cpp mesh.cpp mesh_room.cpp mesh_game.cpp
+# prediction.cpp is the plugin's too: the 1v1 guesses with it, the mesh in the block with its own copy.
 CPPFILES	:=	$(filter-out $(CHAT_BLOCK) $(ROOMS_BLOCK),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
 sFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))

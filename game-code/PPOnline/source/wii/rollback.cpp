@@ -1,3 +1,5 @@
+// The test fixture's simulated rollback (staging.cpp probe): not in a player's build.
+#ifndef WII_PLAYER
 #include "wii/rollback.h"
 namespace wii {
 bool Rollback::begin(Simulation backend,Prediction::Judge judge) {
@@ -48,3 +50,4 @@ bool Rollback::accept(int f,const unsigned char* pad) {
     return true;
 }
 }
+#endif

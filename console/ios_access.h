@@ -6,6 +6,11 @@
 #include <string.h>
 #include <ogc/cache.h>
 static inline int iosAccess(void) { return *(volatile u32*)0xCD800064==0xFFFFFFFFu; }
+/* The big-endian word at `at`'s aligned address, with the byte at `at` replaced. */
+static inline u32 iosWordWith(u32 word,u32 at,u8 value) {
+    const unsigned shift=8*(3-(at&3u));
+    return (word&~((u32)0xFF<<shift))|((u32)value<<shift);
+}
 /* Write `value` at `offset` from every match of `pattern`; returns how many. Host tests call this on IOS modules. */
 static inline int iosPatchRangeVia(u8 *from,u8 *to,const u8 *pattern,unsigned length,unsigned offset,u8 value,int uncached) {
     int found=0;
@@ -13,9 +18,14 @@ static inline int iosPatchRangeVia(u8 *from,u8 *to,const u8 *pattern,unsigned le
     for(p=from;p+offset<to && p+length<=to;p+=2) {
         if(*p!=*pattern || memcmp(p,pattern,length)) continue;
         if(uncached) {
-            /* On a Wii: the one byte through the uncached mirror (0x93... -> 0xD3...). A cached write and a flush wrote
-             * back the whole 32-byte line as this scan had read it, over anything IOS changed in it since (v51). */
-            *(volatile u8*)((u32)(p+offset)|0x40000000u)=value;
+            /* On a Wii: through the uncached mirror (0x93... -> 0xD3...), so that no whole cache line goes back over what
+             * IOS changed since (v51). Always as an aligned 32-bit word: the memory controller repeats a smaller uncached
+             * write over the word, so v51's one byte wiped the instruction and the title's signature was still refused. */
+            const u32 at=(u32)(p+offset);
+            volatile u32 *w=(volatile u32*)((at&~3u)|0x40000000u);
+            const u32 word=iosWordWith(*w,at,value);
+            *w=word;
+            if(*w!=word) continue;   /* still protected: not patched */
         } else {
             p[offset]=value;
             DCFlushRange((void*)((u32)(p+offset)&~31u),32);

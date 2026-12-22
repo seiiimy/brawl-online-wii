@@ -26,6 +26,7 @@
 #include "wii/setup_key.h"
 #include "wii/task_order.h"
 #include "wii/early.h"
+#include "wii/suggest.h"
 #include "wii/link.h"
 #include "wii/play.h"
 #include "wii/stage_session.h"
@@ -59,6 +60,7 @@ extern "C" void handDrawn(int x,int y) {
 namespace wii {
 #ifdef WII_PLAYER
 extern unsigned liveCorrections,liveFailures;
+extern bool unpackFour;                       // unpack.cpp
 #endif
 namespace {
 #ifdef WII_PLAYER
@@ -106,7 +108,7 @@ bool step(void*,int,const unsigned char* a,const unsigned char* b,bool) {
 }
 #endif
 void hint(int f,unsigned seq,const unsigned char* p) {
-    if(cfg.version>=19 && f>=0 && gameplayPrediction.suggest(f,seq,p)) ++gameplayHints;
+    if(cfg.version>=19 && f>=0 && gameplayPrediction.suggest(f,seq,p)) { ++gameplayHints; ++boSuggest.received; }
 #if !defined(WII_SPARSE_AUDIT) && !defined(WII_PLAYER)
     if(cfg.version>=11 && cfg.version<19 && f>=601 && gameplayPrediction.suggest(f-601,seq,p))
         ++gameplayHints;
@@ -607,9 +609,13 @@ static GcAge age;
 static unsigned latestSeq;
 #endif
 static volatile unsigned published;
-static InputLink passHints;
-static unsigned hintTarget;
-static unsigned passSent;
+// The match's input suggestions end (suggest.h): the SI back to the game's own polling, the peers' figures kept.
+static void suggestOff() {
+    suggest::disarm();
+    boSuggest.used+=gameplayPrediction.used; boSuggest.worse+=gameplayPrediction.worse;
+    boSuggest.ignored+=gameplayPrediction.ignored;
+    gameplayPrediction.used=gameplayPrediction.worse=0; gameplayPrediction.ignored=false;
+}
 static EarlyPass early;
 static unsigned earlyQueued,earlyTaken;
 // Full round totals at Game Set, before the neutral end-banner pads.
@@ -627,7 +633,7 @@ static void reportInputTotals() {
     OSReport("[BO-Wii] totals ticks=%u startup=%u peak=%u over16=%u over33=%u waited=%u ms=%u\n",
              playedTicks,firstWait,activePeak,overField,overTwo,waitFrames,waitMs);
     OSReport("[BO-Wii] prediction repeat=%u misses=%u helped=%u hurt=%u hints=%u sent=%u taken=%u queued=%u\n",
-             repeatMiss,misses,helped,hurt,gameplayHints,__atomic_load_n(&passSent,__ATOMIC_ACQUIRE),
+             repeatMiss,misses,helped,hurt,gameplayHints,boSuggest.sent,
              earlyTaken,__atomic_load_n(&earlyQueued,__ATOMIC_ACQUIRE));
 }
 static const unsigned fieldTicks=1013513; // 60.75 MHz at 60000/1001 Hz
@@ -666,9 +672,7 @@ extern "C" void boRestorePads() {
                 __atomic_store_n(&earlyQueued,earlyQueued+1,__ATOMIC_RELEASE);
             }
         }
-        unsigned target=__atomic_load_n(&hintTarget,__ATOMIC_ACQUIRE);
-        if(target && passHints.send(*udp,target,s.pad.data,true))
-            __atomic_store_n(&passSent,passHints.sent,__ATOMIC_RELEASE);
+        else if(!usingClassic()) suggest::padPass(s.pad.data,s.at);     // the game's own read: a look at the controller
     }
     ++restored;
     restoreSlots();
@@ -676,8 +680,9 @@ extern "C" void boRestorePads() {
 #ifdef WII_ROLLBACK
 #include "rb_match.inc"
 static bool rollbackHoldsResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
-    if(!drive.on) return false;
-    drive.result={true,drive.sim,frame,stage,da,db,a,b};
+    const bool mesh=roomsCode::meshRbOn();
+    if(!drive.on && !mesh) return false;
+    drive.result={true,mesh?roomsCode::api->meshSim():drive.sim,frame,stage,da,db,a,b};
     return true;
 }
 #endif
@@ -813,12 +818,17 @@ static bool captureStart() {
     OSReport("[BO-Wii] host captured tasks=%u bytes=%u\n",s.count,s.used);
     return s.count!=0;
 }
+static bool writeStart();
 static bool applyStart() {
     const auto& s=room.startData;
     if(!room.haveStart || s.flags!=15 ||
        room.match.host || !room.peerStatus.atS || !room.peerStatus.applied ||
        room.peerStatus.hash[0]!=room.barrier.local.hash[0] ||
        room.peerStatus.hash[1]!=room.barrier.local.hash[1]) return false;
+    return writeStart();
+}
+static bool writeStart() {
+    const auto& s=room.startData;
     unsigned app=*(volatile unsigned*)0x8059ffac;
     unsigned stage=*(volatile unsigned*)0x80b8a428;
     GameScheduler local={*(volatile unsigned*)0x805a0068};
@@ -900,6 +910,9 @@ void inspectSetup(const unsigned char* mm,const unsigned char* rules,unsigned pe
         auto hash=XXH3_64bits(buffer,head+size+5);
         if(!room.barrier.local.atS) {
             OSReport("[BO-Wii] frame one persistent=%u\n",persistent);
+#ifdef WII_PLAYER
+            if(roomsCode::meshOn()) { roomsCode::api->meshBarrier(unsigned(hash>>32),unsigned(hash)); return; }   // 3 or 4 fighters: no heap for rollback
+#endif
 #ifdef WII_ROLLBACK
             if(rb::match.force!=1) rb::load(); // while both sides still load: a file read here is nobody's wait
 #endif
@@ -1003,6 +1016,9 @@ static bool desktopStart() {
     unsigned start,now;
     asm volatile("mftb %0":"=r"(start));
     Barrier& b=room.barrier;
+#ifdef WII_PLAYER
+    if(roomsCode::meshOn()) return roomsCode::api->meshGo();
+#endif
     if(!room.inputsActive && !room.connectInputs(55+room.index,clockMs)) return false;
     b.local.atStart=true;
     room.sent-=50;
@@ -1167,6 +1183,21 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     }
     if(!countdown && !desktop) return;
     last=game;
+#ifdef WII_PLAYER
+    if(roomsCode::meshOn()) {
+#ifdef WII_LOCAL
+        if(!roomsCode::meshRbOn()) auditFrame(tick);         // with rollback: the confirmed ones only (MeshRb checks)
+#endif
+        const int r=roomsCode::api->meshFrame(tick);
+        if(r==1) playedTicks=++tick;
+        // A correction ran an earlier frame. Once it catches up, this
+        // same game counter must enter meshFrame again for its real pass.
+        // Leaving last==game drops that pass at the duplicate-tick guard.
+        else if(r==2) last=game-1;
+        else if(r<0) failed=true;
+        return;
+    }
+#endif
     auto& stream=link1v1;
     const unsigned first=desktop?0:601, target=first+tick;
     const unsigned port=room.match.localPort-1;
@@ -1213,13 +1244,15 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
     if(taken) ++earlyTaken;
     if(live && !resuming) {
         if(tick==0) {
-            gameplayPrediction.reset();
-            passHints.peerAccepts=room.inputs.peerAccepts;
-            passHints.sequence=room.inputs.sequence;
-            passHints.clearGone=true;
+            gameplayPrediction.reset(suggest::enabled()?suggest::worseCost:nullptr);
+            // A GameCube controller's looks go to the peer when it takes them (its "sg"); a Wii controller's
+            // input goes early itself (EarlyPass), as on the PC.
+#ifdef WII_PLAYER
+            suggest::arm(udp,classic?-1:int(padIndex),room.inputs.peerAccepts,first+120);
+#else
+            suggest::arm(udp,classic?-1:0,room.inputs.peerAccepts,first+120);
+#endif
         }
-        // A pass after this snapshot belongs to the next submission.
-        __atomic_store_n(&hintTarget,submission>=119 && room.inputs.peerAccepts ? submission+1 : 0u,__ATOMIC_RELEASE);
         Sample fresh;
         if(sampleLatest(fresh) && fresh.at!=latest.at) {
             if(fresh.pad.data[0x30]!=latest.pad.data[0x30] ||
@@ -1265,12 +1298,14 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             }
             OSReport("[BO-Wii] ack wait tick=%u elapsed=%u ack=%u\n",tick,ms,stream.acked);
         }
+        const unsigned at=stream.submitted;
         if(room.state!=BothLocked || !stream.submit(stream.submitted,p)) {
             failed=true;
             OSReport("[BO-Wii] submit failed tick=%u sent=%u ack=%u next=%u received=%u stopped=%u conflict=%u\n",
                      tick,stream.submitted,stream.acked,stream.next,stream.received,stream.stopped,stream.conflict);
             return;
         }
+        if(live && f>=120 && !classic) suggest::noteLocalInput(at,latest.at,p.data);
 #ifdef WII_GC_AGE_TEST
         if(!classic && live && !resuming && tick>=120) {
             unsigned sent;
@@ -1392,7 +1427,7 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
             OSReport("[BO-Wii] control tick=%u repeat=%u helped=%u hurt=%u waited=%u totalMs=%u peakMs=%u\n",
                      tick,repeatMiss,helped,hurt,waitFrames,waitMs,peakMs);
             OSReport("[BO-Wii] samples tick=%u reads=%u changes=%u hints=%u misses=%u sent=%u\n",
-                     tick,published,changed,gameplayHints,misses,__atomic_load_n(&passSent,__ATOMIC_ACQUIRE));
+                     tick,published,changed,gameplayHints,misses,boSuggest.sent);
         }
     }
     // Read only. In P+ 3.2.1 default staling depends on ftManager.
@@ -1523,7 +1558,7 @@ extern "C" void boLoopTick() {
     unsigned game=*(volatile unsigned*)0x901812a4;
     if(game>=119 && !simulationFailed) {
 #ifdef WII_ROLLBACK
-        if(!drive.on) rb::waitForFiles(!room.barrier.started);
+        if(!drive.on && !roomsCode::meshRbOn()) rb::waitForFiles(!room.barrier.started);
 #endif
 #ifdef WII_PLAYER
         // The PC counts the frames it plays. The game's own counter moves only every fourth frame in the slow motion
@@ -1532,12 +1567,14 @@ extern "C" void boLoopTick() {
             unsigned played=playedTicks;
 #ifdef WII_ROLLBACK
             if(drive.on) played=drive.sim+(drive.passing?1:0);
+            if(roomsCode::meshRbOn()) played=roomsCode::api->meshPlayed();
 #endif
             if(game<119+played) game=119+played;
         }
 #ifdef WII_ROLLBACK
         // Frames played again count once they have caught up: then the state is a new frame's.
-        const bool again=drive.on && drive.passing && *rb::api->rerun && drive.sim+1<drive.cur,held=drive.on && drive.result.pending;
+        const bool mrb=roomsCode::meshRbOn();
+        const bool again=mrb?roomsCode::api->meshAgain():drive.on && drive.passing && *rb::api->rerun && drive.sim+1<drive.cur,held=(drive.on || mrb) && drive.result.pending;
 #else
         constexpr bool again=false,held=false;
 #endif
@@ -1549,6 +1586,7 @@ extern "C" void boLoopTick() {
 #ifdef WII_ROLLBACK
         watchHeaps(game);
         if(drive.on && rollbackTop(game,room.match.localPort-1) && !simulationFailed) return;
+        if(mrb && roomsCode::api->meshTop(game) && !simulationFailed) return;
         if(!simulationFailed)
 #endif
 #ifdef WII_PREDICT_TEST
@@ -1592,7 +1630,7 @@ extern "C" void boLoopTick() {
         stagingMatch(game+1,nullptr,nullptr);
 #ifdef WII_PLAYER
         // The opponent's last packets never came, but the game set itself is confirmed: that is the result, no lost match.
-        if(simulationFailed && matchEnd.set>=120 && link1v1.next>unsigned(matchEnd.set-120)
+        if(simulationFailed && matchEnd.set>=120 && (roomsCode::meshOn()?roomsCode::api->meshMayEnd():link1v1.next>unsigned(matchEnd.set-120))
 #ifdef WII_ROLLBACK
            && (!drive.on || rb::match.fail==Fail::Opponent)
 #endif
@@ -1618,14 +1656,70 @@ extern "C" void boLoopTick() {
             boDriveGame=2;
 #endif
             activePads=nullptr;
-            __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
+            suggestOff();
             OSReport("[BO-Wii] simulation aborted at frame=%u\n",game);
         }
     }
 }
 #ifdef WII_PLAYER
+// ---- what a session of 3 or 4 players borrows (mesh_game.h)
+static unsigned clockAt;                      // the time base when clockMs was set
+static unsigned meshMs() { unsigned t; asm volatile("mftb %0":"=r"(t)); return clockMs+(t-clockAt)/60750; }
+static void meshSleep() { OSSleepTicks(60750); }
+static void meshSample(Link::Pad& pad,bool live) {
+    static Sample latest;
+    if(!live) { latest=Sample{}; if(usingClassic()) pad.data[63]=1; return; }
+    sampleLatest(latest);
+    pad=latest.pad;
+    pad.data[0x39]=pad.data[0x3a]=pad.data[0x3b]=0;
+}
+static void meshCountdown(Link::Pad* four) {
+    boDriveGame=1;
+    activePads=nullptr;
+    asm volatile("sync" ::: "memory");
+    activeCount=4;
+    asm volatile("sync" ::: "memory");
+    activePads=four;
+    restoreSlots();
+}
+static bool meshPlay(Link::Pad* four) {
+    if(*(volatile unsigned*)0x805a0040!=0x805bacc0) return false;
+    asm volatile("sync" ::: "memory");
+    activePads=four;                          // whole, in one store: the pad thread may come at any time
+    *(volatile unsigned char*)0x805bacf4 &= ~8u;
+    restoreSlots();
+    return true;
+}
+extern "C" { unsigned boMeshCounts[3]; }          // frames compared, mismatched, the first such (the bench reads them)
+static unsigned meshSum() { return rb::checksum(); }
+static unsigned meshLead(const InputDelay& d) { return d.frames(delaySetting); }
+static bool meshLoad(unsigned n) {
+    resetMatchStats();
+    drive.result.pending=false;
+    if(rb::match.force==1) { rb::match.reason=200; return false; }
+    if(rb::load(n)) return true;
+    rb::match.reason=rb::loadError;
+    return false;
+}
+static void meshUnload() { rb::unload(); }
+static void meshDeliver() { auto r=drive.result; drive.result.pending=false; rollbackClose(); stagingResult(r.frame,r.stage,r.a,r.b,r.da,r.db); }
+static_assert(sizeof(RbPort::Held)==sizeof(drive.result),"the held result's layout");
+static const RbPort meshRbPort={&rb::api,meshLoad,meshUnload,OnlineMatch::rolledBack,meshPlay,(RbPort::Held*)&drive.result,meshDeliver,&rb::match,
+#ifdef WII_LOCAL
+    auditSum
+#else
+    nullptr
+#endif
+};
+static bool meshSetSeen() { return matchEnd.set>=0; }
+extern const MatchPort matchPort={meshMs,meshSleep,captureStart,writeStart,sampleHold,meshSample,holdPad,meshCountdown,meshPlay,meshSum,meshLead,
+    meshSetSeen,&desktopFinished,boMeshCounts,PPOM::g_block.session.gone,&PPOM::g_block.local.quitLeft,&PPOM::g_block.local.desynced,
+    &PPOM::g_block.session.quitPorts,&PPOM::g_block.session.quitStays,&meshRbPort};
+extern HintSink lobbyHints;
 void gameTick(unsigned ms) {
+    lobbyHints=suggest::enabled()?hint:nullptr;
     clockMs=ms;
+    asm volatile("mftb %0":"=r"(clockAt));
 #ifdef WII_RB_TEST
     if(rbTestLive()) return;
 #endif
@@ -1637,7 +1731,9 @@ void gameTick(unsigned ms) {
         if(simulationFailed) menu.needsClose=true;
         rollbackClose();
         activePads=nullptr;
-        __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
+        activeCount=2;
+        __atomic_store_n(&unpackFour,false,__ATOMIC_RELAXED);
+        suggestOff();
         boDriveGame=0;
         pendingEnd=0;
         desktopFinished=false;
@@ -1655,30 +1751,33 @@ void gameTick(unsigned ms) {
     }
     udp=menu.net;
     if(!udp) return;
-    if(pendingEnd && room.state==BothLocked && link1v1.ready()) {
+    if(roomsCode::meshOn()) { if(pendingEnd && roomsCode::api->meshNeutral()) --pendingEnd; }
+    else if(pendingEnd && room.state==BothLocked && link1v1.ready()) {
         Link::Pad neutral={};
         if(link1v1.submit(link1v1.submitted,neutral)) --pendingEnd;
     }
     if(desktopFinished) {
         if(block.local.screen==PPOM::SCREEN_MATCH) return;
+        // Off the match: the character select's own loads go where the game puts them (a session that plays on, 2v2 or a
+        // set, kept placing them in other heaps; the next match sets it again).
+        __atomic_store_n(&unpackFour,false,__ATOMIC_RELAXED);
         activePads=nullptr;
-        __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE);
+        suggestOff();
         boDriveGame=0;
         // Room games, Ranked and 2v2 say whether this session plays another one.
         if(!roomsCode::goesOn()) return;
-        if(!Online::inScene("scSelctCharacter") || !room.nextGame(ms)) return;
+        if(!Online::inScene("scSelctCharacter") || !(roomsCode::meshOn()?roomsCode::api->meshNext(ms):room.nextGame(ms))) return;
         desktopFinished=false;
         pendingEnd=0;
-        gameplayHints=changed=misses=passSent=earlyQueued=earlyTaken=0;
+        gameplayHints=changed=misses=earlyQueued=earlyTaken=0;
         early=EarlyPass{};
-        passHints=InputLink{};
     }
     if(room.state!=Present && room.state!=BothLocked) return;
     if(roomsCode::owns()) {
         if(!roomsCode::api->matchTick(ms)) return;
+        __atomic_store_n(&unpackFour,roomsCode::meshOn(),__ATOMIC_RELAXED);
         ++playerRound;
         early=EarlyPass{};
-        passHints=InputLink{};
         published=0;
         padIndex=block.local.lockPad;
         return;
@@ -1716,7 +1815,6 @@ void gameTick(unsigned ms) {
     if(!stageSession(room,seat)) return;
     ++playerRound;
     early=EarlyPass{};
-    passHints=InputLink{};
     published=0;
     seat.rules.valid=1;
     seat.rules.style=PPOM::STYLE_STOCK;
@@ -1849,9 +1947,8 @@ void stagingTick(unsigned ms) {
        (block.local.screen==PPOM::SCREEN_ONLINE_CSS || block.local.screen==PPOM::SCREEN_ONLINE_BUSY) && room.nextGame(ms)) {
         pendingEnd=cssFrames=0;
         desktopFinished=false;
-        gameplayHints=changed=misses=passSent=earlyQueued=earlyTaken=0;
+        gameplayHints=changed=misses=earlyQueued=earlyTaken=0;
         early=EarlyPass{};
-        passHints=InputLink{};
         block.session.state=PPOM::SS_LOBBY;
         block.session.game=2;
         ++block.session.seq;
@@ -1878,7 +1975,7 @@ void stagingTick(unsigned ms) {
         ++block.session.seq;
     }
     if(cfg.version>=5 && lastScreen!=block.local.screen) {
-        if(lastScreen==PPOM::SCREEN_MATCH) { activePads=nullptr; __atomic_store_n(&hintTarget,0u,__ATOMIC_RELEASE); boDriveGame=0; }
+        if(lastScreen==PPOM::SCREEN_MATCH) { activePads=nullptr; suggestOff(); boDriveGame=0; }
         lastScreen=block.local.screen;
         OSReport("[BO-Wii] screen=%u frame=%u session=%u\n",lastScreen,block.debug.frames,unsigned(block.session.state));
     }

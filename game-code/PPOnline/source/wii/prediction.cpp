@@ -6,6 +6,7 @@ void Prediction::reset(Judge cost) {
     for(auto& b:real.data) b=0;
     ignored=false;
     debt=0;
+    used=worse=0;
     judge=cost;
 }
 bool Prediction::suggest(int f,unsigned seq,const unsigned char* pad) {
@@ -32,6 +33,7 @@ const Prediction::Guess* Prediction::newest(int f,bool exact) const {
 void Prediction::fill(int f) {
     const Guess* g=newest(f,false);
     future[f%Window]=g?g->pad:real;
+    if(g) for(unsigned i=0;i<64;++i) if(g->pad.data[i]!=real.data[i]) { ++used; break; }
 }
 const unsigned char* Prediction::predict(int f) {
     if(f<0 || f<confirmed || f>=0x7fffffff || f>through+1 || f-confirmed>Window) return nullptr;
@@ -45,7 +47,9 @@ int Prediction::confirm(int f,const unsigned char* pad) {
         if(debt) --debt;
         const Guess* g=newest(f,true);
         if(g) {
-            debt+=judge(real.data,g->pad.data,pad)*200;
+            const unsigned cost=judge(real.data,g->pad.data,pad);
+            if(cost) ++worse;
+            debt+=cost*200;
             ignored=debt>3000;
         }
     }

@@ -1,6 +1,8 @@
 #include "wii/link.h"
 namespace wii {
+#ifndef WII_ROOMS_BLOCK                       // the block has the mesh's links only
 Link link1v1;
+#endif
 namespace {
 using Byte=Link::Byte;
 unsigned read16(const Byte* p) { return p[0]|unsigned(p[1])<<8; }
@@ -20,7 +22,7 @@ bool Link::begin(unsigned id,unsigned now) {
     earlyAcks=0;
     stopped=conflict=sendSync=ackPending=false;
     to={0,0};
-    advantage=theirAdvantage=0; healthPending=false; healthSeen=0;
+    advantage=theirAdvantage=0; healthPending=false; healthSeen=0; healthFrame=~0u;
     lastSync=now-200; lastInput=now-16;
     for(unsigned i=0;i<Window;++i) own[i].tag=other[i].tag=health[i].tag=0; // a game's checksums are not the next one's
     return true;
@@ -39,6 +41,7 @@ bool Link::consume(unsigned frame,Pad& local,Pad& remote) {
     ++next;
     return true;
 }
+#if !defined(WII_PLAYER) || defined(WII_ROOMS_BLOCK) || defined(WII_HOST_TEST)   // the mesh's (the block's copy)
 bool Link::give(unsigned frame,const Byte* pad) {
     if(frame!=received || frame>=0x40000000u || frame>=next+Window) return false;
     Cell& cell=other[frame%Window];
@@ -47,6 +50,7 @@ bool Link::give(unsigned frame,const Byte* pad) {
     ++received;
     return true;
 }
+#endif
 bool Link::accept(const Byte* wire,unsigned n,Transport& net) {
     if(!magic || stopped || conflict || !wire || n<5 || n>1200 || wire[0]!='G') return false;
     const unsigned type=wire[1],dest=read16(wire+2),variant=wire[4];

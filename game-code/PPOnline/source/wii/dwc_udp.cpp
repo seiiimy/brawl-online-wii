@@ -1,4 +1,5 @@
 #include "wii/udp.h"
+#include "wii/suggest.h"
 #include <revolution/types.h>
 #include <OS/OSThread.h>
 #include <OS/OSError.h>
@@ -55,7 +56,15 @@ struct IosUdp {
         if(device>=0) { IOS_Close(device); device=-1; }
     }
 };
-alignas(32) unsigned char stack[8192];
+// The network worker's stack: 1,320 bytes was its deepest in a bench set with input suggestions (e64b-r40-sg1,
+// filled with 0xA5 first in test builds); 4 KB leaves three times that (8 KB until 2026-12-20).
+alignas(32) unsigned char stack[4096];
+#ifdef WII_LOCAL
+}
+// The bench: the worker's stack, filled with 0xA5 before the thread starts (how deep it went).
+extern "C" { unsigned char* boWorkerStack; unsigned boWorkerStackSize; }
+namespace {
+#endif
 alignas(32) OSThread thread;
 Transport session;
 bool active;
@@ -122,7 +131,18 @@ void* worker(void* logOnly) {
     }
 #endif
     IosUdp io = {-1,-1};
-    while (session.step(io)) {
+#ifdef WII_LOCAL
+    unsigned loops=0, last=0;
+#endif
+    while (suggest::pump(), session.step(io)) {
+#ifdef WII_LOCAL
+        unsigned now; asm volatile("mftb %0":"=r"(now));
+        ++loops;
+        if(now-last>=60750000u) {
+            OSReport("[BO-Udp] %u rx %u/%u tx %u/%u dropped %u errors %u\n",loops,session.rx.head,session.rx.tail,session.tx.head,session.tx.tail,session.dropped,session.sendErrors);
+            last=now;
+        }
+#endif
 #ifndef WII_STAGING
         if(!session.tx.front() && !__atomic_load_n(&session.earlyReady,__ATOMIC_ACQUIRE))
             pumpLog(log);
@@ -144,6 +164,10 @@ static Transport* startWorker(Endpoint server, unsigned short port) {
     session.otherCount=0;
     for(auto& p : session.tx.data) p.source={0,0};
     session.port = port;
+#ifdef WII_LOCAL
+    for(unsigned i=0;i<sizeof stack;++i) stack[i]=0xA5;
+    boWorkerStack=stack; boWorkerStackSize=sizeof stack;
+#endif
     session.server = server;
     session.set(Opening);
     if (!OSCreateThread(&thread, worker, nullptr, stack + sizeof(stack), sizeof(stack), 18, 0)) {
@@ -155,6 +179,7 @@ static Transport* startWorker(Endpoint server, unsigned short port) {
     return &session;
 }
 
+#ifndef WII_PLAYER
 Transport* startUdp(Endpoint server, unsigned short port) {
     if(active || !server.valid()) return nullptr;
 #ifndef WII_STAGING
@@ -162,6 +187,7 @@ Transport* startUdp(Endpoint server, unsigned short port) {
 #endif
     return startWorker(server,port);
 }
+#endif
 #ifndef WII_STAGING
 void startOfflineLog() {
     if(active) return;
