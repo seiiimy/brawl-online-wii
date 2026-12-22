@@ -10,6 +10,7 @@ struct Prediction {
     Pad real,future[Window];
     int confirmed,through;
     unsigned debt;
+    unsigned used,worse;                      // guesses a suggestion changed, suggestions the judge found worse
     bool ignored;
     using Judge=unsigned (*)(const unsigned char*,const unsigned char*,const unsigned char*);
     Judge judge;

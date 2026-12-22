@@ -16,6 +16,7 @@
 #endif
 #ifdef WII_ROLLBACK
 #include "wii/rb_api.h"
+#include "wii/suggest.h"
 #endif
 namespace wii {
 extern unsigned liveAuth;
@@ -49,10 +50,12 @@ void playerTick(unsigned ms) {
 #ifdef WII_ROLLBACK
         rb::readSwitch();
 #endif
+        suggest::readSwitch();
         if(!readProfile()) {
             localLog("missing profile\n");
             liveAuth=1;
-            menu.loginNotice="Offline. Run Link Wii.bat on PC.";
+            menu.signedOut=true;
+            menu.loginNotice="Not signed in. Press A to sign in.";
             return;
         }
         player={profile.uid,profile.key,profile.code,profile.name,"0.2.64","0.1.0-wii",profile.game};

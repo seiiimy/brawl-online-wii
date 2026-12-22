@@ -17,7 +17,8 @@ alignas(32) char host[64]=REPORT_HOST;
 alignas(32) char path[32]="/dev/net/ip/top";
 constexpr char prefix[]="POST /v1/game-report HTTP/1.1\r\nHost: " REPORT_HOST
     "\r\nContent-Length: 80\r\nConnection: close\r\n\r\n";
-alignas(32) unsigned char packet[320],response[512],stack[6144];
+// The answer is only looked at for its status ("HTTP/1.1 204"): its first 32 bytes are read (was 512).
+alignas(32) unsigned char packet[320],response[32],stack[6144];
 alignas(32) unsigned arg[8],dns[0x460/4],addr[8];
 alignas(32) IPCIOVector vec[4];
 alignas(32) OSThread thread;

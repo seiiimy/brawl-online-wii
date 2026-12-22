@@ -1,6 +1,6 @@
 #pragma once
 namespace ui {
-enum PageId { Play, Sources, More, Summary, Retry, Reports, Menus, SdTest, UsbTest, Exit, PageCount };
+enum PageId { Play, SignIn, Sources, More, Summary, Retry, Reports, Menus, SdTest, UsbTest, Account, Exit, PageCount };
 struct Navigation {
     int focus=Play;
     bool enabled[PageCount]={};

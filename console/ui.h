@@ -64,6 +64,7 @@ static char report[96],linked[72];
 static const char* savedMethod="Load Method: Unknown";
 static const char* guardHint=nullptr;
 static const char *controls=nullptr,*context=nullptr;
+static void (*pageFn)()=nullptr;
 static unsigned char custom[190][751];
 static bool themed=false;
 static const unsigned char* font(char c,bool big) {
@@ -169,6 +170,9 @@ static void draw(const char* action,bool done=false) {
         centre(262,download?size:game);
         centre(315,installing?"Installing verified Brawl Online for Wii...":complete?"Verifying download...":"Downloading...",244,true);
         if(!installing) centre(357,"Files are checked before installation.",192);
+    } else if(pageFn) {
+        pageFn();   // a page of its own (signin.h): its footer in `controls`
+        if(controls) footer=controls;
     } else if(!done) {
         centre(207,action,250,true);
     } else if(choosing) {
@@ -191,34 +195,44 @@ static void draw(const char* action,bool done=false) {
         rounded(52,119,536,98,focus?Mint+26:Panel+8);
         rounded(54,121,532,94,focus?Mint:Panel);
         centre(134,ready && !linked[0]?"Play offline":"Play",ready?252:156,true);
-        centre(175,ready?(linked[0]?linked:"Multiplayer needs a linked PC account"):action,236);
-        if(nav.enabled[Sources]) row(241,"Sources",savedMethod,nav.focus==Sources,true);
-        row(293,"Options","Game info, updates and more",nav.focus==More,true);
-        if(ready && !linked[0] && !report[0]) {
+        centre(175,ready?(linked[0]?linked:nav.enabled[SignIn]?"Sign in to play online":"Multiplayer needs a linked PC account"):action,236);
+        // Not signed in: Sign in first (signin.h), above Sources and Options.
+        const bool signRow=nav.enabled[SignIn];
+        int y=signRow?229:241;
+        if(signRow) { row(y,"Sign in","On this Wii or from a PC",nav.focus==SignIn,true); y+=48; }
+        if(nav.enabled[Sources]) { row(y,"Sources",savedMethod,nav.focus==Sources,true); y+=signRow?48:52; }
+        row(y,"Options","Game info, updates and more",nav.focus==More,true);
+        const int note=signRow?382:370;
+        if(ready && !linked[0] && !report[0] && signRow) {
+            centre(note,"Use this Wii or Link Wii.bat on a PC.",228);
+        } else if(ready && !linked[0] && !report[0]) {
             centre(353,"Sign in to Brawl Online on PC first.",248);
             centre(381,"Run Link Wii.bat with your USB or SD connected.",228);
-        } else if(report[0]) centre(370,report,240);
+        } else if(report[0]) centre(note,report,240);
         else if(homebrewWarning) centre(370,"Check free space for the Homebrew label.",232);
         else if(!ready && game[0]) centre(370,game,205);
         else if(ready && startInfo[0]) centre(370,startInfo,205);
         else if(pc[0]) centre(370,pc,205);
         footer="Up / Down   Move       A   Select       HOME / START   Exit";
     } else if(nav.visible) {
-        static const char *const titles[]={"Game info","Updates","Reports","Menu files","SD test","USB Play","Exit"};
+        static const char *const titles[]={"Game info","Updates","Reports","Menu files","SD test","USB Play","Account","Exit"};
         static_assert(sizeof titles/sizeof *titles==PageCount-Summary,"one title per option");
         centre(98,"Options",248,true);
-        int y=134;
+        int y=134,shownRows=0;
+        for(int i=Summary;i<PageCount;++i) shownRows+=nav.enabled[i];
+        const int step=shownRows>6?36:39;   // eight rows still end above the footer
         for(int i=Summary;i<PageCount;++i) if(nav.enabled[i]) {
             bool focus=nav.focus==i;
-            rounded(58,y,524,35,focus?Mint:Panel);
-            line(80,y+5,titles[i-Summary],focus?252:214,false,530);
-            if(focus) line(544,y+5,">",252);
-            y+=39;
+            rounded(58,y,524,step-4,focus?Mint:Panel);
+            line(80,y+(step-34)/2+3,titles[i-Summary],focus?252:214,false,530);
+            if(focus) line(544,y+(step-34)/2+3,">",252);
+            y+=step;
         }
         const char *hint=nav.focus==Summary?"View drives and launcher details":
             nav.focus==Retry?"Check for updates":
             nav.focus==Reports?"Review optional reports":
             nav.focus==Menus?"Check for missing menu files":
+            nav.focus==Account?(linked[0]?"Sign out of Brawl Online on this Wii":"Sign in to Brawl Online on this Wii"):
             nav.focus==Exit?"Return to Homebrew Channel":"Review test setup";
         if(y<=363) centre(375,report[0]?report:hint,222);
         footer="Up / Down   Move       A   Select       B   Back";

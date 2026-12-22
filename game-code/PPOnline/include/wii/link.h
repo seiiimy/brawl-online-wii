@@ -19,7 +19,12 @@ struct Link {
     }
     enum { Window=64 };
     struct Cell { Pad pad; unsigned tag; };
-    Cell own[Window],other[Window];
+#if defined(WII_ROOMS_BLOCK) || defined(WII_SHARED_LINK_TEST)
+    Cell* own; // Mesh::begin supplies the one shared local history.
+#else
+    Cell own[Window];
+#endif
+    Cell other[Window];
     unsigned magic,peer,syncs,lastSync,lastInput,next,submitted,acked,received;
     // Single pad-thread producer, game-thread consumer. Exclusive bound
     // on the early frames actually queued for the current handshake.

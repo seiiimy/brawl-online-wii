@@ -2,7 +2,7 @@
 
 Brawl Online is by sarahkittyy. Wii port by Hero88go and Seimy.
 
-Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, rooms and chat, with rollback.
+Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, 2v2, rooms for up to 4 players and chat, with rollback.
 
 **[Download the latest release](https://github.com/seiiimy/brawl-online-wii/releases/latest)**
 
@@ -11,7 +11,7 @@ Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, roo
 - A Wii with the **Homebrew Channel**, connected to the internet.
 - Your **US copy of Super Smash Bros. Brawl**: the disc, or a backup on a USB drive.
 - A Windows PC for the one-time setup.
-- A **Brawl Online account** if you want to play online (make one in Brawl Online on PC).
+- A **Brawl Online account** if you want to play online (make one in Brawl Online on PC). You can sign in on the Wii itself.
 
 ## Install: pick ONE of the two ways
 
@@ -42,7 +42,11 @@ Use this if your Brawl backup and your Homebrew Channel apps are on a **USB driv
 
 If the Wii Menu channel could not be added, the launcher says so and **Play still works** from the Homebrew Channel.
 
-## Play online: link your account (once)
+## Play online: sign in (once)
+
+**On the Wii (easiest).** Open Brawl Online for Wii, choose **Sign in → On this Wii**, and type your Brawl Online email and password with the Wii Remote, a GameCube controller or a USB keyboard. Then press **Play**. Your password goes only to Brawl Online over HTTPS and is never saved. To change accounts, use **Options → Account**.
+
+**Or from a PC:**
 
 1. Sign in to Brawl Online on your PC and start it once, then close it.
 2. Open **Easy Companion → Multiplayer sign-in and Link Wii**.
@@ -55,7 +59,7 @@ Nothing to download by hand. Every time you open Brawl Online on the Wii with in
 
 ## Available now
 
-Direct 1v1, Unranked, Create Room and Join Room for two players, chat and quick chat, all against PC players and with rollback. Coming next: rooms for 3 and 4 players, 2v2 and Ranked.
+Direct 1v1, Unranked, 2v2 (alone or with a partner), Create Room and Join Room for up to 4 players with teams, best-of sets, chat and quick chat, all against PC players and with rollback. Ranked is not available on Wii.
 
 ---
 
@@ -78,7 +82,7 @@ Necesitas: una Wii con **Homebrew Channel** e internet, tu **Super Smash Bros. B
 
 **Primer inicio (las dos formas):** abre **Homebrew Channel → Brawl Online for Wii** con internet. Se actualiza solo y añade un **canal Brawl Online al menú de Wii**. Desde entonces: **canal Brawl Online → Start → Play**.
 
-**Jugar en línea:** inicia Brawl Online en la PC una vez, luego **Easy Companion → Iniciar sesión y vincular Wii**, conecta la SD o el USB de la Wii, revisa la letra de la unidad y tu código, y vincula. En la Wii verás **Linked (tu código)**. Pulsa **Play**.
+**Jugar en línea:** en la Wii elige **Sign in → On this Wii** y escribe tu correo y contraseña de Brawl Online con el mando o un teclado USB. La contraseña solo se envía a Brawl Online por HTTPS y no se guarda. O desde la PC: inicia Brawl Online una vez, luego **Easy Companion → Iniciar sesión y vincular Wii**, conecta la SD o el USB de la Wii, revisa la letra de la unidad y tu código, y vincula. En la Wii verás **Linked (tu código)**. Pulsa **Play**.
 
 **Actualizaciones:** automáticas cada vez que abres Brawl Online en la Wii con internet. **−** o **L** para buscar de nuevo.
 

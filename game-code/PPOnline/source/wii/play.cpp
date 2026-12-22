@@ -1,3 +1,5 @@
+// The test fixture's simulated rollback (staging.cpp probe): not in a player's build.
+#ifndef WII_PLAYER
 #include "wii/play.h"
 namespace wii {
 bool Play::start(Link& stream,Simulation game,Prediction::Judge judge) {
@@ -34,3 +36,4 @@ bool Play::advance() {
     return sim.advance(link->own[f%Link::Window].pad.data);
 }
 }
+#endif

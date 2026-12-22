@@ -106,6 +106,32 @@ replaced (1 to 2) with no memory fault, also with Enable Write-Back Cache and th
 buttons during the install; the Wii Menu tile and a start from USB without SD work; the Wii Remote
 works on the launcher afterwards. A real Wii is the final check.
 
+Game 12 adds every PC mode except Ranked: rooms for 3 and 4 players, team battles with the PC's team rules, best-of sets
+in teams, and 2V2 (alone or with a partner's party code), against PC 0.2.64.
+
+- Rollback with 3 and 4 players. With 3 players the depth follows what a frame costs, as in 1v1. With 4, or with somebody
+  in port 4, there is no idle fighter heap, so the Wii goes at most 1 frame ahead (the PC goes up to 7) and then waits
+  for inputs. At a high ping a 4 player match therefore waits more often on the Wii than on the PC.
+- The 3 and 4 player frame cost no longer counts the wait for the screen as work. Counted, one frame that ended just
+  after a refresh switched rollback off for the rest of the match.
+- Portraits: the room and 2V2 screens stopped the Wii after a game (0x8018CC08), with the Wii in slot 3 or in 2V2.
+- Early inputs ("input suggestions" on PC), both ways. An empty file Project+/pf/plugins/bo-nosg.bin switches them off.
+- Pressing A on an online mode without an account opens a sign-in screen in the game.
+- After a player drops out of 2V2 the Wii searches again by itself. A stock PC client goes back to character select.
+- Ranked is still refused with a line.
+
+Launcher v52 adds **Sign in** on the Wii itself, without a PC: an on-screen keyboard for the Wii Remote, the GameCube
+controller or a USB keyboard. It uses the PC launcher's own requests over HTTPS with the server's certificate checked. The
+password and the session token are wiped from memory after use and never written to the card. Options > Account signs out.
+
+It also corrects how the Wii Menu channel is added. A Wii repeats an uncached write smaller than 32 bits over the whole
+word, so v51's one-byte patch wiped an IOS instruction (in memory only, gone at the next IOS start) and the title was
+refused. The patch now writes a whole aligned word and counts only what reads back.
+
+As on the PC client, the matchmaking server is given the account's play key without encryption (its protocol has no
+encrypted login yet). It is not the password; changing the password on Brawl Online replaces the key.
+
+
 ## Historical setup notes
 
 For current publication follow [AGENTS.md](AGENTS.md). The downloads and manual signing notes below refer to earlier releases.

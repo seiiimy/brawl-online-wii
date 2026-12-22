@@ -71,7 +71,7 @@ unsigned encode(char* out, unsigned capacity, const Identity& id, Request kind,
     *out = 0;
     if (!id.uid || !*id.uid || !id.playKey || !*id.playKey ||
         !id.version || !*id.version || !id.game || !*id.game ||
-        kind > Twos || (coded ? (!code || !count || count > 32 || count % 2) : count != 0))
+        kind > Twos || (coded ? ((!code || !count) && kind != Twos) || count > 32 || count % 2 : count != 0))
         return 0;
     Writer w = {out, capacity};
     w.raw(R"({"type":)");

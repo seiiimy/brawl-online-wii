@@ -158,6 +158,7 @@ static bool transfer(int fd,Byte* data,unsigned n,bool sending,bool payload=fals
     return true;
 }
 static bool usbAsSd=false;
+static unsigned bootRequest=0;   // the game asked for the sign-in screen (signin_boot.h)
 #include "sources.h"
 #include "usb_apps.h"
 #include "game.h"
@@ -167,6 +168,8 @@ static bool usbAsSd=false;
 #include "menus.h"
 static const char* menuIssue;
 #include "direct.h"
+#include "signin.h"
+#include "signin_boot.h"
 #include <sys/statvfs.h>
 #include "repair_pins.h"
 static const char *spaceIssue(unsigned bytes,unsigned files) {
@@ -403,6 +406,24 @@ static const char *usbAppsHint() {
     if(start::isFile(path) && start::readablePlayFile(path)) return "USB apps: Brawl Online (integrated)";
     return nullptr;
 }
+// The account on the verified Project+ drive (Link Wii or a sign-in on this Wii: the same file).
+static void readAccount(const char* drive) {
+    ui::linked[0]=0;
+    signin::drive=drive;
+    signin::linked=false;
+    signin::who[0]=0;
+    if(!drive) return;
+    char file[96];
+    snprintf(file,sizeof file,"%s:/Project+/pf/plugins/bo-player.bin",drive);
+    wii::PlayerProfile user{};
+    if(readExact(file,(Byte*)&user,sizeof user) && user.valid()) {
+        snprintf(ui::linked,sizeof ui::linked,"Linked %s   /   Signing in when game starts",user.code);
+        snprintf(signin::who,sizeof signin::who,"%s   %s",user.name,user.code);
+        signin::linked=true;
+        chatkey::ensure(drive,user);
+    }
+    user.clear();
+}
 static void findMedia() {
     ui::draw("Checking SD, USB and disc...");
     chosen=sources::current();
@@ -439,20 +460,7 @@ static void findMedia() {
         usb=!usb;
     }
     ui::verified=!problem && start::plan.loader[0];
-    ui::linked[0]=0;
-    if(ui::verified) {
-        const char* drive=start::mountFor(usb,usbAsSd,cardMoved);
-        if(drive) {
-            char file[96];
-            snprintf(file,sizeof file,"%s:/Project+/pf/plugins/bo-player.bin",drive);
-            wii::PlayerProfile user{};
-            if(readExact(file,(Byte*)&user,sizeof user) && user.valid()) {
-                snprintf(ui::linked,sizeof ui::linked,"Linked %s   /   Signing in when game starts",user.code);
-                chatkey::ensure(drive,user);
-            }
-            user.clear();
-        }
-    }
+    readAccount(ui::verified?start::mountFor(usb,usbAsSd,cardMoved):nullptr);
     if(problem) start::plan.issue=problem;
     else if(game!=sources::Disc && scan.copies>1) start::plan.issue="Multiple copies on selected Brawl drive.";
     else if(game==sources::SD && ok && !media::layout(scan.selected,scan.selectedWbfs))
@@ -583,6 +591,7 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
 #ifndef MANUAL_START
     bool initialDraw=first;
 #endif
+    bool focusSignIn=true;
     auto finish=[&](){
 #ifdef BO_PREVIEW
         if(ui::verified)
@@ -618,10 +627,15 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.enabled[ui::SdTest]=offerSd && !play.issue && ui::verified;
         ui::nav.enabled[ui::UsbTest]=offerUsb && !play.issue && !updateIssue && ui::verified;
         ui::nav.enabled[ui::Exit]=true;
+        ui::nav.enabled[ui::SignIn]=canReport && signin::drive && !signin::linked && !ui::restart && !attemptedWrite;
+        ui::nav.enabled[ui::Account]=canReport && signin::drive && !ui::restart && !attemptedWrite;
         ui::nav.enabled[ui::Retry]=ui::refresh;
         ui::nav.enabled[ui::Reports]=canReport;
         ui::nav.enabled[ui::Menus]=canScan;
         ui::nav.visible=!canRepair && !attemptedWrite && !ui::restart && canReport;
+        // Not signed in: the home screen opens on Sign in (owner 2026-12-20), once per screen.
+        if(focusSignIn && ui::nav.visible && ui::nav.enabled[ui::SignIn] && !ui::nav.advanced) ui::nav.focus=ui::SignIn;
+        focusSignIn=false;
         if(ui::nav.visible && !ui::nav.selectable(ui::nav.focus)) ui::nav.move(1);
 #ifndef MANUAL_START
         if(initialDraw && readyToLaunch()
@@ -651,6 +665,20 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
         ui::nav.visible=false;
     };
     finish();
+    // Sign-in on this Wii (signin.h): from the home screen, Options > Account, or the game's request (signin_boot.h).
+    auto signInNow=[&](signin::Screen how) {
+        ui::nav.visible=false;
+        if(signin::run(how)) {
+            readAccount(signin::drive);
+            ui::nav.advanced=false;
+            ui::nav.focus=ui::nav.home();
+        }
+        finish();
+    };
+    // (Even before Project+ is verified: the screen then says what to check, as the player asked for it.)
+    if(first && bootRequest && canReport && !signin::linked && !ui::restart)
+        signInNow((bootRequest==signinboot::Phone || bootRequest==signinboot::OnWii)?signin::Keyboard:signin::Choose);
+    bootRequest=0;
     bool options=false,confirmUsb=false;
     auto preview=chosen;
     auto showSources=[&](const char *hint) {
@@ -754,6 +782,23 @@ static bool checkScreen(bool sd,const bench::Metrics& m,bool first) {
             if(accept) {
                 if(ui::nav.focus==ui::More) {
                     ui::nav.openOptions();
+                    finish();
+                    VIDEO_WaitVSync();
+                    continue;
+                }
+                if(ui::nav.focus==ui::SignIn || (ui::nav.focus==ui::Account && !signin::linked)) {
+                    signInNow(signin::Choose);
+                    VIDEO_WaitVSync();
+                    continue;
+                }
+                if(ui::nav.focus==ui::Account) {
+                    ui::nav.visible=false;
+                    if(signin::confirmSignOut()) {
+                        readAccount(signin::drive);
+                        ui::nav.advanced=false;
+                        ui::nav.focus=ui::nav.enabled[ui::SignIn]?ui::SignIn:ui::nav.home();
+                        focusSignIn=true;
+                    }
                     finish();
                     VIDEO_WaitVSync();
                     continue;
@@ -967,6 +1012,7 @@ int main(int argc,char **argv) {
     // callbacks right after that install on v48 and v50 (__wpad_eventCB, Seimy's photos). Until then only a GameCube
     // controller can skip the opening.
     PAD_Init();
+    bootRequest=signinboot::take();   // before anything can use that memory
     opening::play(mode,fb);
     bool mounted=fatInitDefault();
     {
@@ -992,6 +1038,15 @@ int main(int argc,char **argv) {
     }
     bool sd=mounted && chdir(root)==0;
     if(sd) {
+#if defined(START_TEST)
+        // Lab build: "signin.test" (phone, wii or any) stands in for the game's request.
+        if(FILE* t=fopen("signin.test","rb")) {
+            int c=fgetc(t);
+            fclose(t);
+            remove("signin.test");
+            bootRequest=c=='p'?signinboot::Phone:c=='w'?signinboot::OnWii:signinboot::Choose;
+        }
+#endif
         // Older releases only replaced boot.dol. Repair their Homebrew listing
         // on first launch without waiting for another download.
         Byte installed[4];

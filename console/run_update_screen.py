@@ -89,6 +89,15 @@ Plan plan; int boots=0;
 int relaunches=0;
 void boot(const char *self=nullptr){if(self){assert(!strcmp(self,"sd:/apps/brawl-wii-check/boot.dol"));++relaunches;return;}assert(mode==14 && !plan.issue);++boots;}
 }
+namespace signinboot { enum : unsigned { Choose=1,Phone=2,OnWii=3 }; }
+namespace signin {   // signin.h: the sign-in screens, stubbed
+enum Screen { Choose, Keyboard, Pc, Done };
+const char* drive=nullptr; bool linked=false,result=false; int runs=0,signOuts=0; Screen last=Done;
+bool run(Screen s){++runs; last=s; if(result) linked=true; return result;}
+bool confirmSignOut(){++signOuts; linked=false; return true;}
+}
+unsigned bootRequest=0;
+void readAccount(const char*){}
 void findMedia(){
     ui::sources[0]=1; offerSd=mode==7; offerUsb=mode==13;
     if(mode==10 || mode==11) play.issue="loader.dol missing";
@@ -202,6 +211,32 @@ int main(){
         assert(!checkScreen(true,{},k!=4));
         assert(start::boots==prior+(k==0));
     }
+    // Sign in without a PC: with the account's drive known and no account, the home screen opens on Sign in,
+    // nothing starts by itself, and A opens the sign-in screens (signin::run).
+    signin::drive="sd"; held=0; memset(buttons,0,sizeof buttons);
+    int boots=start::boots;
+    assert(!run(14,1,1,1,true) && ui::nav.focus==ui::SignIn && start::boots==boots && !signin::runs);
+    assert(!run(14,A,1) && signin::runs==1 && signin::last==signin::Choose && !signin::linked && ui::nav.focus==ui::SignIn);
+    assert(!run(14,GA,1) && signin::runs==2);
+    assert(!run(14,D,A,1) && signin::runs==2 && start::boots==boots);           // Down leaves Sign in, A there is not a sign-in
+    signin::result=true;
+    assert(!run(14,A,1) && signin::runs==3 && signin::linked && ui::nav.focus==ui::Play && !ui::nav.enabled[ui::SignIn]);
+    // Signed in: Options > Account signs out (Play, Sources, Options; in Options up twice from the first row is Account).
+    assert(!sequence(14,{U,A,U,U,A}) && signin::signOuts==1 && !signin::linked && ui::nav.focus==ui::SignIn);
+    // Not signed in: Options > Account signs in (Sign in, Sources, Options from the top).
+    signin::result=false;
+    boots=start::boots;
+    assert(!sequence(14,{D,D,A,U,U,A}) && signin::runs==4 && signin::signOuts==1 && start::boots==boots);
+    // The game's request (signin_boot.h): straight into the screen it asked for, once.
+    bootRequest=signinboot::Phone;
+    assert(!run(14,1,1,1,true) && signin::runs==5 && signin::last==signin::Keyboard && !bootRequest);
+    bootRequest=signinboot::OnWii;
+    assert(!run(14,1,1,1,true) && signin::runs==6 && signin::last==signin::Keyboard);
+    signin::linked=true; bootRequest=signinboot::Phone;                         // already signed in: ignored
+    assert(!run(14,1,1,1,true) && signin::runs==6 && !bootRequest);
+    // Without the drive (Project+ not verified) no Sign in row and no Account option, as before.
+    signin::drive=nullptr; signin::linked=false;
+    assert(!run(14,1) && !ui::nav.enabled[ui::SignIn] && !ui::nav.enabled[ui::Account] && ui::nav.focus==ui::Play);
 }
 """
 parser=argparse.ArgumentParser(description=__doc__)

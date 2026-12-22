@@ -122,7 +122,26 @@ struct Transport {
             in->size = (unsigned)n;
             rx.publish();
         } else if (n != 0) ++dropped;
+        // Three opponents send and get three times as much: as long as there is something, up to three more of each.
+        for (unsigned more = 0; otherCount && p == Playing && more < 3; ++more) if (!oneMore(io)) break;
         return true;
+    }
+    template<class Backend> bool oneMore(Backend& io) {
+        bool any = false;
+        if (Packet* out = tx.front()) {
+            const int n = io.write(out->source.port ? out->source : peer, out->bytes, out->size);
+            out->source = {0, 0};
+            if (n < 0 || (unsigned)n != out->size) ++sendErrors;
+            tx.pop();
+            any = true;
+        }
+        if (Packet* in = rx.reserve()) {
+            const int n = io.read(in->source, in->bytes, MaxUdp + 1);
+            if (n > 0 && n <= MaxUdp && knows(in->source)) { in->size = (unsigned)n; rx.publish(); }
+            else if (n != 0) ++dropped;
+            any = any || n > 0;
+        }
+        return any;
     }
 };
 // Start only after Brawl networking is available. Join outside the frame loop.

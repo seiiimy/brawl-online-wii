@@ -35,6 +35,7 @@ jobs:
           python3 console/run_media.py /tmp/media
           g++ -std=c++17 console/test_repair.cpp -o /tmp/repair
           (cd "$(mktemp -d)" && /tmp/repair)
+          python3 console/run_signin.py
       - name: Fetch and verify pinned compiler
         env:
           GH_TOKEN: ${{ github.token }}
