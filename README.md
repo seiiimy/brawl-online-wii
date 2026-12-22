@@ -90,6 +90,10 @@ Necesitas: una Wii con **Homebrew Channel** e internet, tu **Super Smash Bros. B
 
 **Developers** Read [AGENTS.md](AGENTS.md). The shared release branch automatically publishes launcher and gameplay updates. Earlier status and manual release notes below are historical.
 
+## License
+
+Original code by Hero88go and Seimy is licensed under the [GNU GPL, version 3](LICENSE) or any later version. Third-party parts keep their own terms: see [THIRD_PARTY_NOTICES.md](THIRD_PARTY_NOTICES.md).
+
 ## Archivo de versiones anteriores
 
 # Brawl Online by sarahkittyy
