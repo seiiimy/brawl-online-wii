@@ -62,7 +62,7 @@ dol_calls.o online.o online_menu.o online_match.o match_hud.o room_css.o rel.o r
 room_bar.o: CXXFLAGS += -Oz -fno-builtin-memcmp -fno-builtin-bcmp
 # The rest that was still -O0 (2026-12-20): none of it is hot.
 button_art.o online_button.o final_smash.o stage_clock.o prediction.o inputs.o rollback.o play.o unpack.o bgm_start_delay.o costume_swapper.o: CXXFLAGS += -Oz -fno-builtin-memcmp -fno-builtin-bcmp
-menu.o live_log.o player.o diagnostics.o rb_load.o rb_test.o: CXXFLAGS += -Oz
+menu.o live_log.o player.o diagnostics.o gcadapter.o rb_load.o rb_test.o: CXXFLAGS += -Oz
 ifeq ($(WII_PLAYER),1)
 ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_AGE_TEST) $(WII_SPARSE_STRESS) $(WII_SPARSE_AUDIT) $(WII_CORRECTION_TEST) $(WII_PREDICT_TEST)),)
 $(error Player gameplay cannot include staging fixtures or scripted controls)
@@ -147,8 +147,11 @@ CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CHAT_BLOCK	:= chat_core.cpp chat_crypto.cpp chat_jobs.cpp chat_text.cpp chat_quick.cpp chat_thread.cpp chat_ui.cpp chat_demo.cpp json.cpp
 # Rooms too (../PPOnlineRooms, wii/rooms_api.h), with the session of 3 and 4 players (mesh*.cpp).
 ROOMS_BLOCK	:= rooms.cpp net_game.cpp set_play.cpp set_steps.cpp rules.cpp game_ticket.cpp mmlink.cpp mesh.cpp mesh_room.cpp mesh_game.cpp
+# The PC launcher's skins need its files and Dolphin's memory; the random filter (15 KB) has no room on a console.
+# skins.h and random_filter.h have a console's answers.
+PC_ONLY		:=	$(if $(filter 1,$(WII_NATIVE)),skins.cpp random_filter.cpp filter_view.cpp)
 # prediction.cpp is the plugin's too: the 1v1 guesses with it, the mesh in the block with its own copy.
-CPPFILES	:=	$(filter-out $(CHAT_BLOCK) $(ROOMS_BLOCK),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
+CPPFILES	:=	$(filter-out $(CHAT_BLOCK) $(ROOMS_BLOCK) $(PC_ONLY),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
 sFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
 SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))
 BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
@@ -286,6 +289,8 @@ potato.o: CXXFLAGS += -Oz
 local_aspect.o: CXXFLAGS += -Oz
 # Gecko Codes (2026-11-28 screen shake, 11-30 red flash on a missed L-cancel): the same.
 screen_shake.o red_flash.o: CXXFLAGS += -Oz
+# Per-port random character filter on the CSS: the same.
+random_filter.o filter_view.o: CXXFLAGS += -Oz
 # The build's own tables and layout (2026-11-14): -Oz from the start, for heap room.
 build.o layout.o: CXXFLAGS += -Oz
 # What only some kinds of build have (source/variant, include/variant.h; 2026-11-17): the same.

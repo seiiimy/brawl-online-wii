@@ -40,6 +40,17 @@ static bool routeUsbLog(unsigned char *dol,size_t length) {
     memcpy(dol+offset,to,sizeof to);
     return true;
 }
+// Project+'s loader opens /dev/usb/hid as its USB library starts, never uses it, and with a disc leaves it open, with
+// a request out, when it starts Brawl. IOS then refuses the game's own (a Wii U's GameCube adapter, wii/gcadapter.cpp),
+// and an answer to the old request would go to memory that is the game's by now. A name IOS does not have: the
+// library goes on without it, as on an IOS that has none. USB drives are on /dev/usb/ven and /dev/usb2.
+static bool leaveControllers(unsigned char *dol,size_t length) {
+    constexpr unsigned offset=0x80d12180u-0x80cc4100u+0x1c4200u;
+    static const char name[]="/dev/usb/hid";
+    if(length<offset+sizeof name || memcmp(dol+offset,name,sizeof name)) return false;
+    dol[offset+sizeof name-2]='-';
+    return true;
+}
 static bool reloadOk(int before,int result,int after) {
     return before>0 && before<=255 && result>=0 && after==before;
 }
@@ -296,6 +307,7 @@ static void boot(const char *self=nullptr) {
         plan.issue="Unexpected USB debug path. Start stopped.";
         return;
     }
+    if(!self) leaveControllers(execute,size_t(size));   // (another loader: no adapter in the game, nothing else)
     DCFlushRange(execute,size);
     struct __argv *a=(struct __argv*)args;
     memset(a,0,sizeof *a);
@@ -329,6 +341,9 @@ static void boot(const char *self=nullptr) {
     __io_wiisd.shutdown();
     __io_usbstorage.shutdown();
     mark("05   Closing controllers");
+#ifndef START_HOST_TEST
+    bo_gca_stop();
+#endif
     WPAD_Flush(0);
     WPAD_Disconnect(0);
     WPAD_Shutdown();
