@@ -193,6 +193,27 @@ assets with console/ui_assets.ps1 before running console/build.sh. Package
 companion/logo.png at the root alongside game.bwg and the combined notices.
 Use the console build directory for signed checker assets as before.
 
+## Game 13 and launcher v53: Wii U GameCube adapter, PC 0.2.65
+
+GameCube controllers on the Wii U's USB adapter (WUP-028) work in the launcher and in the game, up to four with
+rumble. The game's own PADRead is followed by the adapter's ports where the console has no controller, so Brawl,
+Project+'s codes and online play see an ordinary GameCube controller (wii/gcadapter.cpp). Its thread sleeps in IOS
+until a USB controller comes or goes: a console without an adapter spends nothing on it. Both USB controller
+interfaces are supported: version 5 (IOS 58) and version 4 (older IOS, some cIOS).
+
+Project+'s loader opens /dev/usb/hid, never uses it and leaves it open when it starts a disc. The launcher changes
+that name in the loader it has loaded, in memory only, so the game finds the interface free. The file on the card
+stays as it is. The adapter in the game therefore needs launcher v53 as well as Game 13.
+
+Game 13 follows PC 0.2.65 (7d1caa71). Not on a console: the PC launcher's skins (they need its files and
+Dolphin's memory) and the random character filter (15 KB; RANDOM draws from everyone, as on a PC without a filter).
+The plugin asks for 591,972 bytes of the Network heap; the adapter's 8 KB are in the Sound heap.
+
+Tested in Dolphin against the official PC 0.2.65 client on a private server: Direct and Unranked, eight games, and a
+best-of-3 room set, every confirmed frame compared, 0 different. With an emulated adapter as the only controller: the
+launcher's menus, starting Brawl, its menus and a two-player match with rumble, on both USB interfaces.
+Not tested with a real adapter or on a real Wii U.
+
 ## Maintainers
 
 Each launch checks the paired PC before you open Project+. There is no

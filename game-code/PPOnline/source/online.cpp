@@ -57,8 +57,13 @@ namespace wii { void gameTick(unsigned); void installUnpack(CoreApi*); }
 #include "online_menu.h"
 #include "netmenu.h"
 #include "ppom.h"
+#include "random_filter.h"
+#ifdef WII_PLAYER
+#include "wii/gcadapter.h"
+#endif
 #include "sss_cursors.h"
 #include "sss_strike_hint.h"
+#include "skins.h"
 #include "sss_portraits.h"
 #include "stage_legal.h"
 
@@ -242,6 +247,7 @@ namespace Online {
 #else
 #ifdef WII_PLAYER
         wii::diagnosticTick(ms);
+        wii::gca::tick();
         if(Online::inScene("muMenuMain")) wii::roomsCode::load();
         wii::playerTick(ms);
         wii::roomsCode::tick(ms);
@@ -260,6 +266,7 @@ namespace Online {
         wii::roomsCode::publish(ms);
 #endif
 #endif
+        RandomFilter::tick();
         OnlineMenu::tick();
         StageLegal::tick();
         SssPortraits::tick();
@@ -326,6 +333,9 @@ namespace Online {
 
     static void motor(int pad, u32 command)
     {
+#ifdef WII_PLAYER
+        if (pad >= 0 && pad < 4) wii::gca::rumble(pad, command == 1);
+#endif
         if (pad >= 0 && pad < 4) s_origPadControlMotor(pad, command);
         else if (pad >= 4 && pad < 8) s_origWpadControlMotor(pad - 4, command);
     }
@@ -340,6 +350,18 @@ namespace Online {
     }
 
     static void hkPadControlMotor(int chan, u32 command) { routeMotor(chan, command); }
+#ifdef WII_PLAYER
+    // PADRead(PADStatus[4]) 0x80215FC4, called once a pass by gfPadSystem::updateLowGC: a port without a
+    // controller takes the one in that port of a Wii U's GameCube adapter (wii/gcadapter.cpp), before the
+    // game and P+'s codes (light presses, layouts) see it. So it is a GameCube controller to everything.
+    typedef u32 (*PadReadFn)(wii::gca::PadStatus*);
+    static PadReadFn s_origPadRead = NULL;
+    static u32 hkPadRead(wii::gca::PadStatus* status)
+    {
+        const u32 motors = s_origPadRead(status);
+        return motors | wii::gca::fill(status);
+    }
+#endif
     static void hkWpadControlMotor(int chan, u32 command) { routeMotor(chan + 4, command); }
 
     void setRumblePorts(bool mapped, u8 from, u8 to)
@@ -521,10 +543,17 @@ namespace Online {
         api->syReplaceFunc(0x8002AB00, reinterpret_cast<void*>(hkStopMotorH), (void**)&s_origStopMotorH);
         api->syReplaceFunc(0x802162A4, reinterpret_cast<void*>(hkPadControlMotor), (void**)&s_origPadControlMotor);
         api->syReplaceFunc(0x8021A558, reinterpret_cast<void*>(hkWpadControlMotor), (void**)&s_origWpadControlMotor);
+#ifdef WII_PLAYER
+        if (*(volatile u32*)0x80215FC4 == 0x9421FFB0 && *(volatile u32*)0x80029598 == 0x481ECA2D)
+            api->syReplaceFunc(0x80215FC4, reinterpret_cast<void*>(hkPadRead), (void**)&s_origPadRead);
+        // (another build of the game: no adapter)
+#endif
         NetMenu::install(api);
         OnlineMenu::install(api);
+        RandomFilter::install(api);
         StageLegal::install(api);
         SssPortraits::install(api);
+        Skins::install(api);
         AnyoneMenu::install(api);
         BootMenu::install(api);
         LocalAspect::install(api);

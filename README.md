@@ -11,6 +11,7 @@ Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, 2v2
 - A Wii with the **Homebrew Channel**, connected to the internet.
 - Your **US copy of Super Smash Bros. Brawl**: the disc, or a backup on a USB drive.
 - A Windows PC for the one-time setup.
+- On a **Wii U**: use its Wii mode with the Homebrew Channel. GameCube controllers work through the Wii U GameCube adapter, with both of its USB plugs in (new, tested with an emulated adapter so far).
 - A **Brawl Online account** if you want to play online (make one in Brawl Online on PC). You can sign in on the Wii itself.
 
 ## Install: pick ONE of the two ways

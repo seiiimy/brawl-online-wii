@@ -395,7 +395,7 @@ static bool keyboardReady=false;
 static void enterKeyboard() {
     screen=Keyboard; layer=0; keyRow=1; keyCol=0; fieldIndex=typedEmail[0]?1:0;
     status=drive?"Brawl Online account email and password.":"Check Project+ on the USB or SD first."; statusBad=!drive;
-    if(!keyboardReady) keyboardReady=KEYBOARD_Init(nullptr)>=0;   // a USB keyboard works too; it stays for the session
+    if(!keyboardReady && !bo_gca_open()) keyboardReady=KEYBOARD_Init(nullptr)>=0;   // a USB keyboard works too; it stays for the session
     WPAD_SetDataFormat(WPAD_CHAN_0,WPAD_FMT_BTNS_ACC_IR);
     WPAD_SetVRes(WPAD_CHAN_0,640,480);
 }

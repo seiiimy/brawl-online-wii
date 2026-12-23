@@ -8,6 +8,7 @@
 #include <unistd.h>
 #include <fcntl.h>
 #include <malloc.h>
+#include "gc_pads.h"
 #include "media.h"
 #include "load_method.h"
 #include "bench.h"
@@ -1064,6 +1065,7 @@ int main(int argc,char **argv) {
         ui::consent=readExact("reports.opt",consent,4) && !memcmp(consent,"YES1",4);
     }
     WPAD_Init();
+    bo_gca_start();   // GameCube controllers on a Wii U adapter (after the drives and the Wii Remote: libogc has USB up)
     auto* fixture=new bench::Fixture;
     if(!fixture) { ui::draw("Low memory. Restart your Wii.",true); return 1; }
     ui::draw("Testing rollback timing...");
@@ -1073,6 +1075,7 @@ int main(int argc,char **argv) {
         m.count,m.failures,unsigned(ticks_to_microsecs(m.loadPeak)));
     bool first=true;
     while(checkScreen(sd,m,first)) first=false;
+    bo_gca_stop();
     // Release both volumes scanned by fatInitDefault before returning to Homebrew.
     if(mounted) {
         chdir("sd:/");
