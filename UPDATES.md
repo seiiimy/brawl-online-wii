@@ -214,6 +214,17 @@ best-of-3 room set, every confirmed frame compared, 0 different. With an emulate
 launcher's menus, starting Brawl, its menus and a two-player match with rumble, on both USB interfaces.
 Not tested with a real adapter or on a real Wii U.
 
+## Game 14 and launcher v54: PC 0.2.74
+
+Game 14 follows PC 0.2.74 (7ba262c1) and has the random character filter: hold the coin over a character and tap L.
+A console plays Project+ alone, so the parts for REX, Raturdays and Brawl Minus are off, which pays for it: the plugin
+asks for 587,060 bytes. Not on a console: the skins of other players and the launcher's added vBrawl songs.
+
+Launcher v54: on the sign-in keyboard, A on a GameCube controller always types. With a Wii Remote pointing at the
+screen it was taken as a click at the pointer.
+
+Following the next PC version: tools/follow-pc. State and what is left: HANDOFF-GAME14.md.
+
 ## Maintainers
 
 Each launch checks the paired PC before you open Project+. There is no

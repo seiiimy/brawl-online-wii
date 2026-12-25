@@ -68,6 +68,8 @@ ifneq ($(filter 1,$(WII_STAGING) $(WII_TRAINING_TEST) $(WII_HAND_TEST) $(WII_GC_
 $(error Player gameplay cannot include staging fixtures or scripted controls)
 endif
 CXXFLAGS += -DWII_PLAYER=1
+# A console plays Project+ alone: without the parts for REX, Raturdays, Brawl Minus and the like (include/variant.h).
+CXXFLAGS += -DPPON_OLD_STAGE_SELECT=0 -DPPON_MOVED_ROSTER=0 -DPPON_MODELS_BY_NAME=0 -DPPON_WORD_BUTTONS=0 -DPPON_RESTORE_ONLINE=0 -DPPON_REBUILD_RULES=0 -DPPON_OTHER_FONTS=0
 ifeq ($(WII_CHAT_DEMO),1)
 CXXFLAGS += -DWII_CHAT_DEMO=1
 endif
@@ -147,9 +149,9 @@ CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
 CHAT_BLOCK	:= chat_core.cpp chat_crypto.cpp chat_jobs.cpp chat_text.cpp chat_quick.cpp chat_thread.cpp chat_ui.cpp chat_demo.cpp json.cpp
 # Rooms too (../PPOnlineRooms, wii/rooms_api.h), with the session of 3 and 4 players (mesh*.cpp).
 ROOMS_BLOCK	:= rooms.cpp net_game.cpp set_play.cpp set_steps.cpp rules.cpp game_ticket.cpp mmlink.cpp mesh.cpp mesh_room.cpp mesh_game.cpp
-# The PC launcher's skins need its files and Dolphin's memory; the random filter (15 KB) has no room on a console.
-# skins.h and random_filter.h have a console's answers.
-PC_ONLY		:=	$(if $(filter 1,$(WII_NATIVE)),skins.cpp random_filter.cpp filter_view.cpp)
+# The PC launcher's skins need its files and Dolphin's memory; its added songs are vBrawl's.
+# skins.h and own_songs.h have a console's answers.
+PC_ONLY		:=	$(if $(filter 1,$(WII_NATIVE)),skins.cpp own_songs.cpp)
 # prediction.cpp is the plugin's too: the 1v1 guesses with it, the mesh in the block with its own copy.
 CPPFILES	:=	$(filter-out $(CHAT_BLOCK) $(ROOMS_BLOCK) $(PC_ONLY),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
 sFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))

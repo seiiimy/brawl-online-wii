@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index f6b4f68..4a297dc 100644
+index f6b4f68..4268c04 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -38,7 +38,7 @@ index f6b4f68..4a297dc 100644
  
  #---------------------------------------------------------------------------------
  # options for code generation
-@@ -37,6 +56,73 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
+@@ -37,6 +56,75 @@ CCFLAGS		:= -target powerpc-gekko-ibm-kuribo-eabi -fuse-ld=lld \
  # No -mlongcall (until 2026-11-03): calls inside the plugin are plain `bl`, the game's functions
  # called by name go through source/dol_calls.cpp's stubs (about 18 KB less).
  CXXFLAGS	:= $(CCFLAGS)
@@ -54,6 +54,8 @@ index f6b4f68..4a297dc 100644
 +$(error Player gameplay cannot include staging fixtures or scripted controls)
 +endif
 +CXXFLAGS += -DWII_PLAYER=1
++# A console plays Project+ alone: without the parts for REX, Raturdays, Brawl Minus and the like (include/variant.h).
++CXXFLAGS += -DPPON_OLD_STAGE_SELECT=0 -DPPON_MOVED_ROSTER=0 -DPPON_MODELS_BY_NAME=0 -DPPON_WORD_BUTTONS=0 -DPPON_RESTORE_ONLINE=0 -DPPON_REBUILD_RULES=0 -DPPON_OTHER_FONTS=0
 +ifeq ($(WII_CHAT_DEMO),1)
 +CXXFLAGS += -DWII_CHAT_DEMO=1
 +endif
@@ -112,7 +114,7 @@ index f6b4f68..4a297dc 100644
  LDFLAGS		:= -T $(TOPDIR)/test.ld --unresolved-symbols=ignore-all -e _prolog -r
  
  #---------------------------------------------------------------------------------
-@@ -57,7 +143,15 @@ export DEPSDIR	:=	$(CURDIR)/$(BUILD)
+@@ -57,7 +145,15 @@ export DEPSDIR	:=	$(CURDIR)/$(BUILD)
  # automatically build a list of object files for our project
  #---------------------------------------------------------------------------------
  CFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.c)))
@@ -121,15 +123,15 @@ index f6b4f68..4a297dc 100644
 +CHAT_BLOCK	:= chat_core.cpp chat_crypto.cpp chat_jobs.cpp chat_text.cpp chat_quick.cpp chat_thread.cpp chat_ui.cpp chat_demo.cpp json.cpp
 +# Rooms too (../PPOnlineRooms, wii/rooms_api.h), with the session of 3 and 4 players (mesh*.cpp).
 +ROOMS_BLOCK	:= rooms.cpp net_game.cpp set_play.cpp set_steps.cpp rules.cpp game_ticket.cpp mmlink.cpp mesh.cpp mesh_room.cpp mesh_game.cpp
-+# The PC launcher's skins need its files and Dolphin's memory; the random filter (15 KB) has no room on a console.
-+# skins.h and random_filter.h have a console's answers.
-+PC_ONLY		:=	$(if $(filter 1,$(WII_NATIVE)),skins.cpp random_filter.cpp filter_view.cpp)
++# The PC launcher's skins need its files and Dolphin's memory; its added songs are vBrawl's.
++# skins.h and own_songs.h have a console's answers.
++PC_ONLY		:=	$(if $(filter 1,$(WII_NATIVE)),skins.cpp own_songs.cpp)
 +# prediction.cpp is the plugin's too: the 1v1 guesses with it, the mesh in the block with its own copy.
 +CPPFILES	:=	$(filter-out $(CHAT_BLOCK) $(ROOMS_BLOCK) $(PC_ONLY),$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.cpp))))
  sFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.s)))
  SFILES		:=	$(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.S)))
  BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
-@@ -67,7 +161,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
+@@ -67,7 +163,7 @@ BINFILES	:=	$(foreach dir,$(DATA),$(notdir $(wildcard $(dir)/*.*)))
  #---------------------------------------------------------------------------------
  
  export OFILES_BIN	:=	$(addsuffix .o,$(BINFILES))
@@ -138,7 +140,7 @@ index f6b4f68..4a297dc 100644
  export OFILES := $(OFILES_BIN) $(OFILES_SOURCES)
  
  export HFILES := $(addsuffix .h,$(subst .,_,$(BINFILES)))
-@@ -77,7 +171,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
+@@ -77,7 +173,7 @@ export LDFILES		:= $(foreach dir,$(SOURCES),$(notdir $(wildcard $(dir)/*.ld)))
  export MAPFILE		:= $(LIB)/BrawlHeaders/RSBE01.lst $(CURDIR)/EXTRA.lst
  # The game's functions called by name, each through its stub (source/dol_calls.cpp, a `DOL(name)`
  # a line), and their entries in MAPFILE again as __dol_<name>, the stubs' targets.
@@ -147,7 +149,7 @@ index f6b4f68..4a297dc 100644
  export DOL_MAP		:= $(CURDIR)/$(BUILD)/dol_calls.lst
  export LCF			:= $(TOPDIR)/rel.lcf
  
-@@ -134,6 +228,13 @@ $(OFILES_SOURCES) : $(HFILES)
+@@ -134,6 +230,13 @@ $(OFILES_SOURCES) : $(HFILES)
  # were compiled with. One compiled before -mlongcall (2026-10-10) kept a relative branch to
  # the DOL's sscanf out of the plugin (Syringe::Version in rel.cpp), which cannot reach MEM2;
  # a link-time -mattr does not change that (each function carries its own target features).
@@ -187,49 +189,41 @@ index 7610332..47806c1 100644
  
      // Rumble (online.cpp, PADControlMotor and WPADControlMotor): mapped, only pad `from`'s
      // rumble (the local player's port's pad in the match: GameCube 0-3, Wii Remote 4-7) reaches a
+diff --git a/game-code/PPOnline/include/own_songs.h b/game-code/PPOnline/include/own_songs.h
+index cce5163..9b5b610 100644
+--- a/game-code/PPOnline/include/own_songs.h
++++ b/game-code/PPOnline/include/own_songs.h
+@@ -5,5 +5,9 @@
+ // The songs a player added in the launcher's Music tab, on a build that plays only the disc's songs
+ // (vBrawl): own_songs.cpp.
+ namespace OwnSongs {
++#ifdef WII_PLAYER
++    inline void install(CoreApi*) {}   // vBrawl only; a console plays Project+
++#else
+     void install(CoreApi* api);
++#endif
+ }
 diff --git a/game-code/PPOnline/include/ppom.h b/game-code/PPOnline/include/ppom.h
-index c6f1634..ab5beed 100644
+index 6b1b3ce..1739c81 100644
 --- a/game-code/PPOnline/include/ppom.h
 +++ b/game-code/PPOnline/include/ppom.h
-@@ -1100,7 +1100,9 @@ namespace PPOM {
+@@ -1114,7 +1114,11 @@ namespace PPOM {
          Debug debug;
          Build build;
          Layout layout;
 +#ifndef WII_PLAYER
          Skins skins;
++#else
++        struct { u8 ownSlot, looks[SESSION_PLAYERS], _pad[3]; } skins;   // never set: a console has none
 +#endif
      };
  
      // The lock-in (LOCAL): write it and bump its sequence.
-diff --git a/game-code/PPOnline/include/random_filter.h b/game-code/PPOnline/include/random_filter.h
-index 6415261..9b7697e 100644
---- a/game-code/PPOnline/include/random_filter.h
-+++ b/game-code/PPOnline/include/random_filter.h
-@@ -27,6 +27,14 @@
- // consumes L, the press is stripped from gfPadSystem before OnlineMenu::tick runs so a room host
- // editing their pool does not also toggle Public/Private.
- namespace RandomFilter {
-+#ifdef WII_PLAYER
-+    // No room for it on a console: RANDOM draws from the whole roster, as on the PC without a filter.
-+    inline void install(CoreApi*) {}
-+    inline void tick() {}
-+    inline bool hasPool(int) { return false; }
-+    inline int roll(int) { return Build::randomCss(); }
-+}
-+#else
-     const int PADS = PPOM::CSS_PADS;
-     const int MASK_BYTES = Build::CSS_IDS / 8;   // 256 CSS slot ids -> 32 bytes per pad
- 
-@@ -45,3 +53,4 @@ namespace RandomFilter {
- }
- 
- extern "C" RandomFilter::State g_randomFilter;
-+#endif
 diff --git a/game-code/PPOnline/include/skins.h b/game-code/PPOnline/include/skins.h
-index bd00729..78f98d3 100644
+index 5316c64..a1607c6 100644
 --- a/game-code/PPOnline/include/skins.h
 +++ b/game-code/PPOnline/include/skins.h
-@@ -4,6 +4,14 @@
+@@ -4,6 +4,16 @@
  
  // The player's own skins in online matches (docs/design/skins-library.md §8; PPOM SKINS in ppom.h).
  namespace Skins {
@@ -237,6 +231,8 @@ index bd00729..78f98d3 100644
 +    // A console has none (the PC launcher makes them): the PC's answers with an empty map.
 +    inline int lockCostume(u8, int slot) { return slot >= 0 && slot < 0x20 ? slot : 0; }
 +    inline void takeOwn(bool) {}
++    inline bool portTagName(int, u16*) { return false; }
++    inline u8 panelCostume(int, u8 costume) { return costume; }
 +    inline bool tagName(u16*) { return false; }
 +    inline void setPictures(int, u8, const u16*) {}
 +    inline void install(CoreApi*) {}
@@ -244,7 +240,7 @@ index bd00729..78f98d3 100644
      // The costume the lock-in carries for this machine's CSS slot `slot` of `kind`: the stock
      // slot an extra slot stands in for (its skin noted for the next lock-in, takeOwn), else the
      // slot itself (0 past the stock list, as before).
-@@ -19,4 +27,5 @@ namespace Skins {
+@@ -25,4 +35,5 @@ namespace Skins {
      // portrait and stock icons (skins.cpp).
      void setPictures(int port, u8 kind, const u16* name);
      void install(CoreApi* api);
@@ -5164,7 +5160,7 @@ index 0000000..43a8f7e
 +};
 +}
 diff --git a/game-code/PPOnline/source/anyone_menu.cpp b/game-code/PPOnline/source/anyone_menu.cpp
-index d0c218b..04a16da 100644
+index c2a4c8a..66bd8ad 100644
 --- a/game-code/PPOnline/source/anyone_menu.cpp
 +++ b/game-code/PPOnline/source/anyone_menu.cpp
 @@ -28,7 +28,7 @@ extern "C" {
@@ -5190,7 +5186,7 @@ index 4d2157d..5b045e4 100644
      // gfSceneManager (0x805A0060) +0x10: the current sequence; its first word is its name.
      static const char* currentSequence()
 diff --git a/game-code/PPOnline/source/build.cpp b/game-code/PPOnline/source/build.cpp
-index 36972e1..9fca3df 100644
+index a02b93c..5567778 100644
 --- a/game-code/PPOnline/source/build.cpp
 +++ b/game-code/PPOnline/source/build.cpp
 @@ -23,7 +23,7 @@
@@ -5241,7 +5237,7 @@ index e46f201..04be5ce 100644
      // The entry whose fighter (any instance: Zelda/Sheik, the Trainer's Pokémon) this is, or NULL.
      // g_ftEntryManager's list (0x80624780 {entries, count}) has 9 entries in a 2-player Versus.
 diff --git a/game-code/PPOnline/source/labels.cpp b/game-code/PPOnline/source/labels.cpp
-index bfae751..f59e644 100644
+index 1ba20cb..cacf173 100644
 --- a/game-code/PPOnline/source/labels.cpp
 +++ b/game-code/PPOnline/source/labels.cpp
 @@ -30,7 +30,7 @@
@@ -5254,7 +5250,7 @@ index bfae751..f59e644 100644
      struct Font {
          u8* rfnt;
 diff --git a/game-code/PPOnline/source/match_hud.cpp b/game-code/PPOnline/source/match_hud.cpp
-index c37d6db..7ff5f7a 100644
+index 7012704..afc0871 100644
 --- a/game-code/PPOnline/source/match_hud.cpp
 +++ b/game-code/PPOnline/source/match_hud.cpp
 @@ -38,6 +38,9 @@ extern "C" {
@@ -5276,7 +5272,7 @@ index c37d6db..7ff5f7a 100644
  
      static float aspectX()
      {
-@@ -839,12 +842,23 @@ namespace MatchHud {
+@@ -841,12 +844,23 @@ namespace MatchHud {
          OnlineMenu::pingPopupDrawn();
      }
  
@@ -5437,7 +5433,7 @@ index b5d3b85..f462ab3 100644
          api->sySimpleHook(0x8014B5FC, reinterpret_cast<void*>(setToLoggedIn2));
          api->sySimpleHook(0x80033b48, reinterpret_cast<void*>(disableMiiRender));
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 23b169b..05d2d5e 100644
+index 00fae2d..7e8236d 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
 @@ -12,6 +12,35 @@
@@ -5476,7 +5472,7 @@ index 23b169b..05d2d5e 100644
  #include <gf/gf_scene.h>
  #include <memory.h>
  #include <mu/mu_msg.h>
-@@ -29,6 +58,9 @@
+@@ -30,6 +59,9 @@
  #include "netmenu.h"
  #include "ppom.h"
  #include "random_filter.h"
@@ -5486,7 +5482,7 @@ index 23b169b..05d2d5e 100644
  #include "sss_cursors.h"
  #include "sss_strike_hint.h"
  #include "skins.h"
-@@ -146,6 +178,18 @@ namespace Online {
+@@ -147,6 +179,18 @@ namespace Online {
              // A NULL msbin means "the MuMsg's own data" (MuMsg::setMsgData).
              const void* data = msbin ? msbin : self->m_msgData;
              const char* text = Text::overrideFor(self, window, line, data, lr);
@@ -5505,7 +5501,7 @@ index 23b169b..05d2d5e 100644
              if (text) {
                  dbg.overrides++;
                  Text::printStyled(self, window, data, line, text);
-@@ -187,6 +231,41 @@ namespace Online {
+@@ -188,6 +232,41 @@ namespace Online {
          useOwnTracklists();
          Build::soloPokemonModules();
          Build::publish();
@@ -5547,7 +5543,7 @@ index 23b169b..05d2d5e 100644
          RandomFilter::tick();
          OnlineMenu::tick();
          StageLegal::tick();
-@@ -254,6 +333,9 @@ namespace Online {
+@@ -255,6 +334,9 @@ namespace Online {
  
      static void motor(int pad, u32 command)
      {
@@ -5557,7 +5553,7 @@ index 23b169b..05d2d5e 100644
          if (pad >= 0 && pad < 4) s_origPadControlMotor(pad, command);
          else if (pad >= 4 && pad < 8) s_origWpadControlMotor(pad - 4, command);
      }
-@@ -268,6 +350,18 @@ namespace Online {
+@@ -269,6 +351,18 @@ namespace Online {
      }
  
      static void hkPadControlMotor(int chan, u32 command) { routeMotor(chan, command); }
@@ -5576,7 +5572,7 @@ index 23b169b..05d2d5e 100644
      static void hkWpadControlMotor(int chan, u32 command) { routeMotor(chan + 4, command); }
  
      void setRumblePorts(bool mapped, u8 from, u8 to)
-@@ -304,8 +398,139 @@ namespace Online {
+@@ -305,8 +399,139 @@ namespace Online {
          return m;
      }
  
@@ -5716,7 +5712,7 @@ index 23b169b..05d2d5e 100644
          PPOM::g_block.debug.cfg = PPOM::CFG_TEXT | PPOM::CFG_WIFI_HOOKS | PPOM::CFG_LOG;
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
-@@ -318,6 +543,11 @@ namespace Online {
+@@ -319,6 +544,11 @@ namespace Online {
          api->syReplaceFunc(0x8002AB00, reinterpret_cast<void*>(hkStopMotorH), (void**)&s_origStopMotorH);
          api->syReplaceFunc(0x802162A4, reinterpret_cast<void*>(hkPadControlMotor), (void**)&s_origPadControlMotor);
          api->syReplaceFunc(0x8021A558, reinterpret_cast<void*>(hkWpadControlMotor), (void**)&s_origWpadControlMotor);
@@ -5742,7 +5738,7 @@ index 25eaee1..29b092c 100644
      static const int ONLINE = 2;           // muProcTop's buttons: VERSUS, SOLO, ONLINE, VAULT, OPTIONS, DATA
      static const u16 MARK = 0x0ABC;        // the label's first texel once ours (RGB5A3: alpha 0)
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 935f3ac..9e4795d 100644
+index 7b18ea0..0b0835e 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -50,9 +50,17 @@ extern "C" {
@@ -5800,7 +5796,7 @@ index 935f3ac..9e4795d 100644
      static bool s_restore = false;  // this match plays a desynced game again (SESSION restore)
  
      // Each port's controls for this match (SESSION's port values, kept at the setup: SESSION is
-@@ -741,6 +778,9 @@ namespace OnlineMatch {
+@@ -795,6 +832,9 @@ namespace OnlineMatch {
          }
          PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                            ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
@@ -5810,7 +5806,7 @@ index 935f3ac..9e4795d 100644
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -895,6 +935,20 @@ namespace OnlineMatch {
+@@ -949,6 +989,20 @@ namespace OnlineMatch {
              s_pickedAsl = picked ? s_sssAsl : 0;
          }
          s_sssAsl = 0;
@@ -5831,7 +5827,7 @@ index 935f3ac..9e4795d 100644
          backToCss(seq);
          return 1;
      }
-@@ -933,6 +987,17 @@ namespace OnlineMatch {
+@@ -987,6 +1041,17 @@ namespace OnlineMatch {
          for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
              if ((s_matchQuitPorts >> p) & 1) quitter = p;
          }
@@ -5848,8 +5844,8 @@ index 935f3ac..9e4795d 100644
 +#endif
          if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
          else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
-         backToCss(seq);
-@@ -1051,6 +1116,25 @@ namespace OnlineMatch {
+         // (a replay's next game would only turn it back)
+@@ -1107,6 +1172,25 @@ namespace OnlineMatch {
      //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
      // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
      // fighter tables before this one builds its own is never read as "out".
@@ -5875,7 +5871,7 @@ index 935f3ac..9e4795d 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -1084,6 +1168,73 @@ namespace OnlineMatch {
+@@ -1140,6 +1224,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -5949,7 +5945,7 @@ index 935f3ac..9e4795d 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1280,6 +1431,48 @@ namespace OnlineMatch {
+@@ -1336,6 +1487,48 @@ namespace OnlineMatch {
          return g_onlineCss && g_onlineMatchGame && PPOM::g_block.session.mode == PPOM::MODE_PAIR;
      }
  
@@ -5998,7 +5994,7 @@ index 935f3ac..9e4795d 100644
      // In a match (scMelee), every frame, also in resimulated frames: nothing here may depend on
      // anything that differs between the machines while the match runs under rollback. LOCAL's
      // `disconnected` only changes once Dolphin has ended the rollback session.
-@@ -1289,6 +1482,24 @@ namespace OnlineMatch {
+@@ -1345,6 +1538,24 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -6023,7 +6019,7 @@ index 935f3ac..9e4795d 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1296,10 +1507,19 @@ namespace OnlineMatch {
+@@ -1352,10 +1563,19 @@ namespace OnlineMatch {
          const u8 mePort = OnlineMenu::nobodyPlaysHere() ? 0xFF : me.localPort;
          Online::setRumblePorts(g_onlineCss && g_onlineMatchGame, mePort < 4 ? s_portPad[mePort] : 0xFF,
                                 me.lockPad);
@@ -6043,7 +6039,23 @@ index 935f3ac..9e4795d 100644
          if ((g_onlineCss && g_onlineMatchGame) || (dbg.cfg & PPOM::CFG_TEST_GONE)) tickPlayers();
          if (pairRoom()) TrainingRoom::pairSandbag(*(u32*)GAME_FRAME);
          // This player quit a 3-4 player match (pponline_pauseResult) and Dolphin has ended the
-@@ -2044,8 +2264,64 @@ namespace OnlineMatch {
+@@ -1632,6 +1852,7 @@ namespace OnlineMatch {
+             "bctr\n\t");
+     }
+ 
++#ifndef WII_NATIVE   // (Brawl Minus alone)
+     // ---- Colour clash on a build without Brawl's shades ----
+     // A fighter's start draws its shade (gmPlayerInitData +0x0A) as its colour blend module's sub
+     // colour: 0x80834138 gets it, 0x80834144 skips it for -1, vtable +0x48 sets it from the table
+@@ -1668,6 +1889,7 @@ namespace OnlineMatch {
+             "mtctr 12\n\t"
+             "bctr\n\t");
+     }
++#endif
+ 
+     // ---- No snapshot online ----
+     // Z on the pause screen takes Brawl's snapshot (bug report #53, 2026-10-18: CISS#598
+@@ -2137,8 +2359,64 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -6108,8 +6120,17 @@ index 935f3ac..9e4795d 100644
          api->syReplaceFuncRel(0x002466C0, reinterpret_cast<void*>(hkReadyGoProcess),
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
+@@ -2155,6 +2433,8 @@ namespace OnlineMatch {
+         api->syReplaceFunc(0x8005033C, reinterpret_cast<void*>(hkMatchPlayers), (void**)&s_origMatchPlayers);
+         api->sySimpleHook(0x800F16DC, reinterpret_cast<void*>(hookSnapshot));
+         api->sySimpleHookRel(0x00256EF0, reinterpret_cast<void*>(hookPauseResult), 27 /* SORA_MELEE */);
++#ifndef WII_NATIVE
+         api->sySimpleHookRel(0x00129760, reinterpret_cast<void*>(hookFighterShade), 27 /* SORA_MELEE */);
++#endif
+     }
+ }
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
-index 8fc591c..99c1b91 100644
+index af82c0c..dba8061 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
 @@ -19,6 +19,9 @@
@@ -6122,7 +6143,17 @@ index 8fc591c..99c1b91 100644
  #include "netmenu.h"
  #include "room_play.h"
  #include "special_box.h"
-@@ -261,7 +264,7 @@ namespace OnlineMenu {
+@@ -58,7 +61,9 @@ extern "C" {
+     u8 g_cssTeamColours = 0;
+     u8 g_cssTeamStep = 0;
+     // SKINS panels (cssCostumeTaken): the CSS slots of the other panels that show a skin.
++#ifndef WII_NATIVE
+     const u8* g_cssSkinPanels = PPOM::g_block.skins.panels;
++#endif
+     // Tests (harness, through PPOnlineMain.map): Ranked's ping check popup (tickPingPopup).
+     struct PingPopupDebug {
+         u32 shown;      // frames it was up
+@@ -265,7 +270,7 @@ namespace OnlineMenu {
      static const u32 SEL_CHAR_TEXT = 0x806828C4;
      static const u32 SEL_CHAR_TEXT_END = 0x806A07F0;
  
@@ -6131,23 +6162,7 @@ index 8fc591c..99c1b91 100644
  
      // gfPadSystem (g_gfPadSystem 0x805A0040, BrawlHeaders gf_pad_system.h): gfPadStatus arrays
      // of 8 pads at +0x244 (debug = "sys", what getSysPadStatus returns), +0x444 (game), +0x644
-@@ -891,6 +894,7 @@ namespace OnlineMenu {
-         OnlineMatch::clearPickedStage();
-     }
- 
-+#ifndef WII_NATIVE
-     // The character a random filter drew, on the player's own panel while they are locked in with it
-     // (lockIn's revealFiltered): its picture and name in place of RANDOM's. The panel holds that
-     // character meanwhile (P+ loads a portrait a few frames later, for the character the panel has
-@@ -918,6 +922,7 @@ namespace OnlineMenu {
-         }
-     }
- 
-+#endif
-     // Back from the stage select with the pick (the loser's, Direct's and a room's): the lock-in
-     // START made, with the stage. Not a new lock-in from the panel: no shield is held by then, so
-     // vBrawl's Zero Suit Samus came back as Samus (bug report #789: in a room where the loser
-@@ -2315,6 +2320,9 @@ namespace OnlineMenu {
+@@ -2361,6 +2366,9 @@ namespace OnlineMenu {
      extern "C" float g_rankLook[2] = {16.69f, 16.16f};
      static bool badgeWanted(const char* text)
      {
@@ -6157,34 +6172,34 @@ index 8fc591c..99c1b91 100644
          return s.mode == PPOM::MODE_RANKED && s.rankBadge != 0 && text == s.rankText && !roomCss() &&
                 !gamesButtonShown();
      }
-@@ -2622,6 +2630,7 @@ namespace OnlineMenu {
+@@ -2727,6 +2735,7 @@ namespace OnlineMenu {
              "bctr\n\t");
      }
  
-+#ifndef WII_NATIVE
-     // Every frame the character select looks up the tile a placed coin is on (r31) and gives the
-     // panel (r27) that character when it has another: sel_char+0x6D24 `lwz r0,0x1B8(r27)`, the
-     // panel's. While the panel shows a random filter's draw (showDraw) the coin is on '?', and the
-@@ -2664,6 +2673,7 @@ namespace OnlineMenu {
-             "bctr\n\t");
-     }
++#ifndef WII_NATIVE   // (skins: a console has none)
+     // incCharColorNo / decCharColorNo (sel_char+0x17968 / +0x17A7C) step over a costume that another
+     // panel shows of the same character. Not when that panel shows a skin (SKINS panels, 1 + the slot): the
+     // slot is this machine's own for it, and this player picks the same skin there (the later of the two
+@@ -2761,6 +2770,7 @@ namespace OnlineMenu {
+     __attribute__((naked)) void cssNextCostumeTaken() { CSS_COSTUME_TAKEN("0xA2DC"); }
+     __attribute__((naked)) void cssPrevCostumeTaken() { CSS_COSTUME_TAKEN("0xA3EC"); }
  
 +#endif
      // setCharPic(area, css, kind, costume, isTeam, team, teamSet), sel_char+0x14B68 (0x8069742C)
      // `stwu r1,-0x80(r1)`, its first instruction: online, isTeam (r7) 0, so the portrait is the
      // costume's (with isTeam it is findCharTeamColorNo's, the team's). Back at +0x14B6C.
-@@ -2790,8 +2800,10 @@ namespace OnlineMenu {
+@@ -2887,8 +2897,10 @@ namespace OnlineMenu {
          api->sySimpleHookRel(0x7CCC, reinterpret_cast<void*>(cssSwitchButtons), 10);
          api->sySimpleHookRel(0x88B4, reinterpret_cast<void*>(cssPanelClick), 10);
          api->sySimpleHookRel(0x14B68, reinterpret_cast<void*>(cssCharPic), 10);
 +#ifndef WII_NATIVE
+         api->sySimpleHookRel(0x17A14, reinterpret_cast<void*>(cssNextCostumeTaken), 10);
+         api->sySimpleHookRel(0x17B24, reinterpret_cast<void*>(cssPrevCostumeTaken), 10);
++#endif
          api->sySimpleHookRel(0x6D24, reinterpret_cast<void*>(cssCoinTile), 10);
          api->sySimpleHookRel(0xA2E0, reinterpret_cast<void*>(cssCoinHome), 10);
-+#endif
          api->sySimpleHookRel(0xDDB0, reinterpret_cast<void*>(cssReadyBanner), 10);
-         RulesButton::install(api);
-     }
-@@ -5551,6 +5563,7 @@ namespace OnlineMenu {
+@@ -5655,6 +5667,7 @@ namespace OnlineMenu {
          }
      }
  
@@ -6192,7 +6207,7 @@ index 8fc591c..99c1b91 100644
      // The hand that does not obey, written to the log (bug report #966, SAPH#72: "cursor can
      // sometimes lock making you unable to change characters", in a room, back from a game: the
      // token went up and came down on the same character 3.3 s later, the hand over no other one in
-@@ -5634,6 +5647,8 @@ namespace OnlineMenu {
+@@ -5738,6 +5751,8 @@ namespace OnlineMenu {
          if (handLasts(apart, s_handApart, 45, HAND_APART)) reportHand("apart", area, hand, coin, at);
      }
  
@@ -6201,7 +6216,7 @@ index 8fc591c..99c1b91 100644
      bool pingPopup(PingPopup* out)
      {
          if (!s.pingUp || !pingPopupStep() || !g_onlineCss) return false;
-@@ -5683,6 +5698,15 @@ namespace OnlineMenu {
+@@ -5787,6 +5802,15 @@ namespace OnlineMenu {
          // In a match: nothing that differs between the machines may change the game while the
          // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
          // a disconnect, which Dolphin reports after the rollback session has ended).
@@ -6217,7 +6232,7 @@ index 8fc591c..99c1b91 100644
          if (strcmp(scene, "scMelee") == 0) {
              s.stepFloor = s.stepSeq;
              // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
-@@ -5790,7 +5814,9 @@ namespace OnlineMenu {
+@@ -5898,7 +5922,9 @@ namespace OnlineMenu {
              s.startOnLanding = false;
              s_tagReplug = 0;
              s_padTiltKnown = false;
@@ -6227,7 +6242,7 @@ index 8fc591c..99c1b91 100644
              PPOM::g_block.debug.scratch[1] = 0;
              return;
          }
-@@ -5849,6 +5875,9 @@ namespace OnlineMenu {
+@@ -5957,6 +5983,9 @@ namespace OnlineMenu {
              // Z would leave). Its match starts once SESSION has it, as a connected game's does.
              maskButtons(BTN_START | BTN_B | BTN_Z);
              const PPOM::Session& se = PPOM::g_block.session;
@@ -6237,7 +6252,7 @@ index 8fc591c..99c1b91 100644
              if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                  s.playbackPending = false;
                  g_onlineMatchGame = se.game;
-@@ -5863,7 +5892,15 @@ namespace OnlineMenu {
+@@ -5971,7 +6000,15 @@ namespace OnlineMenu {
              }
              return;
          }
@@ -6254,7 +6269,7 @@ index 8fc591c..99c1b91 100644
          startWithCoinUp(pressed, b);
          // After a pair room whose search goes on (searching again): back to the waiting room, as
          // after the search's START.
-@@ -5897,7 +5934,11 @@ namespace OnlineMenu {
+@@ -6005,7 +6042,11 @@ namespace OnlineMenu {
          }
          // 2v2: the group ended on the plain CSS: search again (once SESSION has the party's code
          // back), or back to the party's CSS (built again, as for a launcher join).
@@ -6267,16 +6282,6 @@ index 8fc591c..99c1b91 100644
              const bool partyBack = !roomActive() || (PPOM::g_block.session.roomFlags & PPOM::RF_IN);
              if (s.twosRequeue && partyBack) {
                  startTwosSearch();
-@@ -5953,7 +5994,9 @@ namespace OnlineMenu {
-                 if (s.mode == PPOM::MODE_TWOS) tickTwosLobby();
-             }
-         }
-+#ifndef WII_NATIVE
-         showDraw();
-+#endif
-         followLocalSlot(pressed);   // the slot colour lines for the local panel's slot
-         g_onlineCssLock = (lockedIn() || waitsForCharTurn() || resumeStep()) ? 1 : 0;
-         PPOM::g_block.debug.scratch[1] = (u32)g_onlineCssLock | ((u32)s.phase << 4);   // harness/tests
 diff --git a/game-code/PPOnline/source/page_hints.cpp b/game-code/PPOnline/source/page_hints.cpp
 index b2d3ba2..1d8ca15 100644
 --- a/game-code/PPOnline/source/page_hints.cpp
@@ -6304,7 +6309,7 @@ index aa9a62e..352fefd 100644
      static bool isModel(u32 mdl) { return isPtr(mdl) && *(u32*)mdl == SCN_MDL_VTABLE; }
  
 diff --git a/game-code/PPOnline/source/ppom.cpp b/game-code/PPOnline/source/ppom.cpp
-index b13f21d..c041e6c 100644
+index 2f72f92..85f7fe8 100644
 --- a/game-code/PPOnline/source/ppom.cpp
 +++ b/game-code/PPOnline/source/ppom.cpp
 @@ -25,7 +25,11 @@ namespace PPOM {
@@ -6435,7 +6440,7 @@ index 04b4a59..07d25a7 100644
      void Api::moduleLoadEventSubscribe(SyringeCore::ModuleLoadCB cb)
      {
 diff --git a/game-code/PPOnline/source/room_bar.cpp b/game-code/PPOnline/source/room_bar.cpp
-index 9a043ba..961ff7f 100644
+index c73f966..a663689 100644
 --- a/game-code/PPOnline/source/room_bar.cpp
 +++ b/game-code/PPOnline/source/room_bar.cpp
 @@ -28,7 +28,9 @@
@@ -6473,7 +6478,7 @@ index 9a043ba..961ff7f 100644
  
      typedef u8* (*CreateFn)(void* modelRes, const char* name, int priority, void* texRes, int heap);
      typedef void (*NameFn)(u8* obj, const char* name);
-@@ -219,7 +226,13 @@ namespace RoomBar {
+@@ -223,7 +230,13 @@ namespace RoomBar {
      static const int DISC = 64, ICON_W = 80, ICON_H = 64, SOFT = 64;
      static u8 s_disc[DISC * DISC / 2] __attribute__((aligned(32)));
      static u8 s_soft[SOFT * SOFT] __attribute__((aligned(32)));   // (I8: a smooth fade)
@@ -6487,7 +6492,7 @@ index 9a043ba..961ff7f 100644
      static bool s_texMade = false;
  
      static void i4Set(u8* data, int w, int x, int y, int v)
-@@ -264,10 +277,14 @@ namespace RoomBar {
+@@ -268,10 +281,14 @@ namespace RoomBar {
                  s_soft[((y >> 2) * (SOFT / 8) + (x >> 3)) * 32 + (y & 3) * 8 + (x & 7)] = (u8)(v * 255.0f + 0.5f);
              }
          }
@@ -6503,7 +6508,7 @@ index 9a043ba..961ff7f 100644
          s_texMade = true;
      }
  
-@@ -346,6 +363,7 @@ namespace RoomBar {
+@@ -350,6 +367,7 @@ namespace RoomBar {
      static void icon(int icon, float cx, float cy, float h, u32 rgba)
      {
          if (icon < 0 || icon >= Labels::ICON_COUNT) return;
@@ -6511,7 +6516,7 @@ index 9a043ba..961ff7f 100644
          loadTexture(s_icons[icon], ICON_W, ICON_H);
          // (Labels::iconImage fits it to the image's height and centres it across)
          float used = Labels::iconWidth(icon) * ((float)ICON_H / 16.0f) / ICON_W;
-@@ -915,6 +933,7 @@ namespace RoomBar {
+@@ -919,6 +937,7 @@ namespace RoomBar {
      static Callback s_tipCallback = {TIP_VTABLE};
      static Callback s_tagsCallback = {TAGS_VTABLE};
  
@@ -6519,7 +6524,7 @@ index 9a043ba..961ff7f 100644
      // ---- The Ranked rating's plate (rankPlate) ------------------------------------------------------
      // The badge and the rating on a plate in the build's own status bar's look (bug report #884): a
      // small twin of the "Press START" bar beside it, its colours and its shape (P+'s and Combo
-@@ -1043,6 +1062,7 @@ namespace RoomBar {
+@@ -1048,6 +1067,7 @@ namespace RoomBar {
                                            (void*)cbDrawBadge, (void*)cbDrawBadge};
      static Callback s_badgeCallback = {BADGE_VTABLE};
  
@@ -6527,7 +6532,7 @@ index 9a043ba..961ff7f 100644
      // A model's draws to `cb` (once: the model keeps it).
      static void attach(u8* obj, Callback* cb)
      {
-@@ -1275,6 +1295,9 @@ namespace RoomBar {
+@@ -1280,6 +1300,9 @@ namespace RoomBar {
          return pos[0] >= L.x0 && pos[1] >= L.y0 && pos[1] <= L.y1 ? -1 : 0;
      }
  
@@ -6537,7 +6542,7 @@ index 9a043ba..961ff7f 100644
      // The plate's model: a copy of the character select's rule line (every build has one; REX's
      // has no ITEM until a room's buttons are read from the disc), off the screen: only its draws
      // are wanted (the callback draws in the camera's units, wherever the model is).
-@@ -1299,6 +1322,7 @@ namespace RoomBar {
+@@ -1304,6 +1327,7 @@ namespace RoomBar {
          return obj;
      }
  
@@ -6545,31 +6550,23 @@ index 9a043ba..961ff7f 100644
      void rankPlate(int badge, const char* number, float spanLeft, float spanRight)
      {
          u8* task = cssTask();
-@@ -1328,6 +1352,9 @@ namespace RoomBar {
+@@ -1333,6 +1357,8 @@ namespace RoomBar {
          attach(s_badge.obj, &s_badgeCallback);
      }
  
 +#endif
 +
-+#ifndef WII_NATIVE
      // ---- The random filters' counts on '?' (random_filter.cpp) ----------------------------------------
      // A disc in the player's colour for each player with a filter, how many characters are in it in
      // white, at '?''s corners: P1's left and P2's right at its top, P3's and P4's at its bottom.
-@@ -1405,11 +1432,13 @@ namespace RoomBar {
-         s_counts.frame++;
-         attach(s_counts.obj, &s_countsCallback);
-     }
-+#endif
- 
-     // The task's destructor: our model goes with it (rules_button.cpp's hook calls this first; the
-     // scene group is already gone, so it is deleted as the task deletes its own).
-     void taskGone(u8* task)
-     {
-+#ifndef WII_NATIVE
-         if (task && task == s_counts.task) {
-             if (s_counts.obj) destroy(s_counts.obj);
+@@ -1420,12 +1446,14 @@ namespace RoomBar {
              s_counts.obj = NULL;
-@@ -1421,6 +1450,7 @@ namespace RoomBar {
+             s_counts.task = NULL;
+         }
++#ifndef WII_NATIVE
+         if (task && task == s_badge.task) {
+             if (s_badge.obj) destroy(s_badge.obj);
+             s_badge.obj = NULL;
              s_badge.task = NULL;
              s_badge.badge = 0;
          }
@@ -6578,7 +6575,7 @@ index 9a043ba..961ff7f 100644
              destroy(s.obj);
              if (s.tip) destroy(s.tip);
 diff --git a/game-code/PPOnline/source/room_css.cpp b/game-code/PPOnline/source/room_css.cpp
-index cfa4c83..d6db3d1 100644
+index 4b97e25..d6f0616 100644
 --- a/game-code/PPOnline/source/room_css.cpp
 +++ b/game-code/PPOnline/source/room_css.cpp
 @@ -52,6 +52,7 @@
@@ -6596,9 +6593,9 @@ index cfa4c83..d6db3d1 100644
 -    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
 +    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x93400000); }
  
-     typedef void (*SetCharPicFn)(u8* area, int css, int kind, int costume, int isTeam, int team, int teamSet);
-     typedef void (*AreaFn)(u8* area);
-@@ -271,7 +272,7 @@ namespace RoomCss {
+     typedef void (*StateSetFn)(u8* obj, int state);
+     typedef void (*StateUpdateFn)(u8* obj);
+@@ -278,7 +279,7 @@ namespace RoomCss {
          return isPtr(sel) ? (u8*)sel : NULL;
      }
  
@@ -6607,7 +6604,7 @@ index cfa4c83..d6db3d1 100644
      {
          u8* sel = selCharData();
          if (!sel) return;
-@@ -281,12 +282,15 @@ namespace RoomCss {
+@@ -288,12 +289,15 @@ namespace RoomCss {
                  s_savedState[i] = rec[0x01];
                  s_savedCss[i] = sel[0x0A + 4 * i];
              }
@@ -6623,7 +6620,7 @@ index cfa4c83..d6db3d1 100644
      // A room's CSS about to be built again as another online CSS (the launcher's Direct invite on
      // a room's CSS): records 1-3 back to what the Wi-Fi CSS had, so it builds its own panels.
      void releaseRecords()
-@@ -787,13 +791,21 @@ namespace RoomCss {
+@@ -794,13 +798,21 @@ namespace RoomCss {
              // The character: a ready player's lock-in, or the coin a choosing one has placed (the
              // user's, 2026-10-18: seen before they ready).
              if ((v.kind == PV_READY || v.kind == PV_CHOOSING) && v.css != CSS_NONE) {
@@ -6652,7 +6649,7 @@ index cfa4c83..d6db3d1 100644
              } else if (*(u32*)(a + 0x1B8) != (u32)CSS_NONE) {
                  setChar(a, CSS_NONE);
              }
-@@ -1000,7 +1012,9 @@ namespace RoomCss {
+@@ -1007,7 +1019,9 @@ namespace RoomCss {
          u32 own = *(u32*)(ar + 0x1B0);
          u32 colour = !s_teams && OnlineMenu::localColourKey() >= 0 ? own : (u32)areaSlot(a);
          *(u32*)(ar + 0x1B0) = colour;
@@ -6664,7 +6661,7 @@ index cfa4c83..d6db3d1 100644
          int kind = *(int*)(ar + AREA_PLAYER_KIND);
          if (s_grey[a]) *(int*)(ar + AREA_PLAYER_KIND) = KIND_CPU;
 diff --git a/game-code/PPOnline/source/room_play.cpp b/game-code/PPOnline/source/room_play.cpp
-index 6582319..0116721 100644
+index c24f0ca..aaf199a 100644
 --- a/game-code/PPOnline/source/room_play.cpp
 +++ b/game-code/PPOnline/source/room_play.cpp
 @@ -59,7 +59,7 @@ extern "C" {
@@ -6721,7 +6718,7 @@ index 9fb9689..38ff7e0 100644
      // Hand button numbers Brawl does not use: its table has 2-0x1A, the panels 0x1B-0x26.
      const int BUTTON_RULES = 0x30, BUTTON_SIT_OUT = 0x31, BUTTON_GAMES = 0x32;
 diff --git a/game-code/PPOnline/source/rules_pages.cpp b/game-code/PPOnline/source/rules_pages.cpp
-index cefbc0f..e1e6210 100644
+index 0bd58b9..a50328f 100644
 --- a/game-code/PPOnline/source/rules_pages.cpp
 +++ b/game-code/PPOnline/source/rules_pages.cpp
 @@ -51,7 +51,7 @@ extern "C" {
@@ -6760,7 +6757,7 @@ index c104f74..52924c3 100644
      typedef u8* (*CreateFn)(void* modelRes, const char* name, int priority, void* texRes, int heap);
      typedef void (*NameFn)(u8* obj, const char* name);
 diff --git a/game-code/PPOnline/source/sss_portraits.cpp b/game-code/PPOnline/source/sss_portraits.cpp
-index a99bd10..92ca756 100644
+index 39ec5b9..e0335bc 100644
 --- a/game-code/PPOnline/source/sss_portraits.cpp
 +++ b/game-code/PPOnline/source/sss_portraits.cpp
 @@ -68,7 +68,9 @@
@@ -6771,9 +6768,9 @@ index a99bd10..92ca756 100644
  #include "rank_badge_art.h"
 +#endif
  #include "sss_portraits.h"
+ #include "skins.h"
  
- extern "C" int sprintf(char* buf, const char* fmt, ...);
-@@ -110,7 +112,7 @@ extern "C" struct SssPortraitsDebug {
+@@ -111,7 +113,7 @@ extern "C" struct SssPortraitsDebug {
  
  namespace SssPortraits {
  
@@ -6782,7 +6779,7 @@ index a99bd10..92ca756 100644
  
      // ---- The players ------------------------------------------------------------------------
      static PPOM::GameStep::PreviewPlayer s_pv[2];   // kept for this stage select
-@@ -559,6 +561,10 @@ namespace SssPortraits {
+@@ -560,6 +562,10 @@ namespace SssPortraits {
          }
      }
  
@@ -6793,15 +6790,15 @@ index a99bd10..92ca756 100644
      // ---- The rank badges (card 2177) ---------------------------------------------------------
      // Drawn as room_bar.cpp draws the CSS's badge: from the draw callback (timing C, translucent
      // pass) of a model of our own over the cards, each badge in its card's units (the card base's
-@@ -761,6 +767,7 @@ namespace SssPortraits {
+@@ -762,6 +768,7 @@ namespace SssPortraits {
          s_badgeObj = NULL;
      }
  
 +#endif
      static const u32 SLICE = 0x10000;   // compressed bytes decompressed per frame
+     static const u32 CSS_FRONT = 0x480000;   // of a CSS file too big to unpack whole (the portraits need the rest)
  
-     void tick()
-@@ -784,6 +791,7 @@ namespace SssPortraits {
+@@ -786,6 +793,7 @@ namespace SssPortraits {
              if (!st) return;
              memcpy(s_pv, st->pv, sizeof(s_pv));
              for (int k = 0; k < 2; k++) s_pvPort[k] = st->pvPortOf(k);
@@ -6809,7 +6806,7 @@ index a99bd10..92ca756 100644
              // Ranked's badges by side (this player's entry on the left) and the hidden names.
              g_sssPortraits.badge[0] = g_sssPortraits.badge[1] = 0;
              for (int k = 0; k < 2; k++) {
-@@ -793,6 +801,7 @@ namespace SssPortraits {
+@@ -795,6 +803,7 @@ namespace SssPortraits {
              }
              s_hiddenNames = st->hiddenNames & 0x0F;
              g_sssPortraits.hiddenNames = s_hiddenNames;
@@ -6817,18 +6814,18 @@ index a99bd10..92ca756 100644
              s_havePreview = true;
              s_task = NULL;
              start();
-@@ -893,8 +902,10 @@ namespace SssPortraits {
+@@ -903,8 +912,10 @@ namespace SssPortraits {
              // The badges over the plate's pencil: at its left end on P+'s card, its right end on
-             // Cobalt's (whose left end has the controller's icon; of the builds with Ranked, Cobalt
-             // alone has BrawlEx's 0x80 slots, as room_bar.cpp tells it).
+             // Brawl's own (Cobalt, Brawl Minus: layout.cardPlates' plate ends left of the pencil,
+             // narrower than P+'s 6.0), whose left end has the controller's icon.
 +#ifndef WII_NATIVE
-             memcpy(g_sssPortraits.badgeAt, Build::slotCount() == 0x80 ? COBALT_BADGE_AT : PPLUS_BADGE_AT,
+             memcpy(g_sssPortraits.badgeAt, g_cardPlates[2] < 5.9f ? BRAWL_BADGE_AT : PPLUS_BADGE_AT,
                     sizeof(g_sssPortraits.badgeAt));
 +#endif
              makeCard(task, 0);
              makeCard(task, 1);
              g_sssPortraits.state = 4;
-@@ -902,7 +913,9 @@ namespace SssPortraits {
+@@ -912,7 +923,9 @@ namespace SssPortraits {
          case 4:
              place(0);
              place(1);
@@ -6839,7 +6836,7 @@ index a99bd10..92ca756 100644
          default:
              return;
 diff --git a/game-code/PPOnline/source/sss_strike_hint.cpp b/game-code/PPOnline/source/sss_strike_hint.cpp
-index d18e0d1..d24cbd3 100644
+index 460e3ff..ec23b04 100644
 --- a/game-code/PPOnline/source/sss_strike_hint.cpp
 +++ b/game-code/PPOnline/source/sss_strike_hint.cpp
 @@ -46,7 +46,7 @@ extern "C" {
@@ -6852,11 +6849,11 @@ index d18e0d1..d24cbd3 100644
      typedef void (*VoidFn)();
      typedef void (*LoadMtxFn)(const float* mtx, u32 id);
 diff --git a/game-code/PPOnline/source/stage_legal.cpp b/game-code/PPOnline/source/stage_legal.cpp
-index 4a815d4..ee95e6f 100644
+index 7f4baf1..dcb9161 100644
 --- a/game-code/PPOnline/source/stage_legal.cpp
 +++ b/game-code/PPOnline/source/stage_legal.cpp
 @@ -322,7 +322,7 @@ namespace StageLegal {
-     static const u8 LIST_L = 0x4C, LIST_R = 0x52;
+     static u8 listType() { return Build::secretStageLists() ? *(u8*)STAGELIST_TYPE : 0; }
      static bool s_secretStart = false;   // this frame's START opens a list (H1, for H2)
  
 -    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
@@ -6865,7 +6862,7 @@ index 4a815d4..ee95e6f 100644
      static u8* sssTask()   // the stage select's muSelectStageTask (scSelStage+0x3AC)
      {
 diff --git a/game-code/PPOnline/source/stage_switch.cpp b/game-code/PPOnline/source/stage_switch.cpp
-index d64402e..b8470b2 100644
+index b763f18..49eefa9 100644
 --- a/game-code/PPOnline/source/stage_switch.cpp
 +++ b/game-code/PPOnline/source/stage_switch.cpp
 @@ -47,7 +47,7 @@
@@ -6878,7 +6875,7 @@ index d64402e..b8470b2 100644
      // Every word `from` in a resource file becomes `to`: the TEX0 pointers a PAT0 resolved when
      // it was bound (the title's texture is set from one every frame, so a rebound model alone
 diff --git a/game-code/PPOnline/source/training_room.cpp b/game-code/PPOnline/source/training_room.cpp
-index 53bf8b4..7a58fac 100644
+index f7b592f..d5fd1aa 100644
 --- a/game-code/PPOnline/source/training_room.cpp
 +++ b/game-code/PPOnline/source/training_room.cpp
 @@ -38,7 +38,7 @@ extern "C" {
@@ -13790,7 +13787,7 @@ index 0000000..0a244e9
 +#endif
 diff --git a/game-code/PPOnline/source/wii/player.cpp b/game-code/PPOnline/source/wii/player.cpp
 new file mode 100644
-index 0000000..48a08df
+index 0000000..412e202
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/player.cpp
 @@ -0,0 +1,108 @@
@@ -13854,7 +13851,7 @@ index 0000000..48a08df
 +            menu.loginNotice="Not signed in. Press A to sign in.";
 +            return;
 +        }
-+        player={profile.uid,profile.key,profile.code,profile.name,"0.2.65","0.1.0-wii",profile.game};
++        player={profile.uid,profile.key,profile.code,profile.name,"0.2.74","0.1.0-wii",profile.game};
 +    }
 +    if(!player.uid) return;
 +    // The block signs in: at once when it is there, never when it is refused.
@@ -32612,7 +32609,7 @@ index f623fa6..7f91006 100644
  //   HTTP   POST /v1/test/session {player, name?} -> {token, user}   (numbered test players)
  //          POST /v1/accounts/session {code, ...}  -> {token, user}   (any code: test player 1)
 diff --git a/tools/staging/staging.py b/tools/staging/staging.py
-index 2d17258..0bb6429 100644
+index b372fba..0bb6429 100644
 --- a/tools/staging/staging.py
 +++ b/tools/staging/staging.py
 @@ -9,7 +9,6 @@ macOS clients built from one commit, set up like fresh installs that talk only t
@@ -32632,7 +32629,15 @@ index 2d17258..0bb6429 100644
      run/staging/win/profiles/ launcher profiles (PPO_USER_DATA_DIR): settings, logins, Dolphin
      run/staging/pplus/        P+'s release zip, downloaded once for every profile
      run/staging-shared/games/ the downloaded games and mods of every profile of every stage
-@@ -122,8 +121,8 @@ SHARED_GAMES = ROOT / "run" / "staging-shared" / "games"
+@@ -80,7 +79,6 @@ import urllib.error
+ import urllib.request
+ import uuid
+ import zipfile
+-from concurrent.futures import ThreadPoolExecutor
+ from pathlib import Path
+ 
+ ROOT = Path(__file__).resolve().parents[2]
+@@ -123,8 +121,8 @@ SHARED_GAMES = ROOT / "run" / "staging-shared" / "games"
  # feed the stage's launchers install from (PPO_EMISSARY_RELEASES).
  EMISSARY = STAGE / "emissary"
  EMISSARY_RELEASES = EMISSARY / "releases"
@@ -32643,7 +32648,7 @@ index 2d17258..0bb6429 100644
  PG_BIN = ROOT / "run" / "postgres-portable" / "pgsql" / "bin"
  IS_WINDOWS = os.name == "nt"
  EXE = ".exe" if IS_WINDOWS else ""
-@@ -166,8 +165,9 @@ MAC_DIR = "code/brawlonline.net/brawl-staging" + (f"-{STAGE_NAME}" if STAGE_NAME
+@@ -167,8 +165,9 @@ MAC_DIR = "code/brawlonline.net/brawl-staging" + (f"-{STAGE_NAME}" if STAGE_NAME
  MAC_HOME = f"$HOME/{MAC_DIR}"
  # The ccache shim from `mac setup`, one for every stage.
  MAC_BIN = "$HOME/code/brawlonline.net/brawl-staging/bin"
@@ -32655,7 +32660,7 @@ index 2d17258..0bb6429 100644
  MAC_APP = f"{MAC_HOME}/app/Brawl Online Staging.app"
  # EmissaryRecomp built on the Mac for this stage (`emissary build --mac`): its checkout, build and the
  # release feed the Mac's launchers install from (PPO_EMISSARY_RELEASES), as EMISSARY on Windows.
-@@ -374,11 +374,6 @@ def server_env(cfg: dict) -> dict[str, str]:
+@@ -375,11 +374,6 @@ def server_env(cfg: dict) -> dict[str, str]:
          # mm's while the file is there: `server seed-fake` writes it, `--remove` deletes it.
          "STAGING_FAKE_STATE": str(FAKE_STATE),
      })
@@ -32667,7 +32672,7 @@ index 2d17258..0bb6429 100644
      return env
  
  
-@@ -803,7 +798,7 @@ def account_login(cfg: dict, name: str) -> dict | None:
+@@ -804,7 +798,7 @@ def account_login(cfg: dict, name: str) -> dict | None:
  
  # Puts a login in a launcher profile (argv: the profile folder, base64 JSON from account_login):
  # Settings' accounts (multi_account.service.ts) list only that account, active, and sessions.json
@@ -32676,7 +32681,7 @@ index 2d17258..0bb6429 100644
  # own keychain-encrypted ones). The rest of Settings is kept. Run by Python on either machine.
  LOGIN_SCRIPT = r"""
  import base64, datetime, json, os, sys
-@@ -947,7 +942,7 @@ def emissary_release() -> str | None:
+@@ -948,7 +942,7 @@ def emissary_release() -> str | None:
  
  
  def staging_env_json(cfg: dict, profile: str) -> str:
@@ -32685,7 +32690,7 @@ index 2d17258..0bb6429 100644
      staging app keeps its profile and servers even when started from the Dock, Finder or the .exe."""
      env = client_env(cfg, Path("PROFILE"))
      env["PPO_USER_DATA_DIR"] = profile
-@@ -966,18 +961,18 @@ def resolve_ref(ref: str) -> str:
+@@ -967,18 +961,18 @@ def resolve_ref(ref: str) -> str:
  #
  # A profile's first start downloads P+'s release zip (1.9 GB) to <profile>/netplay/pplus/downloads,
  # installs P+ from it and deletes it. The launcher uses a zip it finds there if it verifies
@@ -32709,7 +32714,7 @@ index 2d17258..0bb6429 100644
          if not f:
              return None
          rel[key] = f.group(1).strip()
-@@ -1024,10 +1019,10 @@ def download_pplus(rel: dict, dest: Path) -> None:
+@@ -1025,10 +1019,10 @@ def download_pplus(rel: dict, dest: Path) -> None:
  
  def seed_pplus_win(profile: Path) -> None:
      """Gives a Windows profile without P+ (new, or --fresh) the kept release zip (see above)."""
@@ -32723,7 +32728,7 @@ index 2d17258..0bb6429 100644
          return
      try:
          if json.loads((profile / "netplay" / "pplus" / "pplus.json").read_text()).get("version") == rel["version"]:
-@@ -1078,7 +1073,7 @@ fi
+@@ -1079,7 +1073,7 @@ fi
  """
  
  
@@ -32732,7 +32737,7 @@ index 2d17258..0bb6429 100644
  # each game's release (installed.json), its launcher, card and save, 1-4 GB each. Every profile of every
  # stage uses one folder for them (SHARED_GAMES; the Mac's MAC_SHARED_GAMES), so a game is downloaded and
  # set up once, not by each new profile or stage. Two launchers that run at once see the same games; a
-@@ -1415,9 +1410,7 @@ def win_build(args: argparse.Namespace) -> None:
+@@ -1416,9 +1410,7 @@ def win_build(args: argparse.Namespace) -> None:
      # 3. The game plugin.
      run([bash(), "./build.sh"], cwd=SRC / "game-code", log=log)
  
@@ -32743,7 +32748,7 @@ index 2d17258..0bb6429 100644
      launcher = SRC / "launcher"
      lock = hashlib.sha256((launcher / "package-lock.json").read_bytes()).hexdigest()
      marker = launcher / "node_modules" / ".staging-lock"
-@@ -1425,14 +1418,14 @@ def win_build(args: argparse.Namespace) -> None:
+@@ -1426,14 +1418,14 @@ def win_build(args: argparse.Namespace) -> None:
          run("npm ci --no-audit --no-fund", cwd=launcher, log=log, shell=True)
          marker.write_text(lock)
      run("npm run stage:plugin", cwd=launcher, log=log, shell=True)
@@ -32762,7 +32767,7 @@ index 2d17258..0bb6429 100644
      win_stop(None)
      app = WIN / "app"
      shutil.rmtree(app, ignore_errors=True)
-@@ -1635,44 +1628,15 @@ def win_run(args: argparse.Namespace) -> None:
+@@ -1636,44 +1628,15 @@ def win_run(args: argparse.Namespace) -> None:
      exe = WIN / "app" / "Brawl Online.exe"
      if not exe.exists():
          die("no Windows staging build yet: `win build`")
@@ -32809,7 +32814,7 @@ index 2d17258..0bb6429 100644
      account = run_account(args, "win")
      login = account_login(cfg, account) if account else None
      if login:
-@@ -1952,8 +1916,6 @@ def mac_setup(_args: argparse.Namespace) -> None:
+@@ -1953,8 +1916,6 @@ def mac_setup(_args: argparse.Namespace) -> None:
      mac(cfg, f"""mkdir -p {MAC_BIN}
  command -v node >/dev/null || {{ echo 'no Node: install 24 with nvm (nvm install 24)' >&2; exit 1; }}
  echo "node $(node -v)"
@@ -32818,7 +32823,7 @@ index 2d17258..0bb6429 100644
  if ! command -v ccache >/dev/null || [ -f {MAC_BIN}/ccache ]; then
    printf '%s' {shlex.quote(CCACHE_SHIM)} > {MAC_BIN}/ccache && chmod +x {MAC_BIN}/ccache
    echo "ccache: pass-through shim in ~/code/brawlonline.net/brawl-staging/bin"
-@@ -1987,7 +1949,6 @@ def mac_build(args: argparse.Namespace) -> None:
+@@ -1988,7 +1949,6 @@ def mac_build(args: argparse.Namespace) -> None:
          say("building the plugin for this commit here first")
          below_normal_priority()
          prepare_worktree(sha)
@@ -32826,7 +32831,7 @@ index 2d17258..0bb6429 100644
          run([bash(), "./build.sh"], cwd=SRC / "game-code", log=log)
      # (its three files, one per kind of build: game-code/build.sh; stage-plugin.js takes the
      # mods' two from beside Project+'s own)
-@@ -2002,15 +1963,13 @@ def mac_build(args: argparse.Namespace) -> None:
+@@ -2003,15 +1963,13 @@ def mac_build(args: argparse.Namespace) -> None:
      run([ssh_tool(cfg, "scp"), "-q", "-i", key, "-o", "BatchMode=yes", str(badges),
           f"{cfg['mac_user']}@{cfg['mac_host']}:{MAC_DIR}/rank-badges.tar"], log=log)
      # 3. Dolphin and the launcher with CI's own scripts, ad-hoc signed (no identity, no notary).
@@ -32843,7 +32848,7 @@ index 2d17258..0bb6429 100644
  rm -rf launcher/src/renderer/components/rank_badge/images website/assets/ranks
  tar -xf {h}/rank-badges.tar
  export QT_DIR={cfg['mac_qt']} CI_CACHE={h}/cache JOBS=$(sysctl -n hw.ncpu)
-@@ -2026,21 +1985,19 @@ fi
+@@ -2027,21 +1985,19 @@ fi
  cd launcher
  lock=$(shasum -a 256 package-lock.json | cut -d' ' -f1)
  if [ "$(cat node_modules/.staging-lock 2>/dev/null)" != "$lock" ]; then
@@ -32869,7 +32874,7 @@ index 2d17258..0bb6429 100644
  # Its staging settings inside it (applied however it is started), then re-signed ad hoc.
  printf '%s' {shlex.quote(staging_env_json(cfg, f"__HOME__/{MAC_DIR}/profiles/a"))}   | sed "s|__HOME__|$HOME|g" > "{MAC_APP}/Contents/Resources/staging-env.json"
  codesign --force --deep --sign - "{MAC_APP}"
-@@ -2062,11 +2019,11 @@ def mac_run(args: argparse.Namespace) -> None:
+@@ -2063,11 +2019,11 @@ def mac_run(args: argparse.Namespace) -> None:
          env["PPO_REMOTE_DEBUGGING_PORT"] = os.environ["PPO_REMOTE_DEBUGGING_PORT"]
      envs = " ".join(f"--env {shlex.quote(f'{k}={v}')}" for k, v in env.items() if k != "PPO_USER_DATA_DIR")
      # The P+ release the Mac's build pins (its src/ is the commit it was built from).
@@ -32884,7 +32889,7 @@ index 2d17258..0bb6429 100644
      def read(path: str) -> str:
          return subprocess.run([*mac_target(cfg), f'cat "{path}" 2>/dev/null || true'], capture_output=True,
                                text=True, encoding="utf-8", errors="replace", timeout=60).stdout
-@@ -2128,322 +2085,6 @@ def mac_reset(args: argparse.Namespace) -> None:
+@@ -2129,364 +2085,6 @@ def mac_reset(args: argparse.Namespace) -> None:
      say(f"deleted the Mac profile {args.profile} (the next start is a fresh install)")
  
  
@@ -32896,10 +32901,12 @@ index 2d17258..0bb6429 100644
 -#   linux  the `linux` job's "Launcher checks and tests" (npm typecheck, the page's build, vitest) and its
 -#          "Rust tests" (cargo-nextest --profile ci, TZ America/New_York), in the WSL distro config.json
 -#          `linux_distro` names (default BrawlTauriLinux: Ubuntu 24.04 with Node 24, rustup and WebKitGTK's
--#          headers), on the commit's files in ~/brawl-ci-tests/src there.
+-#          headers), on the commit's files in ~/brawl-ci-tests/src there; the server's e2e tests, which no CI
+-#          job runs (E2E_SCRIPT); then its "Dolphin" step (GCC refuses code MSVC takes: launcher 0.2.65), when
+-#          Dolphin's sources changed since they last built (linux_dolphin).
 -#   win    the `windows-tests` job (CI runs it only when CLIENT_WINDOWS_TESTS is "true"; otherwise this is
 -#          the only place they run): cargo-nextest --profile ci in the staging worktree, target folder
--#          run/staging/test-target; then the server's e2e tests, which no CI job runs (server_e2e).
+-#          run/staging/test-target.
 -# The macOS job runs no tests: what fails there fails to build (`mac build`). Every step runs even after
 -# another failed, the failed tests are named at the end, and each result is kept in
 -# run/staging/tests/<linux|win>.json for the agent board's Builds panel.
@@ -32914,6 +32921,8 @@ index 2d17258..0bb6429 100644
 -    "nextest": re.compile(r"^\s*(?:TRY \d+ )?(?:FAIL|TIMEOUT|SIG[A-Z]+|ABORT|LEAK-FAIL)\s+\[[^\]]*\]\s+(?:\(\s*\d+/\s*\d+\)\s+)?([^\s(].*?)\s*$"),
 -    "vitest": re.compile(r"^\s*FAIL\s+(\S+\.(?:test|spec)\.[cm]?[jt]sx?\b.*?)\s*$"),
 -    "tsc": re.compile(r"^(\S.*?\(\d+,\d+\): error TS\d+.*?)\s*$"),
+-    # gcc's "../dolphin/Source/x.cpp:202:23: error: ..." (from the tree's folder on), and the linker's.
+-    "gcc": re.compile(r"^(?:\S*?/(?=(?:dolphin|core)/))?(\S+:\d+:\d+: (?:fatal )?error: .*?|.*undefined reference to .*?)\s*$"),
 -}
 -# nextest's status lines, which end a failed test's output.
 -NEXTEST_STATUS = re.compile(r"^\s*(?:PASS|FAIL|TIMEOUT|SLOW|SIG[A-Z]+|ABORT|LEAK|LEAK-FAIL|TERMINATING|START|RETRY|TRY \d+)\b|^\s*(?:Summary|Cancelling|Starting)\b")
@@ -32971,9 +32980,17 @@ index 2d17258..0bb6429 100644
 -    return version, f
 -
 -
--def run_shown(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None) -> tuple[int, list[str]]:
--    """Runs a command with its output shown as it comes (the board's task log) and kept, colours taken out."""
--    say("$ " + " ".join(shlex.quote(str(c)) for c in cmd))
+-def show(lines: list[str]) -> None:
+-    sys.stdout.buffer.write("".join(line + "\n" for line in lines).encode("utf-8"))
+-    sys.stdout.flush()
+-
+-
+-def run_shown(cmd: list[str], *, cwd: Path | None = None, env: dict[str, str] | None = None,
+-              quiet: bool = False) -> tuple[int, list[str]]:
+-    """Runs a command with its output shown as it comes (the board's task log; not when `quiet`) and kept, colours
+-    taken out."""
+-    if not quiet:
+-        say("$ " + " ".join(shlex.quote(str(c)) for c in cmd))
 -    p = subprocess.Popen(cmd, cwd=cwd, env=env, stdin=subprocess.DEVNULL, stdout=subprocess.PIPE,
 -                         stderr=subprocess.STDOUT)
 -    lines = []
@@ -32981,8 +32998,8 @@ index 2d17258..0bb6429 100644
 -    for raw in p.stdout:
 -        line = ANSI.sub("", raw.decode("utf-8", "replace").rstrip("\r\n"))
 -        lines.append(line)
--        sys.stdout.buffer.write((line + "\n").encode("utf-8"))
--        sys.stdout.flush()
+-        if not quiet:
+-            show([line])
 -    return p.wait(), lines
 -
 -
@@ -33000,6 +33017,28 @@ index 2d17258..0bb6429 100644
 -        say(f"== {name}")
 -        t = time.time()
 -        rc, lines = run_shown(cmd, **kw)
+-        return self.record(name, kind, rc, lines, time.time() - t)
+-
+-    def together(self, steps: list[tuple[str, list[str], str | None]]) -> list[bool]:
+-        """Steps (name, command, kind) that need nothing of each other, at the same time; each one's output is shown
+-        whole when it is done, in the order given."""
+-        say("== at the same time: " + ", ".join(name for name, _, _ in steps))
+-
+-        def timed(cmd: list[str]) -> tuple[int, list[str], float]:
+-            t = time.time()
+-            rc, lines = run_shown(cmd, quiet=True)
+-            return rc, lines, time.time() - t
+-        with ThreadPoolExecutor(len(steps)) as pool:
+-            runs = [pool.submit(timed, cmd) for _, cmd, _ in steps]
+-            results = []
+-            for (name, _, kind), r in zip(steps, runs):
+-                rc, lines, seconds = r.result()
+-                say(f"== {name}")
+-                show(lines)
+-                results.append(self.record(name, kind, rc, lines, seconds))
+-        return results
+-
+-    def record(self, name: str, kind: str | None, rc: int, lines: list[str], seconds: float) -> bool:
 -        pat = FAILED_LINE.get(kind or "")
 -        failed = list(dict.fromkeys(m.group(1) for m in map(pat.match, lines) if m)) if pat else []
 -        stalled: list[str] = []
@@ -33008,7 +33047,7 @@ index 2d17258..0bb6429 100644
 -        # A run whose only failures were held up by loopback stalls passed as far as CI is concerned.
 -        ok = rc == 0 or (bool(stalled) and not failed)
 -        self.steps.append({"name": name, "ok": ok, "code": rc, "failed": failed[:200], "stalled": stalled[:200],
--                           "seconds": round(time.time() - t)})
+-                           "seconds": round(seconds)})
 -        if stalled:
 -            say(f"{name}: {len(stalled)} held up by this PC's loopback stalls (not a fault of theirs; CI doesn't "
 -                "meet them)" + "".join(f"\n    {f}" for f in stalled[:30]))
@@ -33042,6 +33081,63 @@ index 2d17258..0bb6429 100644
 -                return f"{s['name']} failed"
 -            return f"{s['name']}: {n} failed ({', '.join(s['failed'][:3])}{', ...' if n > 3 else ''})"
 -        die(f"{name}: " + "; ".join(what(s) for s in self.steps if not s["ok"]))
+-
+-
+-# What Dolphin's Linux build is made of: the same trees as the last build that passed are not built again.
+-DOLPHIN_INPUTS = ["dolphin", "core", ".gitmodules", ".github/scripts/build-dolphin-linux.sh", ".github/scripts/stamp-version.sh"]
+-DOLPHIN_STEP = "Dolphin (Linux build)"
+-
+-
+-def linux_dolphin(tr: TestRun, sh, repo: str) -> None:
+-    """The CI linux job's "Dolphin" step: its script, on a checkout of the commit in ~/brawl-ci-tests/dolphin-src (a
+-    shallow repository of its own with the submodules), build tree and ccache in ~/brawl-ci-tests/ci-cache. Only what
+-    changed is compiled; the first build takes about 20 minutes. The distro needs the packages client.yml's "Build
+-    packages" step installs."""
+-    inputs = git("rev-parse", *(f"{tr.sha}:{p}" for p in DOLPHIN_INPUTS)).split()
+-    passed = TESTS / "linux-dolphin.json"
+-    last = json.loads(passed.read_text()) if passed.exists() else {}
+-    if last.get("inputs") == inputs:
+-        say(f"== {DOLPHIN_STEP}: dolphin/ and core/ are those of {last['sha'][:10]}, which built")
+-        tr.steps.append({"name": DOLPHIN_STEP, "ok": True, "code": 0, "failed": [], "stalled": [], "seconds": 0,
+-                         "unchanged": last["sha"]})
+-        return
+-    if tr.step(DOLPHIN_STEP, sh(
+-            'git config --global --get-all safe.directory | grep -qxF "*" || git config --global --add safe.directory "*"; '
+-            'D="$W/dolphin-src"; [ -d "$D/.git" ] || git init -q "$D"; cd "$D"; '
+-            f'git fetch -q --depth 1 --no-tags --no-recurse-submodules {shlex.quote(repo)} {tr.sha}; '
+-            f'git checkout -q -f --detach {tr.sha}; .github/scripts/stamp-version.sh 0.0.1; '
+-            'CI_CACHE="$W/ci-cache" JOBS="$(nproc)" DOLPHIN_BUILD_TRIES=1 '
+-            '.github/scripts/build-dolphin-linux.sh 0.0.1 "$W/dolphin-out"'), "gcc"):
+-        passed.write_text(json.dumps({"sha": tr.sha, "inputs": inputs}) + "\n")
+-
+-
+-# The server's e2e tests (server/crates/e2e), which no CI job runs: server.yml deploys without tests. Each test
+-# starts its own accounts and mm against a database of its own in a Postgres of this run's own: a cluster in
+-# ~/brawl-ci-tests/pgdata, started for the step and stopped after it, of the distro's postgresql-16 package
+-# (`create_main_cluster = false` in /etc/postgresql-common/createcluster.conf first: only its programs are used).
+-# In WSL, not on Windows, where they ran until 2026-12-23: their thousands of loopback connections set off that
+-# PC's loopback stalls, in which tests failed and waited 30 s to be tried again (3 to 10 minutes for what takes
+-# 25 s here). Most of a test's time is waiting (tickets, sweeps), so more run at once than there are CPUs.
+-E2E_STEP = "Server tests (e2e)"
+-E2E_SCRIPT = """\
+-B=/usr/lib/postgresql/16/bin; D="$W/pgdata"
+-[ -x "$B/initdb" ] || { echo "error: this distro has no Postgres 16: apt-get install postgresql-16 (docs/staging.md)"; exit 1; }
+-if [ ! -f "$D/PG_VERSION" ]; then
+-  rm -rf "$D"; echo pp-test > "$W/pgpass.tmp"
+-  "$B/initdb" -D "$D" -U pp -A scram-sha-256 --pwfile="$W/pgpass.tmp" -E UTF8 --locale=C > /dev/null
+-  rm "$W/pgpass.tmp"
+-fi
+-# One a stopped run left behind.
+-"$B/pg_ctl" -D "$D" -m immediate -w stop > /dev/null 2>&1 || true
+-"$B/pg_ctl" -D "$D" -l "$W/postgres.log" -w start -o "-p 54349 -c listen_addresses=127.0.0.1 \
+--c unix_socket_directories= -c max_connections=1000 -c fsync=off -c synchronous_commit=off -c full_page_writes=off" \
+-> /dev/null || { tail -n 20 "$W/postgres.log"; exit 1; }
+-trap '"$B/pg_ctl" -D "$D" -m immediate -w stop > /dev/null' EXIT
+-cd "$W/src/server"
+-export CARGO_TARGET_DIR="$W/server-target" CARGO_INCREMENTAL=0 CARGO_PROFILE_DEV_DEBUG=0
+-export TEST_DATABASE_URL="postgres://pp:pp-test@127.0.0.1:54349/postgres?sslmode=disable"
+-NEXTEST nextest run -p e2e --locked --no-fail-fast --retries 1 --color never -j "$(( $(nproc) * 3 / 2 ))"
+-"""
 -
 -
 -def linux_test(args: argparse.Namespace) -> None:
@@ -33084,13 +33180,17 @@ index 2d17258..0bb6429 100644
 -            'cd "$W/src/launcher"; lock=$(sha256sum package-lock.json | cut -c1-64); '
 -            'if [ "$(cat node_modules/.ci-tests-lock 2>/dev/null)" != "$lock" ]; then '
 -            'npm ci --no-audit --no-fund; echo "$lock" > node_modules/.ci-tests-lock; fi')):
--        for name in ("Typecheck", "Page build", "Launcher tests (vitest)", "Rust tests (nextest)"):
+-        for name in ("Typecheck", "Page build", E2E_STEP, "Launcher tests (vitest)", "Rust tests (nextest)", DOLPHIN_STEP):
 -            tr.skip(name, "no source or dependencies")
 -        tr.finish()
 -        return
--    tr.step("Typecheck", sh('cd "$W/src/launcher" && npm run typecheck'), "tsc")
+-    _, built, _ = tr.together([
+-        ("Typecheck", sh('cd "$W/src/launcher" && nice -n 19 npm run typecheck'), "tsc"),
+-        ("Page build", sh('cd "$W/src/launcher" && nice -n 19 npm run build'), None),
+-        (E2E_STEP, sh(E2E_SCRIPT.replace("NEXTEST", f'"$W/nextest-{version}/cargo-nextest"')), "nextest"),
+-    ])
 -    # (The tests read the built page.)
--    if tr.step("Page build", sh('cd "$W/src/launcher" && nice -n 19 npm run build')):
+-    if built:
 -        tr.step("Launcher tests (vitest)", sh('cd "$W/src/launcher" && nice -n 19 npm test'), "vitest")
 -    else:
 -        tr.skip("Launcher tests (vitest)", "they read the built page")
@@ -33099,6 +33199,7 @@ index 2d17258..0bb6429 100644
 -        f'cd "$W/src/launcher/src-tauri" && TZ=America/New_York CARGO_TARGET_DIR="$W/target" nice -n 19 '
 -        f'"$W/nextest-{version}/cargo-nextest" nextest run --workspace --locked --profile ci --color never '
 -        f'-j "$(nproc)" {" ".join(IGNORED) if args.all else ""}'), "nextest")
+-    linux_dolphin(tr, sh, wsl_path(ROOT))
 -    tr.finish()
 -
 -
@@ -33125,7 +33226,6 @@ index 2d17258..0bb6429 100644
 -    if (not marker.exists() or marker.read_text() != lock) and not tr.step(
 -            "Dependencies", ["cmd", "/c", "npm ci --no-audit --no-fund"], cwd=launcher):
 -        tr.skip("Rust tests (nextest)", "npm ci failed")
--        server_e2e(tr, exe, SRC / "server")
 -        tr.finish()
 -        return
 -    if marker.parent.exists():
@@ -33135,60 +33235,7 @@ index 2d17258..0bb6429 100644
 -    tr.step("Rust tests (nextest)", [str(exe), "nextest", "run", "--workspace", "--locked", "--profile", "ci",
 -                                     "--color", "never", *(IGNORED if args.all else [])], "nextest",
 -            cwd=launcher / "src-tauri", env=env)
--    server_e2e(tr, exe, SRC / "server")
 -    tr.finish()
--
--
--# The server's e2e tests (server/crates/e2e), which no CI job runs: server.yml deploys without tests. Each test
--# starts its own accounts and mm against a database of its own in a Postgres of this run's own: a cluster in
--# run/staging/test-pgdata on TEST_PG_PORT (not 0x?5??, docs/staging.md), started for the step and stopped
--# after it. They open thousands of loopback connections, which set off this PC's loopback stalls (20-25 s in
--# which every connect to 127.0.0.1 fails), so a few run at once and a failed one is tried again after 30 s,
--# up to 3 times (E2E_NEXTEST, given with --config-file so it holds for any commit's tree).
--TEST_PGDATA = STAGE / "test-pgdata"
--TEST_PG_PORT = 54349
--TEST_PG_PASSWORD = "pp-test"
--SERVER_TEST_TARGET = STAGE / "server-test-target"
--E2E_NEXTEST = """\
--[profile.default]
--test-threads = 4
--fail-fast = false
--retries = { backoff = "fixed", count = 3, delay = "30s" }
--slow-timeout = { period = "60s", terminate-after = 5 }
--"""
--
--
--def server_e2e(tr: TestRun, nextest: Path, server: Path) -> bool:
--    name = "Server tests (e2e)"
--    if not (PG_BIN / f"pg_ctl{EXE}").exists():
--        tr.skip(name, f"no portable Postgres in {PG_BIN}")
--        return False
--    if not (TEST_PGDATA / "PG_VERSION").exists():
--        pw = STAGE / "test-pgpass.tmp"
--        pw.write_text(TEST_PG_PASSWORD)
--        try:
--            run([str(PG_BIN / f"initdb{EXE}"), "-D", str(TEST_PGDATA), "-U", "pp", "-A", "scram-sha-256",
--                 f"--pwfile={pw}", "-E", "UTF8", "--locale=C"], log=LOGS / "test-initdb.log")
--        finally:
--            pw.unlink(missing_ok=True)
--    ctl = [str(PG_BIN / f"pg_ctl{EXE}"), "-D", str(TEST_PGDATA)]
--    # Throwaway databases: no fsync; room for every test's pools at once.
--    if run([*ctl, "-l", str(LOGS / "test-postgres.log"), "-o",
--            f"-p {TEST_PG_PORT} -c listen_addresses=127.0.0.1 -c max_connections=400 -c fsync=off "
--            "-c synchronous_commit=off -c full_page_writes=off", "-w", "start"],
--           log=LOGS / "pg_ctl.log", check=False) != 0:
--        tr.skip(name, f"its Postgres did not start (see {LOGS / 'test-postgres.log'})")
--        return False
--    try:
--        env = dict(os.environ, CARGO_TARGET_DIR=str(SERVER_TEST_TARGET), CARGO_INCREMENTAL="0",
--                   CARGO_PROFILE_DEV_DEBUG="0", CARGO_TERM_COLOR="never", NO_COLOR="1",
--                   TEST_DATABASE_URL=f"postgres://pp:{TEST_PG_PASSWORD}@127.0.0.1:{TEST_PG_PORT}/postgres?sslmode=disable")
--        config = STAGE / "e2e-nextest.toml"
--        config.write_text(E2E_NEXTEST)
--        return tr.step(name, [str(nextest), "nextest", "run", "-p", "e2e", "--locked", "--color", "never",
--                              "--config-file", str(config)], "nextest", cwd=server, env=env)
--    finally:
--        run([*ctl, "-m", "fast", "-w", "stop"], log=LOGS / "pg_ctl.log", check=False)
 -
 -
 -def test_both(args: argparse.Namespace) -> None:
@@ -33207,7 +33254,7 @@ index 2d17258..0bb6429 100644
  # --------------------------------------------------------------------------- whole environment
  
  
-@@ -2545,9 +2186,6 @@ def main() -> None:
+@@ -2588,9 +2186,6 @@ def main() -> None:
          if area == "win":
              p.add_argument("--brawlback", action="store_true",
                             help="Brawlback crossplay against this stage's stand-in server (`brawlback up`)")
@@ -33217,7 +33264,7 @@ index 2d17258..0bb6429 100644
          p.set_defaults(func=run_)
          cs.add_parser("stop").set_defaults(func=stop)
          p = cs.add_parser("reset", help="delete a profile (fresh install on the next run)")
-@@ -2556,22 +2194,6 @@ def main() -> None:
+@@ -2599,22 +2194,6 @@ def main() -> None:
          if area == "mac":
              cs.add_parser("setup", help="check the Mac's tools (nvm Node 24, Qt) and add the ccache shim"
                            ).set_defaults(func=mac_setup)
@@ -33229,7 +33276,7 @@ index 2d17258..0bb6429 100644
 -
 -    c = sub.add_parser("linux", help="CI's Linux tests in WSL")
 -    cs = c.add_subparsers(dest="cmd", required=True)
--    p = cs.add_parser("test", help="the tests CI's linux job runs (typecheck, page build, vitest, nextest), on a commit")
+-    p = cs.add_parser("test", help="the tests CI's linux job runs (typecheck, page build, vitest, nextest, Dolphin's build) and the server's e2e tests, on a commit")
 -    p.add_argument("--ref", default="main", help="commit to test (default main; committed work only)")
 -    p.add_argument("--all", action="store_true", help="the slow tests too (#[ignore]; docs/ci.md)")
 -    p.set_defaults(func=linux_test)
