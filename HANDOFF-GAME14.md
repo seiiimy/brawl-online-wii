@@ -11,9 +11,9 @@ Tested in Dolphin against the official PC client on a private server, comparing 
 | Direct, Unranked | Game 14, PC 0.2.74: 8 full games, 0 different |
 | Rooms, best-of sets, history | Game 14, PC 0.2.74: best of 3, 0 different |
 | Rooms with 3 players | Game 14, PC 0.2.74: 2 games, 0 different |
-| Rooms with 4 players, teams | Game 12, PC 0.2.64. Not run again since |
+| Rooms with 4 players, everyone for themselves, and custom teams | Game 12, PC 0.2.64. Not run again since (2V2 below has 4 players) |
 | 2V2, with a partner's party code | Game 14, PC 0.2.74: 4 players, 2 games, 0 different |
-| Chat and quick chat | Game 12, PC 0.2.64. Not run again since |
+| Chat and quick chat, sitting out, leaving and joining again | Game 14, PC 0.2.74: works both ways, 0 different |
 | Sign in on the Wii | v54: signed in to the real server. The password is never written to the card |
 | GameCube controllers on the Wii U adapter | Game 13, with an emulated adapter only |
 
