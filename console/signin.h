@@ -492,7 +492,7 @@ static bool run(Screen first=Choose) {
             if(screen!=Keyboard) { redraw=true; continue; }
         }
         // The Wii Remote's pointer picks the key under it; the D-pad and the GameCube controller move from key to key.
-        ir_t ir;
+        ir_t ir={};   // (without a Wii Remote nothing is written to it)
         WPAD_IR(WPAD_CHAN_0,&ir);
         if(ir.valid) {
             int r,c;
@@ -510,7 +510,8 @@ static bool run(Screen first=Choose) {
         if(dx || dy) { moveKey(dx,dy); redraw=true; }
         if((w&WPAD_BUTTON_B) || (p&PAD_BUTTON_B)) { backspace(); redraw=true; }
         if((w&WPAD_BUTTON_MINUS) || (p&PAD_BUTTON_X)) { layer=layer==1?0:1; redraw=true; }
-        if(accept && ir.valid && ir.x>=40 && ir.x<600 && ir.y>=128 && ir.y<202) {
+        // Its own A alone: a GameCube controller's, with a Wii Remote lying around, typed nothing and changed the field.
+        if((w&WPAD_BUTTON_A) && ir.valid && ir.x>=40 && ir.x<600 && ir.y>=128 && ir.y<202) {
             fieldIndex=ir.y<165?0:1; redraw=true; continue;
         }
         if((w&WPAD_BUTTON_1) || (p&PAD_BUTTON_Y)) { fieldIndex^=1; redraw=true; }

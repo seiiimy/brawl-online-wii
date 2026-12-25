@@ -58,7 +58,7 @@ void playerTick(unsigned ms) {
             menu.loginNotice="Not signed in. Press A to sign in.";
             return;
         }
-        player={profile.uid,profile.key,profile.code,profile.name,"0.2.65","0.1.0-wii",profile.game};
+        player={profile.uid,profile.key,profile.code,profile.name,"0.2.74","0.1.0-wii",profile.game};
     }
     if(!player.uid) return;
     // The block signs in: at once when it is there, never when it is refused.

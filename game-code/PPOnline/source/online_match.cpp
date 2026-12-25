@@ -245,6 +245,26 @@ namespace OnlineMatch {
     typedef void (*SetCameraAspectFn)(void* mgr, int standard);
     static const u32 CAMERA_MANAGER = 0x80019FA4;   // gfCameraManager::getManager
     static const u32 CAMERA_ASPECT = 0x8001A108;
+    static const u32 MANAGER_ASPECT = 0x738;        // 16/9 or 4/3
+    // Options > Screen's setting (gmGlobalRecord, GameGlobal+0x24): bit 0x80 is Wide, all the game reads.
+    static const u32 RECORD_SCREEN = 0x838;
+    static const u8 SCREEN_WIDE = 0x80;
+    static bool s_standardCamera;   // setupMatch took this machine's camera from 4:3 (afterMatch)
+
+    // Options > Screen > Standard's camera and setting back after an online match, as the menu left
+    // them (board card 2484: the menus and the character select were the 16:9 ones pressed into a
+    // 4:3 picture from the first match to the game's end). The next match's setup makes the camera
+    // 16:9 again before anything of the match is made, as it does for a set's first game.
+    static void restoreStandardCamera()
+    {
+        if (!s_standardCamera) return;
+        s_standardCamera = false;
+        ((SetCameraAspectFn)CAMERA_ASPECT)(((GetCameraManagerFn)CAMERA_MANAGER)(), 1);
+        // Dolphin pinned the setting to Wide for the match (PinScreenSetting); it goes with the
+        // camera (match_hud's text is squeezed by it).
+        u8* record = gg(0x24);
+        if (record) record[RECORD_SCREEN] &= (u8)~SCREEN_WIDE;
+    }
 
     typedef void (*PlaySEFn)(void*, int, int, int, int, int);
     static void playSE(int id)
@@ -569,6 +589,8 @@ namespace OnlineMatch {
             0x78, 0, 0, 0, 0, 0, 0, 0x08, 0, 0, 0, 0, 0, 0x96};
         u8 tmpl[PLAYER_SIZE];
         memcpy(tmpl, TEMPLATE, PLAYER_SIZE);
+        // Brawl Minus's input buffer, everyone's its own 10 frames (0 here was a match without any).
+        if (Build::handicapIsBuffer()) *(u16*)(tmpl + MM_HANDICAP) = 100;
         u8 costume[4];
         u8 alt[4] = {0, 0, 0, 0};
         // Each port's controller (s_portPad): the port's GameCube pad, or its Wii Remote pad for
@@ -623,35 +645,55 @@ namespace OnlineMatch {
             const u16* names[4] = {NULL, NULL, NULL, NULL};
             // This player's skin (Skins, PPOM SKINS) takes the place of their tag: a record named with
             // its marker, so P+'s loader opens the skin's file the launcher put on the card.
-            static u16 skinName[PPOM::TAG_CHARS + 1];
+            // Another player's skin that this machine has on too, likewise (§8.1). Not in the teams' costumes
+            // when that gives the player another costume than the one the skin stands for.
+            static u16 skinName[4][PPOM::TAG_CHARS + 1];
             bool skinned = false;   // (this player's own port)
+            bool inSkins[4] = {false, false, false, false};
             for (int i = 0; i < se.numPlayers && i < 4; i++) {
                 if (!se.players[i].present) continue;
-                if (ownSlot && !replay && i == me && Skins::tagName(skinName)) {
-                    names[i] = skinName;
-                    skinned = true;
+                if (ownSlot && !replay && i == me && Skins::tagName(skinName[i])) {
+                    names[i] = skinName[i];
+                    skinned = inSkins[i] = true;
+                } else if (!(ownSlot && !replay && i == me) && costume[i] == (se.players[i].costume & PPOM::COSTUME_COLOUR) &&
+                           !alt[i] && Skins::portTagName(i, skinName[i])) {
+                    names[i] = skinName[i];
+                    inSkins[i] = true;
                 } else if ((se.players[i].pv.flags & PPOM::PV_TAG) && !(ownSlot && i == me)) {
                     names[i] = se.players[i].pv.tag;
                 }
             }
             for (int i = 0; i < 4; i++)
-                Skins::setPictures(i, se.players[i].charKind, skinned && i == me ? skinName : NULL);
+                Skins::setPictures(i, se.players[i].charKind, inSkins[i] ? skinName[i] : NULL);
             u8 tags[4];
             u8 renamed = 0;
             OnlineMenu::tagRecords(names, tags, &renamed);
             if (ownSlot && me < se.numPlayers && se.players[me].present && !skinned &&
                 (se.players[me].pv.flags & PPOM::PV_TAG))
                 tags[me] = OnlineMenu::lockedTagRecord();
-            // The only fighter loaded before an online match is the lock-in's in slot 0 (the
-            // online CSS's panel 1, the waiting room's fighter): slot 0 keeps it when its player
-            // has that character in that costume. A replay's playback keeps the old rule (a slot
-            // whose byte changes loads again) for its recorder's slot, the only one it had; the
-            // other players' slots load theirs from scratch (bug report #590).
+            // The fighters loaded before an online match: the lock-in's in slot 0 (the online CSS's
+            // panel 1, the waiting room's fighter), which keeps it when its player has that
+            // character in that costume (not in a skin: that is the extra slot's, and the match has
+            // the stock one), and from game 2 on the last match's P2 in slot 1, which the game loads
+            // as the CSS is left. A P2 in a skin (or a tag costume) had it in game 1 and the stock
+            // costume in every game after, their slot's reload byte never set (bug reports #992,
+            // #993). So the slots are asked. A replay's playback keeps the old rule (a slot whose
+            // byte changes loads again) for its recorder's slot, the only one it had; the other
+            // players' slots load theirs from scratch (bug report #590).
             const PPOM::LockIn& li = PPOM::g_block.local.lockIn;
+            const bool inSkin = PPOM::g_block.skins.ownSlot && !(li.costume & PPOM::COSTUME_ALTS);
             const bool keeps0 = se.numPlayers > 0 && se.players[0].present && se.players[0].charKind == li.charKind &&
                                 costume[0] == (li.costume & PPOM::COSTUME_COLOUR) &&
-                                alt[0] == (li.costume & PPOM::COSTUME_ALTS);
-            setTagCostumes(tags, renamed, replay ? (me < 4 ? (u8)(1u << me) : 0) : keeps0 ? 1 : 0);
+                                alt[0] == (li.costume & PPOM::COSTUME_ALTS) && !inSkin;
+            u8 kept = keeps0 ? 1 : 0;
+            for (int i = 0; i < se.numPlayers && i < 4; i++) {
+                if (!se.players[i].present) continue;
+                // (P+'s alts are files 62 and 61.)
+                const u8 file = alt[i] == PPOM::COSTUME_ALT_Z ? 62 : alt[i] == PPOM::COSTUME_ALT_R ? 61
+                                : costumeFile(se.players[i].charKind, costume[i]);
+                if (TrainingRoom::slotHolds(i, se.players[i].charKind, file)) kept |= (u8)(1u << i);
+            }
+            setTagCostumes(tags, renamed, replay ? (me < 4 ? (u8)(1u << me) : 0) : kept);
         }
         // P+'s team battle kind (Project+/Teams.asm, which its CSS writes here from task+0x5CB): 1
         // its plain team battle, 2 its rainbow one, where Fighter::start and ::restart give each
@@ -684,7 +726,10 @@ namespace OnlineMatch {
         // the screen setting itself (PinScreenSetting), and a screen KO, which places the fighter
         // from the camera, desynced (MATT#695, 2026-11-02: 30 of 220 games). The setter with 0,
         // as the boot runs it on a 16:9 Wii; it touches the video mode only when it changes.
-        ((SetCameraAspectFn)CAMERA_ASPECT)(((GetCameraManagerFn)CAMERA_MANAGER)(), 0);
+        // A 4:3 camera is put back once the match is over (restoreStandardCamera).
+        void* camera = ((GetCameraManagerFn)CAMERA_MANAGER)();
+        if (*(const float*)((const u8*)camera + MANAGER_ASPECT) < 1.5f) s_standardCamera = true;
+        ((SetCameraAspectFn)CAMERA_ASPECT)(camera, 0);
         // P+'s special modes (docs/design/special-rules.md): Brawl's Special setup. In a stamina
         // match each player's HP is their pick on their panel (Session.extra, carried by their
         // lock-in; none: the CSS's default, the template's 150), and in All-Star each player's
@@ -763,17 +808,26 @@ namespace OnlineMatch {
         // gives the 2nd Melee's shade 1, which Melee draws lighter, the 3rd shade 2, darker
         // (EXI_DeviceSlippi.cpp). P+'s team battles go darker first: the game gives a character's
         // 2nd, 3rd and 4th fighter 1, 2 and 3, whatever the team (measured 2026-12-11,
-        // harness/tools/nplayer_setup.py look-teams-red3 and look-rainbow-cross). The same SESSION
-        // on both machines gives the same shades. A team battle is left to the game, which shades
-        // over anything written here.
+        // harness/tools/nplayer_setup.py look-teams-red3 and look-rainbow-cross). A team battle is
+        // left to the game, which shades over anything written here.
+        // Two players who look the same on this machine alone clash too: one skin on two costumes
+        // (SKINS looks; the user's, 2026-12-23: the one has it as an extra costume, the other in
+        // the place of a costume). There the shades are this machine's own, as the skin is: they
+        // are for drawing alone, and the setup the machines compare leaves them out. Each player
+        // gets the first shade that no earlier one they clash with has.
         static const u8 SHADES[4] = {0, 3, 1, 2};
+        u8 shadeOf[4] = {0, 0, 0, 0};
         for (int i = 0; i < se.numPlayers && i < 4 && !teams; i++) {
             if (!se.players[i].present) continue;
-            int n = 0;
+            const u8* looks = PPOM::g_block.skins.looks;
+            u32 taken = 0;   // bit k: an earlier one has SHADES[k]
             for (int j = 0; j < i; j++) {
                 if (se.players[j].present && se.players[j].charKind == se.players[i].charKind &&
-                    sameLook(costume, alt, i, j)) n++;
+                    (sameLook(costume, alt, i, j) || (looks[i] && looks[i] == looks[j]))) taken |= 1u << shadeOf[j];
             }
+            int n = 0;
+            while (taken & (1u << n)) n++;   // (at most the three before)
+            shadeOf[i] = (u8)n;
             mm[MM_PLAYERS + i * PLAYER_SIZE + 0x0A] = SHADES[n];
         }
         PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
@@ -1000,6 +1054,8 @@ namespace OnlineMatch {
 #endif
         if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
         else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
+        // (a replay's next game would only turn it back)
+        if (!OnlineMenu::playsReplay()) restoreStandardCamera();
         backToCss(seq);
         return 1;
     }
@@ -1796,6 +1852,45 @@ namespace OnlineMatch {
             "bctr\n\t");
     }
 
+#ifndef WII_NATIVE   // (Brawl Minus alone)
+    // ---- Colour clash on a build without Brawl's shades ----
+    // A fighter's start draws its shade (gmPlayerInitData +0x0A) as its colour blend module's sub
+    // colour: 0x80834138 gets it, 0x80834144 skips it for -1, vtable +0x48 sets it from the table
+    // at [[r1+0x8A0]+0x48]. "Smash 4 Style Team Battles" (Brawl Minus 5.1.5) makes that skip
+    // unconditional (its team glow has the colours), so two players with one character and costume
+    // looked the same online. At 0x80834174, where the skip lands, r3 is still the shade: ours of
+    // a match that is not a team battle is set as Brawl would. Nothing on a build that sets it.
+    static const u32 SHADE_SKIP = 0x80834144;
+    extern "C" __attribute__((used)) void pponline_tintClash(int shade, u8* accesser, u8* sp)
+    {
+        if ((*(const u32*)SHADE_SKIP >> 26) != 18 || shade <= 0 || shade > 3) return;
+        if (!g_onlineCss || !g_onlineMatchGame || TrainingRoom::active() || PPOM::g_block.session.teams) return;
+        u32* const colours = *(u32**)(*(u8**)(sp + 0x8A0) + 0x48);
+        void* const blend = *(void**)(*(u8**)(accesser + 0xD8) + 0xAC);
+        typedef void (*SetSubColorFn)(void* module, u32* rgba, int on);
+        ((SetSubColorFn)(*(u32**)blend)[0x48 / 4])(blend, colours + shade, 1);
+    }
+
+    // sora_melee text+0x129760 (0x80834174) `lwz r3,0xD8(r29)`: the volatile registers are loaded
+    // anew after it, and the function saved LR.
+    __attribute__((naked)) void hookFighterShade()
+    {
+        asm volatile(
+            "extsb 3, 3\n\t"
+            "mr 4, 29\n\t"
+            "mr 5, 1\n\t"
+            "lis 12, pponline_tintClash@ha\n\t"
+            "addi 12, 12, pponline_tintClash@l\n\t"
+            "mtctr 12\n\t"
+            "bctrl\n\t"
+            "lwz 3, 0xD8(29)\n\t"
+            "lis 12, 0x8083\n\t"
+            "ori 12, 12, 0x4178\n\t"
+            "mtctr 12\n\t"
+            "bctr\n\t");
+    }
+#endif
+
     // ---- No snapshot online ----
     // Z on the pause screen takes Brawl's snapshot (bug report #53, 2026-10-18: CISS#598
     // "screenshot crashes the game"). IfPhoto's update (DOL 0x800F157C) plays its sound, logs
@@ -2338,5 +2433,8 @@ namespace OnlineMatch {
         api->syReplaceFunc(0x8005033C, reinterpret_cast<void*>(hkMatchPlayers), (void**)&s_origMatchPlayers);
         api->sySimpleHook(0x800F16DC, reinterpret_cast<void*>(hookSnapshot));
         api->sySimpleHookRel(0x00256EF0, reinterpret_cast<void*>(hookPauseResult), 27 /* SORA_MELEE */);
+#ifndef WII_NATIVE
+        api->sySimpleHookRel(0x00129760, reinterpret_cast<void*>(hookFighterShade), 27 /* SORA_MELEE */);
+#endif
     }
 }

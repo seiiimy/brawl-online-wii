@@ -60,6 +60,10 @@ extern "C" {
     // team's colour only (cssCostume notes a press in g_cssTeamStep: 1 next, 0xFF back).
     u8 g_cssTeamColours = 0;
     u8 g_cssTeamStep = 0;
+    // SKINS panels (cssCostumeTaken): the CSS slots of the other panels that show a skin.
+#ifndef WII_NATIVE
+    const u8* g_cssSkinPanels = PPOM::g_block.skins.panels;
+#endif
     // Tests (harness, through PPOnlineMain.map): Ranked's ping check popup (tickPingPopup).
     struct PingPopupDebug {
         u32 shown;      // frames it was up
@@ -109,6 +113,7 @@ namespace OnlineMenu {
         char status[128];
         bool statusRed;
         bool statusDirty;
+        u32 lineColour;            // the CSS's rule line's own colour (RGBA; lineColourOf)
         char quitNotice[PPOM::NAME_LEN * 3 + 8];   // "<name> quit": the last game ended by a quit
         u32 quitNoticeFrames;               // frames left to show it on the CSS
         u8 quitNoticePort;                  // whose quit it is
@@ -118,6 +123,7 @@ namespace OnlineMenu {
         u32 startGuard;         // frames START presses are dropped after the keypad (see codeEntered)
         bool cssSeen;           // the online CSS was up last frame (holdBGuard)
         bool bGuard;            // B still held from before this CSS: taken out until released
+        bool sssStartHeld;      // START is down since before the stage select opened (sssStartGuard)
         bool startOnLanding;    // START pressed while the coin flew to its place (startWithCoinUp)
         bool startDropHeld;     // the START that put the coin down is still held
         u32 roomLeaveFrames;    // frames on the CSS since the search started for the room
@@ -377,6 +383,16 @@ namespace OnlineMenu {
         if (s.bGuard) maskButtons(BTN_B);
     }
 
+    // The same for START on the online stage select, where it is a random stage: the CSS takes it
+    // out of the pads (maskStart), so the START that locked the last player in, still down when the
+    // stage select opens, was a new press there, and picked. Brawl Minus's opens soon enough for a
+    // tap of 8 frames. Until it is let go it is taken out of every pad: true meanwhile.
+    static bool sssStartGuard()
+    {
+        if (!(padButtons(0x0) & BTN_START)) s.sssStartHeld = false;
+        return s.sssStartHeld;
+    }
+
     // Takes `mask` out of this frame's presses only (pressed, pressed2), so a press the plugin
     // has used does nothing else, while the held bits (Brawl's hold-B-to-leave counter) stay.
     static void maskPressed(u32 mask)
@@ -614,6 +630,7 @@ namespace OnlineMenu {
 
     static const int TAG_SLOTS = 120;     // the save's tag records (0x78 = "no tag")
     static const u32 TAG_SIZE = 0x124;
+    static const u32 TAG_NAME = 0xE0;     // the name in a record, after its play records
 
     static u8* tagRecord(int index)
     {
@@ -622,7 +639,7 @@ namespace OnlineMenu {
         if (!isPtr(gg)) return NULL;
         u32 rec = *(u32*)(gg + 0x28);  // the save's name records
         if (!isPtr(rec)) return NULL;
-        u8* t = (u8*)(rec + 0xE0 + index * TAG_SIZE);
+        u8* t = (u8*)(rec + TAG_NAME + index * TAG_SIZE);
         return *(u16*)t ? t : NULL;    // an empty name is an unused slot
     }
 
@@ -894,7 +911,6 @@ namespace OnlineMenu {
         OnlineMatch::clearPickedStage();
     }
 
-#ifndef WII_NATIVE
     // The character a random filter drew, on the player's own panel while they are locked in with it
     // (lockIn's revealFiltered): its picture and name in place of RANDOM's. The panel holds that
     // character meanwhile (P+ loads a portrait a few frames later, for the character the panel has
@@ -922,7 +938,6 @@ namespace OnlineMenu {
         }
     }
 
-#endif
     // Back from the stage select with the pick (the loser's, Direct's and a room's): the lock-in
     // START made, with the stage. Not a new lock-in from the panel: no shield is held by then, so
     // vBrawl's Zero Suit Samus came back as Samus (bug report #789: in a room where the loser
@@ -984,7 +999,7 @@ namespace OnlineMenu {
         u32 gg = *(u32*)0x805A00E0;    // g_GameGlobal
         if (index < 0 || index >= TAG_SLOTS || !isPtr(gg)) return NULL;
         u32 rec = *(u32*)(gg + 0x28);
-        return isPtr(rec) ? (u8*)(rec + 0xE0 + index * TAG_SIZE) : NULL;
+        return isPtr(rec) ? (u8*)(rec + TAG_NAME + index * TAG_SIZE) : NULL;
     }
 
     static bool sameName(const u16* t, const u16* name)
@@ -1006,6 +1021,33 @@ namespace OnlineMenu {
         for (int b = 0; b < 4; b++) releaseBorrowed(b);
     }
 
+    // The save's tags without a gap. Brawl keeps them so: its name menu (Versus > Names) shows the
+    // records 0 to the number of used ones, erasing moves the rest down, and a new tag goes to the
+    // record of that number. A lent name still in the save (one way: the game closed on a match's
+    // last screen, once its session was over, and Brawl writes the save as it shuts down) is a tag
+    // at the table's end, and puts the player's next one past an empty record. The menu then has a
+    // row for an empty record, whose name it prints from a buffer nothing wrote: the row above it
+    // again, or bytes Brawl's text code never gets past, a frozen game (bug report #1002). So,
+    // outside the online modes: a lent name goes (a skin's marker anywhere, or any name near the
+    // table's end past an empty record), and the player's own tags move down, controls and all.
+    static const int LENT_FROM = TAG_SLOTS - 16;   // lent from the last record down, four a match
+
+    static void closeTagGaps()
+    {
+        int used = 0;
+        for (int r = 0; r < TAG_SLOTS; r++) {
+            u8* t = tagSlot(r);
+            if (!t) return;
+            const u16 first = *(u16*)t;
+            if (!first) continue;
+            if (first != PPOM::SKIN_MARK_LOCAL && (used == r || r < LENT_FROM)) {
+                if (used != r) memcpy(tagSlot(used) - TAG_NAME, t - TAG_NAME, TAG_SIZE);
+                if (used++ == r) continue;
+            }
+            memset(t, 0, (PPOM::TAG_CHARS + 1) * 2);
+        }
+    }
+
     void tagRecords(const u16* const* names, u8* out, u8* renamed)
     {
         *renamed = 0;
@@ -1023,6 +1065,10 @@ namespace OnlineMenu {
             int found = findTag(name);
             if (found >= 0) {
                 out[i] = (u8)found;
+                // (Two players with one name, the marker of the skin both play in: new to both.)
+                for (int j = 0; j < i; j++) {
+                    if (out[j] == out[i] && ((*renamed >> j) & 1)) *renamed |= (u8)(1u << i);
+                }
                 continue;
             }
             int b = 0;
@@ -1804,7 +1850,7 @@ namespace OnlineMenu {
     {
         const PPOM::Session& se = PPOM::g_block.session;
         const PPOM::Rules& ru = se.rules;
-        if (!ru.valid || !ru.stockControl || staminaOn()) return false;
+        if (!ru.valid || !ru.stockControl || staminaOn() || Build::handicapIsBuffer()) return false;
         return ru.style == PPOM::STYLE_STOCK || (se.special.rows[PPOM::SR_ATTACK] == 2 && Build::pplusSpecial());
     }
 
@@ -2435,14 +2481,31 @@ namespace OnlineMenu {
         PPOM::g_block.debug.scratch[12] |= 0x80000000u;   // tests: the own code is shown
     }
 
-    // MuMsg::printf does not apply the msbin's style tags, so set the colour (black as the
-    // original line, red for errors).
+    // The colour a line of the CSS's messages starts with (its tags: 0x12 and 0x0D styles, 0x0C the
+    // RGBA), black without one: P+'s rule line is black on its light bar, Brawl Minus's white on a
+    // dark one.
+    static u32 lineColourOf(const void* msbin, u32 line)
+    {
+        int len = 0;
+        const u8* p = (const u8*)Online::msbinLine(msbin, (int)line, &len);
+        for (int i = 0; p && i + 5 <= len;) {
+            if (p[i] == 0x0C) return ((u32)p[i + 1] << 24) | ((u32)p[i + 2] << 16) | ((u32)p[i + 3] << 8) | p[i + 4];
+            if (p[i] == 0x12) i += 2;
+            else if (p[i] == 0x0D) i += 3;
+            else break;
+        }
+        return 0x000000FF;
+    }
+
+    // MuMsg::printf does not apply the msbin's style tags, so set the colour (the original
+    // line's, red for errors).
     static void printCssStatus()
     {
         if (s.statusRed) {
             s.cssMsg->setFontColor(s.cssWindow, 255, 0, 0, 255);   // Slippi's error red FF0000FF
         } else {
-            s.cssMsg->setFontColor(s.cssWindow, 0, 0, 0, 255);
+            const u32 c = s.lineColour;
+            s.cssMsg->setFontColor(s.cssWindow, (u8)(c >> 24), (u8)(c >> 16), (u8)(c >> 8), (u8)c);
         }
         WindowSetting* ws = cssWindowSetting();
         char text[164];
@@ -2630,7 +2693,6 @@ namespace OnlineMenu {
             "bctr\n\t");
     }
 
-#ifndef WII_NATIVE
     // Every frame the character select looks up the tile a placed coin is on (r31) and gives the
     // panel (r27) that character when it has another: sel_char+0x6D24 `lwz r0,0x1B8(r27)`, the
     // panel's. While the panel shows a random filter's draw (showDraw) the coin is on '?', and the
@@ -2672,6 +2734,41 @@ namespace OnlineMenu {
             "cmpwi 5, 0x28\n\t"
             "bctr\n\t");
     }
+
+#ifndef WII_NATIVE   // (skins: a console has none)
+    // incCharColorNo / decCharColorNo (sel_char+0x17968 / +0x17A7C) step over a costume that another
+    // panel shows of the same character. Not when that panel shows a skin (SKINS panels, 1 + the slot): the
+    // slot is this machine's own for it, and this player picks the same skin there (the later of the two
+    // gets the clash's shade in the match). `cmpwi r0,0` at +0x17A14 / +0x17B24: r0 1 taken, r26 the
+    // costume tried; r11, r12 and ctr are free. P+'s hooks are at +0x17A1C / +0x17B2C, after it.
+#define CSS_COSTUME_TAKEN(back)               \
+    asm volatile(                             \
+        "cmpwi 0, 0\n\t"                      \
+        "beq 2f\n\t"                          \
+        "lis 12, g_onlineCss@ha\n\t"          \
+        "lbz 12, g_onlineCss@l(12)\n\t"       \
+        "cmpwi 12, 0\n\t"                     \
+        "beq 2f\n\t"                          \
+        "lis 12, g_cssSkinPanels@ha\n\t"      \
+        "lwz 12, g_cssSkinPanels@l(12)\n\t"   \
+        "lwz 12, 0(12)\n\t"                   \
+        "1:\n\t"                              \
+        "cmpwi 12, 0\n\t"                     \
+        "beq 2f\n\t"                          \
+        "rlwinm 11, 12, 0, 24, 31\n\t"        \
+        "addi 11, 11, -1\n\t"                 \
+        "srwi 12, 12, 8\n\t"                  \
+        "cmpw 11, 26\n\t"                     \
+        "bne 1b\n\t"                          \
+        "li 0, 0\n\t"                         \
+        "2:\n\t"                              \
+        "lis 12, 0x8069\n\t"                  \
+        "ori 12, 12, " back "\n\t"            \
+        "mtctr 12\n\t"                        \
+        "cmpwi 0, 0\n\t"                      \
+        "bctr\n\t")
+    __attribute__((naked)) void cssNextCostumeTaken() { CSS_COSTUME_TAKEN("0xA2DC"); }
+    __attribute__((naked)) void cssPrevCostumeTaken() { CSS_COSTUME_TAKEN("0xA3EC"); }
 
 #endif
     // setCharPic(area, css, kind, costume, isTeam, team, teamSet), sel_char+0x14B68 (0x8069742C)
@@ -2801,9 +2898,11 @@ namespace OnlineMenu {
         api->sySimpleHookRel(0x88B4, reinterpret_cast<void*>(cssPanelClick), 10);
         api->sySimpleHookRel(0x14B68, reinterpret_cast<void*>(cssCharPic), 10);
 #ifndef WII_NATIVE
+        api->sySimpleHookRel(0x17A14, reinterpret_cast<void*>(cssNextCostumeTaken), 10);
+        api->sySimpleHookRel(0x17B24, reinterpret_cast<void*>(cssPrevCostumeTaken), 10);
+#endif
         api->sySimpleHookRel(0x6D24, reinterpret_cast<void*>(cssCoinTile), 10);
         api->sySimpleHookRel(0xA2E0, reinterpret_cast<void*>(cssCoinHome), 10);
-#endif
         api->sySimpleHookRel(0xDDB0, reinterpret_cast<void*>(cssReadyBanner), 10);
         RulesButton::install(api);
     }
@@ -3952,7 +4051,7 @@ namespace OnlineMenu {
                 } else if (css >= 0) {
                     p.kind = (bits & PPOM::SLOT_READY) ? RoomCss::PV_READY : RoomCss::PV_CHOOSING;
                     p.css = (u8)css;
-                    p.costume = pl.roomCostume & PPOM::COSTUME_COLOUR;   // (an alt shows its colour)
+                    p.costume = Skins::panelCostume(i, pl.roomCostume);   // (an alt shows its colour)
                     // Locked in on RANDOM: the panel shows RANDOM, as that player's own does (the
                     // drawn character is not seen before the match).
                     if (pl.roomCostume & PPOM::COSTUME_RANDOM) {
@@ -4370,7 +4469,9 @@ namespace OnlineMenu {
         }
         int coin = plainCss(c);
         u8 kind = previewKind(coin);
-        PPOM::writeLockIn(false, (u8)coin, kind, (u8)lockCostume(kind), 0xFFFF, 0, (u8)roomGame(), NULL, s.startPad);
+        const u8 costume = (u8)lockCostume(kind);
+        Skins::takeOwn(true);   // (the skin on the coin, for the others' panels)
+        PPOM::writeLockIn(false, (u8)coin, kind, costume, 0xFFFF, 0, (u8)roomGame(), NULL, s.startPad);
     }
 
     // A 2v2 session's CSS (2026-11-03: as in Ranked, the match goes back to the CSS, where everyone
@@ -4394,7 +4495,9 @@ namespace OnlineMenu {
             } else {
                 int coin = plainCss(c);
                 u8 kind = previewKind(coin);
-                PPOM::writeLockIn(false, (u8)coin, kind, (u8)lockCostume(kind), 0xFFFF, 0, (u8)game, NULL, s.startPad);
+                const u8 costume = (u8)lockCostume(kind);
+                Skins::takeOwn(true);
+                PPOM::writeLockIn(false, (u8)coin, kind, costume, 0xFFFF, 0, (u8)game, NULL, s.startPad);
             }
         }
         RoomCss::setTwos(true);   // (a player gone: their panel is not shown)
@@ -4415,7 +4518,7 @@ namespace OnlineMenu {
             if (css >= 0) {
                 v.kind = (pl.roomSlot & PPOM::SLOT_READY) ? RoomCss::PV_READY : RoomCss::PV_CHOOSING;
                 v.css = (u8)css;
-                v.costume = pl.roomCostume & PPOM::COSTUME_COLOUR;
+                v.costume = Skins::panelCostume(i, pl.roomCostume);
                 if (pl.roomCostume & PPOM::COSTUME_RANDOM) {
                     v.css = 0x29;   // RANDOM, as their own panel shows it
                     v.costume = 0;
@@ -4687,7 +4790,8 @@ namespace OnlineMenu {
             // the slot's L-load (Cobalt: Build::shieldForm), nor on RANDOM where L+X / L+Y step it
             // to its extra fighters (Combo Mode: Build::randomExtraForm). ITEM with A still switches it.
             bool teamsSwitch = false;
-            const bool colourBox = RoomCss::handOnMyPlayerBox();
+            // (nor in the hand's wait after a colour step, when it reads no button: bug report #1014)
+            const bool colourBox = RoomCss::handStaysOnMyPlayerBox();
             u8* area = playerArea();
             const int areaCss = area ? *(const int*)(area + 0x1B8) : -1;
             const bool lLoad = area && (Build::hasSubSlots(areaCss) || Build::hasShieldForm(areaCss) ||
@@ -5750,6 +5854,7 @@ namespace OnlineMenu {
                 PPOM::post(PPOM::CMD_GET_ONLINE_STATUS, NULL, 0);
                 s.statusFrames = 0;
             }
+            if (s.mode < 0) closeTagGaps();
         }
         // Dolphin logs in by itself once the launcher writes user.json (Slippi's watcher), so
         // the menus ask again every second: the online modes unlock without leaving the page.
@@ -5769,7 +5874,10 @@ namespace OnlineMenu {
         bool onCss = g_onlineCss && s.mode >= 0 && characterSelect;
         if (!onCss) s.stepFloor = s.stepSeq;   // only a step asked for on the CSS counts there
         g_onlineCssLock = (onCss && (lockedIn() || waitsForCharTurn() || resumeStep())) ? 1 : 0;
-        if (g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0) {
+        const bool onSss = g_onlineCss && s.mode >= 0 && strcmp(scene, "scSelStage") == 0;
+        if (!onSss) s.sssStartHeld = true;
+        if (onSss) {
+            if (sssStartGuard()) maskButtons(BTN_START);
             if (s.quitNoticeFrames) --s.quitNoticeFrames;   // shown with the step (rankedText)
             // Direct's loser picks the stage on P+'s stage select. The pick is the stage and its
             // alternate (L/R); P+'s hazard toggle (Z on a stage or on Random) is a rule, which the
@@ -5994,9 +6102,7 @@ namespace OnlineMenu {
                 if (s.mode == PPOM::MODE_TWOS) tickTwosLobby();
             }
         }
-#ifndef WII_NATIVE
         showDraw();
-#endif
         followLocalSlot(pressed);   // the slot colour lines for the local panel's slot
         g_onlineCssLock = (lockedIn() || waitsForCharTurn() || resumeStep()) ? 1 : 0;
         PPOM::g_block.debug.scratch[1] = (u32)g_onlineCssLock | ((u32)s.phase << 4);   // harness/tests
@@ -6034,7 +6140,12 @@ namespace OnlineMenu {
         if (caller < SEL_CHAR_TEXT || caller >= SEL_CHAR_TEXT_END) return NULL;
         // The rule line: "-minute KO fest!" / "-stock Smash!" / ... / "-score KO fest!"; vanilla Brawl's
         // stock line (vBrawl's CSS) is "-man survival test!", which P+ changed (docs/design/every-game.md).
-        if (!(Online::msbinLineContains(msbin, (int)line, "fest!") ||
+        // Brawl Minus: " STOCK BRAWL!", " MINUTE COIN FEST!", "BRAWL 'TIL YOUR LAST BREATH..."
+        if (!(Online::msbinLineContains(msbin, (int)line, "BRAWL!") ||
+              Online::msbinLineContains(msbin, (int)line, "COIN FEST!") ||
+              Online::msbinLineContains(msbin, (int)line, "BRAWL 'TIL") ||
+              Online::msbinLineContains(msbin, (int)line, "BEAT 'EM UP") ||
+              Online::msbinLineContains(msbin, (int)line, "fest!") ||
               Online::msbinLineContains(msbin, (int)line, "survival test!") ||
               Online::msbinLineContains(msbin, (int)line, "Smash!") ||
               Online::msbinLineContains(msbin, (int)line, "'til you drop") ||
@@ -6045,6 +6156,7 @@ namespace OnlineMenu {
             s.haveWindow = s.ownShown = s.roomBtnsShown = s.gamesShown = false;   // a new CSS
         s.cssMsg = msg;
         s.cssWindow = window;
+        s.lineColour = lineColourOf(msbin, line);
         s.statusDirty = true;   // re-printed by the next tick with our colour
         // (returning " " here froze the display on the CSS: presents stopped; keep real text.
         // The cause was Text::printStyled's style prefix, fixed for bug report #272.)
@@ -6092,6 +6204,10 @@ namespace Text {
         // main menu PLAY ONLINE where the line is Brawl's own (Combo Mode: "Play different
         // modes while connected to Nintendo WFC.")
         {"muMenuMain", "Play different modes while connected", "Compete against online opponents."},
+        // Brawl Minus's own texts for the same lines (its mu_menumain.pac)
+        {"muMenuMain", "Online Practice Stage", "Compete against online opponents."},
+        {"muMenuMain", "Pin Clock was here", "Play a specific person."},
+        {"muMenuMain", "Sammi Husky is his teammate", "Join a room with its code."},
     };
 
     const char* overrideFor(MuMsg* msg, u32 window, u32 line, const void* msbin, u32 caller)
@@ -6114,7 +6230,7 @@ namespace Text {
             if (strcmp(scene, r.scene) != 0) continue;
             if (!Online::msbinLineContains(msbin, (int)line, r.match)) continue;
             // The ONLINE page's two buttons on a build that cannot play (Build::conforms): why.
-            if (i >= 1 && i <= 3 && !Build::conforms()) return Build::NOT_ONLINE;
+            if (((i >= 1 && i <= 3) || strcmp(r.match, "Online Practice Stage") == 0) && !Build::conforms()) return Build::NOT_ONLINE;
             return r.text;
         }
         return NULL;
