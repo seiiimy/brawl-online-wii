@@ -4,7 +4,13 @@ Brawl Online is by sarahkittyy. Wii port by Hero88go and Seimy.
 
 Play Project+ online on a real Wii against PC players: Direct 1v1, Unranked, 2v2, rooms for up to 4 players and chat, with rollback.
 
-**[Download the latest release](https://github.com/seiiimy/brawl-online-wii/releases/latest)**
+**[Signed Wii update for PC 0.2.77](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g15-c55) · Game 15 · Launcher v55**
+
+Already installed? Open Brawl Online for Wii with internet access. Reopen if prompted. Check for Game 15 and v55 before starting.
+
+**[Download the setup apps for a new installation](https://github.com/seiiimy/brawl-online-wii/releases/latest)**
+
+[Changes, verification and remaining tests](HANDOFF-PC-0.2.77.md)
 
 ## What you need
 

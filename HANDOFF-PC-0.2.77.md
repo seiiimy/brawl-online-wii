@@ -1,6 +1,6 @@
 # Wii support for PC 0.2.77
 
-Review build for Project+ Wii 3.2.1. This branch does not publish an automatic update.
+[Game 15 and launcher v55](https://github.com/seiiimy/brawl-online-wii/releases/tag/wii-321-g15-c55) are live for Project+ Wii 3.2.1. Both signatures verified and both payloads matched the live update service. The game also matched the independent rebuild.
 
 The Wii plugin follows PC commit 41240e3622081c7bf3190ba360336395034ffae8. It requests 591,476 of 592,000 bytes. A second build from the exported patch matched the SHA-256 in gameplay/upstream.json.
 
@@ -22,7 +22,7 @@ The PC changes from 0.2.76 to 0.2.77 touched the launcher, harness, website and 
 - The separate GekkoNet test passed 2,520 simulated matches with 6,174,752 matching checksums.
 - The launcher signed in with the dedicated test account and an emulated Wii U adapter.
 
-## Before live publication
+## Follow-up checks
 
 Run the official 0.2.77 client against a private Wii test build. Repeat the partner-code and team rooms, rule changes, equal-stock ledge timeout, chat and rejoin, best of five and four-player departure with loss. Several attempts under host load timed out. The PC launcher grouped the reconnect history correctly by set ID, but the interrupted run still needs a clean repeat.
 
