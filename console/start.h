@@ -143,6 +143,20 @@ static unsigned ahbValue() { return START_HOST_TEST; }   // host tests: no Wii r
 static unsigned ahbValue() { return *(volatile unsigned*)0xCD800064; }
 #endif
 static bool ahbOpen() { return ahbValue()==0xFFFFFFFFu; }
+// Auto tries the other drive only as a complete replacement. If both fail,
+// show the fault on the app drive and keep its paths for repair and retry.
+template<class Check>
+static const char* selectPack(bool& usb,bool fallback,Check check) {
+    const char* first=check(usb);
+    if(!first || !fallback) return first;
+    const Plan primary=plan;
+    if(!check(!usb)) {
+        usb=!usb;
+        return nullptr;
+    }
+    plan=primary;
+    return first;
+}
 // imageOk: a verified US image on the selected device. disc: a disc is inserted.
 static void resolve(bool usbAsSd,bool cardMoved,bool imageOk,bool disc,Method method,int packUsb=-1) {
     plan=Plan{};

@@ -110,15 +110,45 @@ int main(int argc,char** argv){
     ui::target=frame; ui::stride=640; ui::height=480;
     assert(!ui::usbAutoMiss && !ui::refresh && !ui::verified && !ui::diag[0] && !*ui::autoInfo);
     ui::nav.visible=true;
-    for(bool& enabled:ui::nav.enabled) enabled=true;
-    for(int i=0;i<ui::PageCount;i++) {
-        ui::nav.focus=i;
-        ui::nav.advanced=i>=ui::Summary;
-        ui::draw("Review game files",true);
-        if(i==ui::Play) assert(ui::gray[120][100]==ui::Mint+26);
-        else if(i<ui::Summary) assert(ui::gray[i==ui::Sources?242:294][100]==ui::Mint+25);
-        else assert(ui::gray[135+(i-ui::Summary)*39][100]==ui::Mint);
+    unsigned layouts=0;
+    for(unsigned mask=0;mask<8;++mask) {
+        ui::nav.enabled[ui::Play]=mask&1;
+        ui::nav.enabled[ui::SignIn]=mask&2;
+        ui::nav.enabled[ui::Sources]=mask&4;
+        ui::nav.enabled[ui::More]=true;
+        for(int focus=ui::Play;focus<=ui::More;++focus) {
+            if(!ui::nav.enabled[focus]) continue;
+            ui::nav.focus=focus;
+            ui::draw("Review game files",true);
+            assert(ui::gray[120][100]==(focus==ui::Play?ui::Mint+26:ui::Panel+8));
+            const bool sign=ui::nav.enabled[ui::SignIn];
+            int y=sign?230:242;
+            for(int i=ui::SignIn;i<=ui::More;++i) if(ui::nav.enabled[i]) {
+                assert(ui::gray[y][100]==(i==focus?ui::Mint+25:ui::Panel+1));
+                y+=sign?48:52;
+            }
+            ++layouts;
+        }
     }
+    ui::nav.advanced=true;
+    for(unsigned mask=1;mask<(1u<<(ui::PageCount-ui::Summary));++mask) {
+        int rows=0;
+        for(int i=ui::Summary;i<ui::PageCount;++i) {
+            ui::nav.enabled[i]=(mask>>(i-ui::Summary))&1;
+            rows+=ui::nav.enabled[i];
+        }
+        for(int focus=ui::Summary;focus<ui::PageCount;++focus) if(ui::nav.enabled[focus]) {
+            ui::nav.focus=focus;
+            ui::draw("Review game files",true);
+            int y=135;
+            for(int i=ui::Summary;i<ui::PageCount;++i) if(ui::nav.enabled[i]) {
+                assert(ui::gray[y][100]==(i==focus?ui::Mint:ui::Panel));
+                y+=rows>6?36:39;
+            }
+            ++layouts;
+        }
+    }
+    printf("PASS %u menu layouts and focus positions\n",layouts);
     ui::nav={}; draws=0;
     ui::note(false,"Online");
     unsigned last=0;

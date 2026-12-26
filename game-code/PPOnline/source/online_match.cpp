@@ -646,16 +646,20 @@ namespace OnlineMatch {
             // This player's skin (Skins, PPOM SKINS) takes the place of their tag: a record named with
             // its marker, so P+'s loader opens the skin's file the launcher put on the card.
             // Another player's skin that this machine has on too, likewise (§8.1). Not in the teams' costumes
-            // when that gives the player another costume than the one the skin stands for.
+            // when that gives the player another costume than the one the skin stands for. And not in
+            // All-Star: the marker and the pictures are the port's, for the skin of the last coin placed,
+            // so every fighter of the roster had that skin's portrait and stock icons on the machines
+            // that have it and their own on the others (bug report #1068).
+            const bool allStar = AllStar::on(se);
             static u16 skinName[4][PPOM::TAG_CHARS + 1];
             bool skinned = false;   // (this player's own port)
             bool inSkins[4] = {false, false, false, false};
             for (int i = 0; i < se.numPlayers && i < 4; i++) {
                 if (!se.players[i].present) continue;
-                if (ownSlot && !replay && i == me && Skins::tagName(skinName[i])) {
+                if (!allStar && ownSlot && !replay && i == me && Skins::tagName(skinName[i])) {
                     names[i] = skinName[i];
                     skinned = inSkins[i] = true;
-                } else if (!(ownSlot && !replay && i == me) && costume[i] == (se.players[i].costume & PPOM::COSTUME_COLOUR) &&
+                } else if (!allStar && !(ownSlot && !replay && i == me) && costume[i] == (se.players[i].costume & PPOM::COSTUME_COLOUR) &&
                            !alt[i] && Skins::portTagName(i, skinName[i])) {
                     names[i] = skinName[i];
                     inSkins[i] = true;
@@ -1487,11 +1491,44 @@ namespace OnlineMatch {
         return g_onlineCss && g_onlineMatchGame && PPOM::g_block.session.mode == PPOM::MODE_PAIR;
     }
 
+#ifndef WII_NATIVE
+    // Pokemon Stadium 2 without its transformations on Brawl Minus (bug report #1049), when the
+    // rules have its hazards off (`hazardStages`: Minus's Ranked and 2v2 lists). Minus has no
+    // hazard switch: it plays the disc's stage module (st_stadium.rel), which never reads the
+    // stage select's hazard bit. The stage counts down to the next transformation in its
+    // grTenganEvent at +0x1DC (stStadium::update, module text+0x27E0: once it has run out, and none
+    // is under way, the next one starts); stopped (its state 0, as grTenganEvent::end leaves it) it
+    // never runs out. The stage is in the memory the session rolls back, and the rules are the same
+    // on every machine and in the replay. Minus's stage select (Project M's) only: P+'s Stadium
+    // 2 reads the hazard bit itself. The big screen (the event at +0x6E8) goes on as before.
+    static void freezeStadium()
+    {
+        static const int PS2 = 0x14;
+        // g_stLoaderManager (sora_melee .bss+0x5910), its stage loader; the loader's module name
+        // and Stage (stLoaderStage::entryEntity, text+0x23FB80), the Stage's srStageKind.
+        static const u32 LOADER_MANAGER = 0x80B8A6D0, MANAGER_STAGE = 0x1C, LOADER_MODULE = 0x88,
+                         LOADER_STAGE = 0xC4, STAGE_KIND = 0x44;
+        static const u32 NEXT_CHANGE = 0x1DC, EVENT_LEFT = 0x0C, EVENT_STATE = 0xA4;
+        const PPOM::Rules& ru = PPOM::g_block.session.rules;
+        if (!ru.valid || PPOM::hazardsOn(ru, PS2) || Build::stageDesign() != Build::STAGES_PROJECT_M) return;
+        const u32 mgr = *(u32*)LOADER_MANAGER;
+        const u32 loader = isPtr(mgr) ? *(u32*)(mgr + MANAGER_STAGE) : 0;
+        const u32 stage = isPtr(loader) ? *(u32*)(loader + LOADER_STAGE) : 0;
+        const u32 module = isPtr(loader) ? *(u32*)(loader + LOADER_MODULE) : 0;
+        if (!isPtr(stage) || *(int*)(stage + STAGE_KIND) != PS2 || !isPtr(module) ||
+            strncmp((const char*)module, "st_stadium", 10) != 0) return;
+        if (*(u32*)(stage + NEXT_CHANGE + EVENT_STATE) == 0) return;
+        *(u32*)(stage + NEXT_CHANGE + EVENT_STATE) = 0;
+        *(float*)(stage + NEXT_CHANGE + EVENT_LEFT) = 0.0f;
+    }
+
+#endif
 #if defined(WII_STAGING) || defined(WII_PLAYER)
     // What the PC client reads at a loop top (GameplayRollback.cpp IsGameSet, SuddenDeathFollows, SceneShowsGameSet):
     // 1 the rule's game set, 2 a tie that goes on to sudden death, 4 the scene shows its game set.
-    unsigned endFlags()
+    unsigned endFlags(bool beforeSuddenDeath, bool& timedOut)
     {
+        timedOut = false;
         u8* manager = sceneManager();
         const u32 scene = manager ? *(u32*)(manager + 4) : 0;
         if (!isPtr(scene) || !Online::inScene("scMelee")) return 0;
@@ -1504,6 +1541,19 @@ namespace OnlineMatch {
         const u8 *m = (const u8*)mode, *r = (const u8*)info, kind = (m[8] >> 2) & 0x3F;
         if ((kind == 0 || kind == 1 || kind == 0xE || kind == 0x17 || kind == 0x18 || kind == 0x1C) && !m[0x14] &&
             (r[2] ? r[0x10] : r[0xF]) > 1) flags |= 2;
+#ifdef WII_PLAYER
+        // GameplaySession: at the very same loop top, including resimulation. A stock
+        // timeout with a unique winner must not advance to the sudden-death stage.
+        if (beforeSuddenDeath && (flags & 1)) {
+            const u8* mm = gg(8);
+            timedOut = mm && (mm[9] >> 5) == 1 && *(const s32*)(mm + 0x20) > 0 &&
+                       *(const u32*)(rule + 0xE0) == 0;
+            if (timedOut && (flags & 2) && wii::roomsCode::api && wii::roomsCode::api->timeoutDecided()) {
+                *(u8*)(info + (r[2] ? 0x10 : 0x0F)) = 1;
+                flags &= ~2u;
+            }
+        }
+#endif
         return flags;
     }
     // The match is over: its result, from the state of this loop top.
@@ -1574,6 +1624,9 @@ namespace OnlineMatch {
         if (g_onlineCss && g_onlineMatchGame) {
             banHomeMenu(true);
             noPause();
+#ifndef WII_NATIVE
+            freezeStadium();
+#endif
         }
 #endif
         if ((g_onlineCss && g_onlineMatchGame) || (dbg.cfg & PPOM::CFG_TEST_GONE)) tickPlayers();

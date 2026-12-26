@@ -25,6 +25,7 @@
 #include "wii/menu_key.h"
 #include "wii/setup_key.h"
 #include "wii/task_order.h"
+#include "wii/match_memory.h"
 #include "wii/early.h"
 #include "wii/suggest.h"
 #include "wii/link.h"
@@ -330,6 +331,7 @@ extern "C" unsigned boCompared,boMismatched,boFirstMismatch;
 static bool rollbackHoldsResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db);
 void rollbackClose();
 #endif
+static bool stockTimeout;
 void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
     releaseAudit();
 #ifdef WII_ROLLBACK
@@ -337,7 +339,7 @@ void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigne
 #endif
 #ifdef WII_PLAYER
     // Only here, where the deciding frame is confirmed: a guessed end may be taken back.
-    if(roomsCode::owns()) roomsCode::api->gameOver(PPOM::g_block.session.quitBy!=0,frame);
+    if(roomsCode::owns()) roomsCode::api->gameOver(PPOM::g_block.session.quitBy!=0,frame,stockTimeout);
 #endif
 #ifdef WII_PREDICT_TEST
     // Never report an outcome whose deciding input is unconfirmed.
@@ -365,6 +367,13 @@ static bool validRange(unsigned addr,unsigned n) {
     return !(addr&3) && ((addr>=0x80004000 && addr<=0x81800000-n) ||
                          (addr>=0x90000000 && addr<=0x93400000-n));
 }
+struct MatchMemory {
+    unsigned word(unsigned a) const { return *(const volatile unsigned*)a; }
+    unsigned char byte(unsigned a) const { return *(const volatile unsigned char*)a; }
+    void put(unsigned a,unsigned v) { *(volatile unsigned*)a=v; }
+    void fill(unsigned a,int v,unsigned n) { memset((void*)a,v,n); }
+};
+static MatchMemory memStart;
 unsigned char* journalStorage(unsigned);
 #ifndef WII_PLAYER
 // Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
@@ -862,7 +871,7 @@ static bool writeStart() {
     *(volatile unsigned*)0x805a0424=s.rng[1];
     *(volatile unsigned*)0x8059ff58=s.rng[2];
     OSReport("[BO-Wii] serial before=%08x host=%08x\n",*(volatile unsigned*)0x8059c668,s.serial);
-    *(volatile unsigned*)0x8059c668=s.serial;
+    *(volatile unsigned*)0x8059c668=startMemory::counter(memStart,s.serial);
     OSReport("[BO-Wii] applied host sync tasks=%u reordered=%u\n",tasks.seen,tasks.changed);
     return true;
 }
@@ -978,6 +987,7 @@ extern "C" void pponline_pinFile(unsigned char* mm) {
 void stagingStage(unsigned char* init) {
     if(cfg.version<19 || !menu.inRoom || !room.agreed.configured ||
        !init || init[18] || init[19]!=room.agreed.setup.stage) return;
+    startMemory::prepare(memStart);
     *(volatile unsigned*)0x805a00bc=room.seeds[0];
     *(volatile unsigned*)0x805a0424=room.seeds[1];
     *(volatile unsigned*)0x8059ff58=room.seeds[2];
@@ -994,12 +1004,8 @@ void stagingInit(unsigned char* init) {
     *(volatile unsigned*)0x805a00bc=room.seeds[0];
     *(volatile unsigned*)0x805a0424=room.seeds[1];
     *(volatile unsigned*)0x8059ff58=room.seeds[2];
-    // This hook runs earlier than desktop ApplyMatchStart. A joiner
-    // may create more scene objects before frame one than the host.
-    // Rewinding the same range to the host serial made P1 resolve to
-    // a stage object during damage processing. Keep pre-barrier
-    // objects separate, then use the host counter for all fighters.
-    *(volatile unsigned*)0x8059c668=room.match.host?0x10000u:(2u+room.index)<<16;
+    // Move surviving tasks before the scene creates this match's objects.
+    startMemory::begin(memStart);
     if(room.match.host) {
         if(cfg.variant==6 && init[18]==0 && init[19]==33) init[20]=6;
         memcpy(room.init,init,sizeof room.init);
@@ -1516,20 +1522,20 @@ void stagingMatch(unsigned game,const unsigned char* mm,const unsigned char* rul
         OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
 }
 #ifdef WII_PLAYER
-} namespace OnlineMatch { unsigned endFlags(); void reportEnd(); } namespace wii {
+} namespace OnlineMatch { unsigned endFlags(bool,bool&); void reportEnd(); } namespace wii {
 // The end of a match, step for step the PC client's (GameplaySession.cpp, "Match end"): the winner is read from the
 // state 19 frames after the game set on both machines, so a second KO in between counts the same for both; a tie goes
 // on to sudden death in the same session. Looked at where the PC looks: at the loop top, after the frame `game`.
 static struct MatchEnd { int set,tie,clear; unsigned stage; } matchEnd={-1,-1,-1,0};
 enum : int { EndAfterGameSet=19 };            // MAX_ROLLBACK_FRAMES + 12
-static void newMatchEnd() { matchEnd=MatchEnd{-1,-1,-1,0}; }
+static void newMatchEnd() { matchEnd=MatchEnd{-1,-1,-1,0}; stockTimeout=false; }
 #ifdef WII_ROLLBACK
 // rb_match.inc: from a tie on until the sudden death runs (the stage is built anew), no frame is guessed.
 static bool matchEnding() { return matchEnd.stage==1 || (!matchEnd.stage && matchEnd.tie>=0); }
 #endif
 static bool matchEnded(int game,bool again) {
     MatchEnd& e=matchEnd;
-    const unsigned flags=OnlineMatch::endFlags();
+    const unsigned flags=OnlineMatch::endFlags(e.stage==0,stockTimeout);
     const bool rule=flags&1,tie=rule && (flags&2);
     const int frame=game+1;
     bool over=false;

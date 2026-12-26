@@ -231,6 +231,9 @@ namespace Online {
         PPOM::g_block.debug.frames++;
         useOwnTracklists();
         Build::soloPokemonModules();
+#ifndef WII_NATIVE
+        Build::repairBufferedDashes(); // Brawl Minus only
+#endif
         Build::publish();
 #ifdef WII_NATIVE
         // The PowerPC time base runs at 60.75 MHz. Accumulate deltas so

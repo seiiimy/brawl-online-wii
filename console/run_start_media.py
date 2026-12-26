@@ -61,6 +61,27 @@ tests = r"""
 }
 using namespace start;
 int main() {
+    for(int mask=0;mask<16;mask++) {
+        const bool primaryUsb=mask&1, fallback=mask&2, primaryOk=mask&4, otherOk=mask&8;
+        bool usb=primaryUsb;
+        int tries=0;
+        const char* problem=selectPack(usb,fallback,[&](bool candidate)->const char* {
+            ++tries;
+            const bool first=candidate==primaryUsb;
+            plan=Plan{};
+            strcpy(plan.loader,candidate?"usb:/loader":"sd:/loader");
+            plan.issue=(first?primaryOk:otherOk)?nullptr:first?"Menu file changed":"Other loader missing";
+            return plan.issue;
+        });
+        const bool switched=!primaryOk && fallback && otherOk;
+        assert(tries==1+(!primaryOk && fallback));
+        assert(usb==(primaryUsb!=switched));
+        assert(!strcmp(plan.loader,usb?"usb:/loader":"sd:/loader"));
+        assert(problem==plan.issue);
+        if(primaryOk || switched) assert(!problem);
+        else assert(problem && !strcmp(problem,"Menu file changed"));
+    }
+    puts("PASS: 16 app drive, fallback and error combinations");
     static unsigned char dol[0x1fbd70+15];
     auto path=dol+0x1fbd70;
     assert(!routeUsbLog(dol,sizeof dol));

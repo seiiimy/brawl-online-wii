@@ -1,5 +1,5 @@
 diff --git a/game-code/PPOnline/Makefile b/game-code/PPOnline/Makefile
-index f6b4f68..4268c04 100644
+index f6b4f68c8..4268c0464 100644
 --- a/game-code/PPOnline/Makefile
 +++ b/game-code/PPOnline/Makefile
 @@ -1,6 +1,9 @@
@@ -164,7 +164,7 @@ index f6b4f68..4268c04 100644
  FLAGS_NOW := $(strip $(CC) $(CXXFLAGS) $(LDFLAGS) $(LDFILES) $(DOL_NAMES))
  ifneq ($(strip $(shell cat '$(FLAGS_STAMP)' 2>/dev/null)),$(FLAGS_NOW))
 diff --git a/game-code/PPOnline/include/font_cmap.h b/game-code/PPOnline/include/font_cmap.h
-index 5903939..be8231b 100644
+index 59039392e..be8231bca 100644
 --- a/game-code/PPOnline/include/font_cmap.h
 +++ b/game-code/PPOnline/include/font_cmap.h
 @@ -4,7 +4,7 @@
@@ -177,7 +177,7 @@ index 5903939..be8231b 100644
      // A CMAP chain's glyph for `code`, -1 if no block maps it (a direct table's 0xFFFF, "none",
      // goes on to the next block).
 diff --git a/game-code/PPOnline/include/online.h b/game-code/PPOnline/include/online.h
-index 7610332..47806c1 100644
+index 7610332a9..47806c177 100644
 --- a/game-code/PPOnline/include/online.h
 +++ b/game-code/PPOnline/include/online.h
 @@ -12,7 +12,7 @@ namespace Online {
@@ -190,7 +190,7 @@ index 7610332..47806c1 100644
      // Rumble (online.cpp, PADControlMotor and WPADControlMotor): mapped, only pad `from`'s
      // rumble (the local player's port's pad in the match: GameCube 0-3, Wii Remote 4-7) reaches a
 diff --git a/game-code/PPOnline/include/own_songs.h b/game-code/PPOnline/include/own_songs.h
-index cce5163..9b5b610 100644
+index cce516334..9b5b61014 100644
 --- a/game-code/PPOnline/include/own_songs.h
 +++ b/game-code/PPOnline/include/own_songs.h
 @@ -5,5 +5,9 @@
@@ -204,10 +204,10 @@ index cce5163..9b5b610 100644
 +#endif
  }
 diff --git a/game-code/PPOnline/include/ppom.h b/game-code/PPOnline/include/ppom.h
-index 6b1b3ce..1739c81 100644
+index e06b06589..45e6d3a8a 100644
 --- a/game-code/PPOnline/include/ppom.h
 +++ b/game-code/PPOnline/include/ppom.h
-@@ -1114,7 +1114,11 @@ namespace PPOM {
+@@ -1121,7 +1121,11 @@ namespace PPOM {
          Debug debug;
          Build build;
          Layout layout;
@@ -220,10 +220,10 @@ index 6b1b3ce..1739c81 100644
  
      // The lock-in (LOCAL): write it and bump its sequence.
 diff --git a/game-code/PPOnline/include/skins.h b/game-code/PPOnline/include/skins.h
-index 5316c64..a1607c6 100644
+index 417b29aee..6a727b856 100644
 --- a/game-code/PPOnline/include/skins.h
 +++ b/game-code/PPOnline/include/skins.h
-@@ -4,6 +4,16 @@
+@@ -4,6 +4,17 @@
  
  // The player's own skins in online matches (docs/design/skins-library.md §8; PPOM SKINS in ppom.h).
  namespace Skins {
@@ -235,12 +235,13 @@ index 5316c64..a1607c6 100644
 +    inline u8 panelCostume(int, u8 costume) { return costume; }
 +    inline bool tagName(u16*) { return false; }
 +    inline void setPictures(int, u8, const u16*) {}
++    inline int ownCssSlot() { return -1; }
 +    inline void install(CoreApi*) {}
 +#else
      // The costume the lock-in carries for this machine's CSS slot `slot` of `kind`: the stock
-     // slot an extra slot stands in for (its skin noted for the next lock-in, takeOwn), else the
-     // slot itself (0 past the stock list, as before).
-@@ -25,4 +35,5 @@ namespace Skins {
+     // slot an extra slot stands in for, or that the others see for a costume a skin has the place of
+     // (its skin noted for the next lock-in, takeOwn), else the slot itself (0 past the stock list, as before).
+@@ -27,4 +38,5 @@ namespace Skins {
      // portrait and stock icons (skins.cpp).
      void setPictures(int port, u8 kind, const u16* name);
      void install(CoreApi* api);
@@ -248,7 +249,7 @@ index 5316c64..a1607c6 100644
  }
 diff --git a/game-code/PPOnline/include/wii/block.h b/game-code/PPOnline/include/wii/block.h
 new file mode 100644
-index 0000000..d98ee00
+index 000000000..d98ee0077
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/block.h
 @@ -0,0 +1,37 @@
@@ -291,7 +292,7 @@ index 0000000..d98ee00
 +} }
 diff --git a/game-code/PPOnline/include/wii/chat_api.h b/game-code/PPOnline/include/wii/chat_api.h
 new file mode 100644
-index 0000000..a7f3bc7
+index 000000000..a7f3bc7ce
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_api.h
 @@ -0,0 +1,71 @@
@@ -368,7 +369,7 @@ index 0000000..a7f3bc7
 +#endif
 diff --git a/game-code/PPOnline/include/wii/chat_core.h b/game-code/PPOnline/include/wii/chat_core.h
 new file mode 100644
-index 0000000..fc3a3ee
+index 000000000..fc3a3ee0d
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_core.h
 @@ -0,0 +1,77 @@
@@ -451,7 +452,7 @@ index 0000000..fc3a3ee
 +} }
 diff --git a/game-code/PPOnline/include/wii/chat_crypto.h b/game-code/PPOnline/include/wii/chat_crypto.h
 new file mode 100644
-index 0000000..5e598b1
+index 000000000..5e598b1f5
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_crypto.h
 @@ -0,0 +1,39 @@
@@ -496,7 +497,7 @@ index 0000000..5e598b1
 +} }
 diff --git a/game-code/PPOnline/include/wii/chat_jobs.h b/game-code/PPOnline/include/wii/chat_jobs.h
 new file mode 100644
-index 0000000..64d3c4f
+index 000000000..64d3c4f48
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_jobs.h
 @@ -0,0 +1,30 @@
@@ -532,7 +533,7 @@ index 0000000..64d3c4f
 +} }
 diff --git a/game-code/PPOnline/include/wii/chat_mono.h b/game-code/PPOnline/include/wii/chat_mono.h
 new file mode 100644
-index 0000000..9c6ce08
+index 000000000..9c6ce086e
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_mono.h
 @@ -0,0 +1,1175 @@
@@ -1713,7 +1714,7 @@ index 0000000..9c6ce08
 +}
 diff --git a/game-code/PPOnline/include/wii/chat_quick.h b/game-code/PPOnline/include/wii/chat_quick.h
 new file mode 100644
-index 0000000..ffa040a
+index 000000000..ffa040a27
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_quick.h
 @@ -0,0 +1,23 @@
@@ -1742,7 +1743,7 @@ index 0000000..ffa040a
 +} }
 diff --git a/game-code/PPOnline/include/wii/chat_store.h b/game-code/PPOnline/include/wii/chat_store.h
 new file mode 100644
-index 0000000..20b4e3a
+index 000000000..20b4e3ab3
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_store.h
 @@ -0,0 +1,28 @@
@@ -1776,7 +1777,7 @@ index 0000000..20b4e3a
 +} }
 diff --git a/game-code/PPOnline/include/wii/chat_text.h b/game-code/PPOnline/include/wii/chat_text.h
 new file mode 100644
-index 0000000..0d17d8e
+index 000000000..0d17d8e29
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_text.h
 @@ -0,0 +1,13 @@
@@ -1795,7 +1796,7 @@ index 0000000..0d17d8e
 +} }
 diff --git a/game-code/PPOnline/include/wii/chat_ui.h b/game-code/PPOnline/include/wii/chat_ui.h
 new file mode 100644
-index 0000000..0e95b72
+index 000000000..0e95b72ab
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/chat_ui.h
 @@ -0,0 +1,13 @@
@@ -1814,7 +1815,7 @@ index 0000000..0e95b72
 +} }
 diff --git a/game-code/PPOnline/include/wii/compat/enet/unix.h b/game-code/PPOnline/include/wii/compat/enet/unix.h
 new file mode 100644
-index 0000000..1054bfe
+index 000000000..1054bfe23
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/compat/enet/unix.h
 @@ -0,0 +1,17 @@
@@ -1837,14 +1838,14 @@ index 0000000..1054bfe
 +#define ENET_NET_TO_HOST_32 ENET_HOST_TO_NET_32
 diff --git a/game-code/PPOnline/include/wii/compat/stdio.h b/game-code/PPOnline/include/wii/compat/stdio.h
 new file mode 100644
-index 0000000..ff26251
+index 000000000..ff26251af
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/compat/stdio.h
 @@ -0,0 +1 @@
 +// ENet debug printing is disabled on the console.
 diff --git a/game-code/PPOnline/include/wii/compat/stdlib.h b/game-code/PPOnline/include/wii/compat/stdlib.h
 new file mode 100644
-index 0000000..a5b67b3
+index 000000000..a5b67b340
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/compat/stdlib.h
 @@ -0,0 +1,5 @@
@@ -1855,7 +1856,7 @@ index 0000000..a5b67b3
 +#endif
 diff --git a/game-code/PPOnline/include/wii/compat/string.h b/game-code/PPOnline/include/wii/compat/string.h
 new file mode 100644
-index 0000000..d7d60a7
+index 000000000..d7d60a715
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/compat/string.h
 @@ -0,0 +1,4 @@
@@ -1865,7 +1866,7 @@ index 0000000..d7d60a7
 +void* memset(void*, int, size_t);
 diff --git a/game-code/PPOnline/include/wii/delay.h b/game-code/PPOnline/include/wii/delay.h
 new file mode 100644
-index 0000000..b5465e6
+index 000000000..b5465e6cc
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/delay.h
 @@ -0,0 +1,55 @@
@@ -1926,7 +1927,7 @@ index 0000000..b5465e6
 +}
 diff --git a/game-code/PPOnline/include/wii/dol.inc b/game-code/PPOnline/include/wii/dol.inc
 new file mode 100644
-index 0000000..d2236e6
+index 000000000..d2236e693
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/dol.inc
 @@ -0,0 +1,13 @@
@@ -1945,7 +1946,7 @@ index 0000000..d2236e6
 +DOL(__dt__14gfFileIOHandleFv)
 diff --git a/game-code/PPOnline/include/wii/early.h b/game-code/PPOnline/include/wii/early.h
 new file mode 100644
-index 0000000..f64ba17
+index 000000000..f64ba17cf
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/early.h
 @@ -0,0 +1,48 @@
@@ -1999,7 +2000,7 @@ index 0000000..f64ba17
 +}
 diff --git a/game-code/PPOnline/include/wii/enet_context.h b/game-code/PPOnline/include/wii/enet_context.h
 new file mode 100644
-index 0000000..f540860
+index 000000000..f540860a9
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/enet_context.h
 @@ -0,0 +1,26 @@
@@ -2031,7 +2032,7 @@ index 0000000..f540860
 +}
 diff --git a/game-code/PPOnline/include/wii/frame_audit.h b/game-code/PPOnline/include/wii/frame_audit.h
 new file mode 100644
-index 0000000..f754aee
+index 000000000..f754aee46
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/frame_audit.h
 @@ -0,0 +1,8 @@
@@ -2045,7 +2046,7 @@ index 0000000..f754aee
 +}
 diff --git a/game-code/PPOnline/include/wii/game_ticket.h b/game-code/PPOnline/include/wii/game_ticket.h
 new file mode 100644
-index 0000000..762fe19
+index 000000000..ff17ebfe2
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/game_ticket.h
 @@ -0,0 +1,60 @@
@@ -2065,7 +2066,7 @@ index 0000000..762fe19
 +// How a set's stages are chosen: strikes in game 1 (or every game), then bans and a pick.
 +struct Format {
 +    Byte bestOf,bans,strikeCount,strikes[8];
-+    bool dsr,everyGame,mkClause;
++    bool dsr,everyGame,mkClause,icsClause,mkIcsStrikes;
 +    unsigned firstStriker;                    // bit game-1: the side that strikes first
 +    StageList starters,counterpicks;
 +    const char* check() const;                // null, or what is wrong
@@ -2111,7 +2112,7 @@ index 0000000..762fe19
 +}
 diff --git a/game-code/PPOnline/include/wii/gc_age.h b/game-code/PPOnline/include/wii/gc_age.h
 new file mode 100644
-index 0000000..fddf20d
+index 000000000..fddf20dc6
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/gc_age.h
 @@ -0,0 +1,36 @@
@@ -2153,7 +2154,7 @@ index 0000000..fddf20d
 +}
 diff --git a/game-code/PPOnline/include/wii/gcadapter.h b/game-code/PPOnline/include/wii/gcadapter.h
 new file mode 100644
-index 0000000..5700215
+index 000000000..5700215d8
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/gcadapter.h
 @@ -0,0 +1,10 @@
@@ -2169,7 +2170,7 @@ index 0000000..5700215
 +} }
 diff --git a/game-code/PPOnline/include/wii/hash_compat/limits.h b/game-code/PPOnline/include/wii/hash_compat/limits.h
 new file mode 100644
-index 0000000..0db2e9d
+index 000000000..0db2e9d9c
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/hash_compat/limits.h
 @@ -0,0 +1,3 @@
@@ -2178,7 +2179,7 @@ index 0000000..0db2e9d
 +#define UINT_MAX 4294967295U
 diff --git a/game-code/PPOnline/include/wii/hash_compat/stdint.h b/game-code/PPOnline/include/wii/hash_compat/stdint.h
 new file mode 100644
-index 0000000..ee3a931
+index 000000000..ee3a9316a
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/hash_compat/stdint.h
 @@ -0,0 +1,2 @@
@@ -2186,7 +2187,7 @@ index 0000000..ee3a931
 +typedef unsigned char uint8_t; typedef unsigned short uint16_t; typedef unsigned int uint32_t; typedef unsigned long long uint64_t; typedef signed long long int64_t;
 diff --git a/game-code/PPOnline/include/wii/hash_compat/string.h b/game-code/PPOnline/include/wii/hash_compat/string.h
 new file mode 100644
-index 0000000..60502cf
+index 000000000..60502cf86
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/hash_compat/string.h
 @@ -0,0 +1,2 @@
@@ -2194,7 +2195,7 @@ index 0000000..60502cf
 +#include_next <string.h>
 diff --git a/game-code/PPOnline/include/wii/inputs.h b/game-code/PPOnline/include/wii/inputs.h
 new file mode 100644
-index 0000000..ec7ebb6
+index 000000000..ec7ebb675
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/inputs.h
 @@ -0,0 +1,16 @@
@@ -2216,7 +2217,7 @@ index 0000000..ec7ebb6
 +}
 diff --git a/game-code/PPOnline/include/wii/journal.h b/game-code/PPOnline/include/wii/journal.h
 new file mode 100644
-index 0000000..adf0fb2
+index 000000000..adf0fb282
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/journal.h
 @@ -0,0 +1,88 @@
@@ -2310,7 +2311,7 @@ index 0000000..adf0fb2
 +}
 diff --git a/game-code/PPOnline/include/wii/json.h b/game-code/PPOnline/include/wii/json.h
 new file mode 100644
-index 0000000..1b958ea
+index 000000000..1b958ea4d
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/json.h
 @@ -0,0 +1,59 @@
@@ -2375,7 +2376,7 @@ index 0000000..1b958ea
 +}
 diff --git a/game-code/PPOnline/include/wii/link.h b/game-code/PPOnline/include/wii/link.h
 new file mode 100644
-index 0000000..b3b3398
+index 000000000..b3b3398ea
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/link.h
 @@ -0,0 +1,54 @@
@@ -2435,7 +2436,7 @@ index 0000000..b3b3398
 +}
 diff --git a/game-code/PPOnline/include/wii/lobby.h b/game-code/PPOnline/include/wii/lobby.h
 new file mode 100644
-index 0000000..089c553
+index 000000000..089c55309
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/lobby.h
 @@ -0,0 +1,80 @@
@@ -2519,9 +2520,123 @@ index 0000000..089c553
 +// Includes fragment storage. Keep this off Brawl's thread stack.
 +extern Lobby room;
 +}
+diff --git a/game-code/PPOnline/include/wii/match_memory.h b/game-code/PPOnline/include/wii/match_memory.h
+new file mode 100644
+index 000000000..c17d1cda5
+--- /dev/null
++++ b/game-code/PPOnline/include/wii/match_memory.h
+@@ -0,0 +1,108 @@
++#pragma once
++// The two match-start boundaries in GameplaySession.cpp and GameplayRollback.cpp.
++// No allocation here. Never write a partial free list or a heap header.
++namespace wii { namespace startMemory {
++using U=unsigned;
++constexpr U First=0x10000, Kept=0x7fff0000, Variables=0x935f0000, VariableBytes=4*0x880;
++inline bool range(U a,U n) {
++    return (a>=0x80004000u && a<0x81800000u && n<=0x81800000u-a) ||
++           (a>=0x90000000u && a<0x93400000u && n<=0x93400000u-a);
++}
++inline bool block(U a,U lo,U end) {
++    return a>lo && !(a&3) && a<end && end-a>=32;
++}
++template<class M> U prepareHeap(M& m,U lo,U size) {
++    if(size<64 || (lo&3) || !range(lo,size)) return 0;
++    const U end=lo+size,head=m.word(lo+0x20);
++    if(!block(head,lo,end) || m.word(head+4)) return 0;
++    U count=0;
++    for(U a=head+32;a!=end;) {
++        if(!block(a,lo,end) || m.word(a)!=lo) return 0;
++        const U n=m.word(a+4);
++        if(n<32 || (n&3) || n>end-a) return 0;
++        ++count;
++        a+=n;
++    }
++    // Only accept free links at real block boundaries. Detect cycles before filling.
++    U a=head+32;
++    for(U f=m.word(head+8);f && f!=head;f=m.word(f+8)) {
++        if(!count-- || !block(f,lo,end)) return 0;
++        if(a>f) a=head+32;
++        while(a<f) a+=m.word(a+4);
++        if(a!=f) return 0;
++    }
++    U bytes=0;
++    for(U f=m.word(head+8);f && f!=head;f=m.word(f+8)) {
++        const U n=m.word(f+4)-32;
++        if(n) m.fill(f+32,0xcc,n);
++        bytes+=n;
++    }
++    return bytes;
++}
++template<class M> bool gameHeap(M& m,U name) {
++    if(!range(name,20)) return false;
++    static const char* const names[]={"Fighter1Instance","Fighter2Instance","Fighter3Instance","Fighter4Instance",
++        "FighterTechqniq","ItemInstance","StageInstance","Physics","InfoInstance"};
++    for(const char* s:names) {
++        U i=0;
++        while(s[i] && m.byte(name+i)==(unsigned char)s[i]) ++i;
++        if(!s[i] && !m.byte(name+i)) return true;
++    }
++    return false;
++}
++template<class M> U prepare(M& m) {
++    U bytes=0;
++    for(U i=1;i<0x48;++i) {
++        const U e=0x80494958+16*i;
++        if(gameHeap(m,m.word(e))) bytes+=prepareHeap(m,m.word(e+4),m.word(e+8));
++    }
++    // P+ Wii 3.2.1's Memory.asm keeps the four 0x880-byte records above
++    // the ordinary heaps. Require its constructor hook before touching them.
++    const U hook=0x80585540,op=m.word(hook);
++    if((op&0xfc000003u)==0x48000000u) {
++        const U target=hook+U(int(op<<6)>>6);
++        if(range(target,64)) for(U i=0;i<16;++i) {
++            if((m.word(target+4*i)&0xfc1fffffu)==(0x3c000000u|(Variables>>16))) {
++                m.fill(Variables,0,VariableBytes);
++                bytes+=VariableBytes;
++                break;
++            }
++        }
++    }
++    return bytes;
++}
++// The 17 scheduler lists and the suspension list share the next link at +8.
++template<class M,class Visit> bool tasks(M& m,Visit visit) {
++    const U sched=m.word(0x805a0068);
++    if((sched&3) || !range(sched,0x134)) return false;
++    for(U i=0;i<18;++i) {
++        U t=m.word(sched+(i==17?0x130:0x14+4*i));
++        for(U n=0;n<4096 && !(t&3) && range(t,0x2c);++n) {
++            if(visit(t,m.word(t+0x28))) return true;
++            t=m.word(t+8);
++        }
++    }
++    return false;
++}
++template<class M> void begin(M& m) {
++    U next=Kept;
++    tasks(m,[&](U t,U id) {
++        if(id>=First && id<Kept) {
++            while(next<0x80000000u && tasks(m,[&](U,U old){return old==next;})) ++next;
++            if(next==0x80000000u) return true;
++            m.put(t+0x28,next++);
++        }
++        return false;
++    });
++    m.put(0x8059c668,First);
++}
++template<class M> U counter(M& m,U wanted) {
++    // Objects created during this match already have copies of their ids in attacks.
++    // Keep those ids and continue above them, including on a guest's first match.
++    tasks(m,[&](U,U id) {
++        if(id>=wanted && id<Kept) wanted=id+1;
++        return false;
++    });
++    return wanted;
++}
++} }
 diff --git a/game-code/PPOnline/include/wii/menu.h b/game-code/PPOnline/include/wii/menu.h
 new file mode 100644
-index 0000000..c02ffd4
+index 000000000..c02ffd4f2
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/menu.h
 @@ -0,0 +1,30 @@
@@ -2557,7 +2672,7 @@ index 0000000..c02ffd4
 +}
 diff --git a/game-code/PPOnline/include/wii/menu_key.h b/game-code/PPOnline/include/wii/menu_key.h
 new file mode 100644
-index 0000000..f64e659
+index 000000000..f64e65903
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/menu_key.h
 @@ -0,0 +1,48 @@
@@ -2611,7 +2726,7 @@ index 0000000..f64e659
 +}
 diff --git a/game-code/PPOnline/include/wii/mesh.h b/game-code/PPOnline/include/wii/mesh.h
 new file mode 100644
-index 0000000..4e1bc9a
+index 000000000..4e1bc9af8
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/mesh.h
 @@ -0,0 +1,44 @@
@@ -2661,7 +2776,7 @@ index 0000000..4e1bc9a
 +}
 diff --git a/game-code/PPOnline/include/wii/mesh_game.h b/game-code/PPOnline/include/wii/mesh_game.h
 new file mode 100644
-index 0000000..bdd114c
+index 000000000..bdd114cbe
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/mesh_game.h
 @@ -0,0 +1,92 @@
@@ -2759,7 +2874,7 @@ index 0000000..bdd114c
 +}
 diff --git a/game-code/PPOnline/include/wii/mesh_room.h b/game-code/PPOnline/include/wii/mesh_room.h
 new file mode 100644
-index 0000000..9242979
+index 000000000..92429798a
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/mesh_room.h
 @@ -0,0 +1,89 @@
@@ -2854,7 +2969,7 @@ index 0000000..9242979
 +}
 diff --git a/game-code/PPOnline/include/wii/mm.h b/game-code/PPOnline/include/wii/mm.h
 new file mode 100644
-index 0000000..dc66aed
+index 000000000..dc66aedcc
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/mm.h
 @@ -0,0 +1,25 @@
@@ -2885,7 +3000,7 @@ index 0000000..dc66aed
 +}
 diff --git a/game-code/PPOnline/include/wii/mmlink.h b/game-code/PPOnline/include/wii/mmlink.h
 new file mode 100644
-index 0000000..431d7b8
+index 000000000..431d7b8dc
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/mmlink.h
 @@ -0,0 +1,48 @@
@@ -2939,10 +3054,10 @@ index 0000000..431d7b8
 +}
 diff --git a/game-code/PPOnline/include/wii/net_game.h b/game-code/PPOnline/include/wii/net_game.h
 new file mode 100644
-index 0000000..8db3a8a
+index 000000000..640972090
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/net_game.h
-@@ -0,0 +1,104 @@
+@@ -0,0 +1,105 @@
 +#pragma once
 +#include "wii/rooms.h"
 +#include "wii/menu.h"
@@ -2984,7 +3099,8 @@ index 0000000..8db3a8a
 +    bool command(const PPOM::Request& q,PPOM::Response& r,unsigned ms);   // true: answered here
 +    bool owns() const { return kind!=NetNone; }
 +    bool goesOn() const;                      // after a game: another one in the same session
-+    void gameOver(bool quit,unsigned frames); // Game Set, or the quit that ends the match
++    static bool timeoutDecided();
++    void gameOver(bool quit,unsigned frames,bool timedOut); // Game Set, or the quit that ends the match
 +    const char* account(bool name) const;
 +    // --- RoomsHost
 +    bool startGame(const RoomStart64&) override;
@@ -3049,7 +3165,7 @@ index 0000000..8db3a8a
 +}
 diff --git a/game-code/PPOnline/include/wii/play.h b/game-code/PPOnline/include/wii/play.h
 new file mode 100644
-index 0000000..40da050
+index 000000000..40da0506c
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/play.h
 @@ -0,0 +1,13 @@
@@ -3068,7 +3184,7 @@ index 0000000..40da050
 +}
 diff --git a/game-code/PPOnline/include/wii/player.h b/game-code/PPOnline/include/wii/player.h
 new file mode 100644
-index 0000000..7e0bb2f
+index 000000000..7e0bb2f92
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/player.h
 @@ -0,0 +1,47 @@
@@ -3121,7 +3237,7 @@ index 0000000..7e0bb2f
 +}
 diff --git a/game-code/PPOnline/include/wii/prediction.h b/game-code/PPOnline/include/wii/prediction.h
 new file mode 100644
-index 0000000..9c33543
+index 000000000..9c3354379
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/prediction.h
 @@ -0,0 +1,26 @@
@@ -3153,7 +3269,7 @@ index 0000000..9c33543
 +}
 diff --git a/game-code/PPOnline/include/wii/quick_chat.h b/game-code/PPOnline/include/wii/quick_chat.h
 new file mode 100644
-index 0000000..e5909c5
+index 000000000..e5909c5b5
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/quick_chat.h
 @@ -0,0 +1,40 @@
@@ -3199,7 +3315,7 @@ index 0000000..e5909c5
 +}
 diff --git a/game-code/PPOnline/include/wii/rb.h b/game-code/PPOnline/include/wii/rb.h
 new file mode 100644
-index 0000000..ca38f01
+index 000000000..ca38f0106
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rb.h
 @@ -0,0 +1,37 @@
@@ -3242,7 +3358,7 @@ index 0000000..ca38f01
 +} }
 diff --git a/game-code/PPOnline/include/wii/rb_api.h b/game-code/PPOnline/include/wii/rb_api.h
 new file mode 100644
-index 0000000..8976741
+index 000000000..8976741a4
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rb_api.h
 @@ -0,0 +1,34 @@
@@ -3282,7 +3398,7 @@ index 0000000..8976741
 +} }
 diff --git a/game-code/PPOnline/include/wii/rb_check.h b/game-code/PPOnline/include/wii/rb_check.h
 new file mode 100644
-index 0000000..ac196e9
+index 000000000..ac196e925
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rb_check.h
 @@ -0,0 +1,5 @@
@@ -3293,7 +3409,7 @@ index 0000000..ac196e9
 +} }
 diff --git a/game-code/PPOnline/include/wii/rb_game.h b/game-code/PPOnline/include/wii/rb_game.h
 new file mode 100644
-index 0000000..fd68437
+index 000000000..72d38a3e9
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rb_game.h
 @@ -0,0 +1,20 @@
@@ -3313,13 +3429,13 @@ index 0000000..fd68437
 +inline bool within(unsigned a,unsigned n,unsigned lo,unsigned hi) { return a>=lo && a<=hi && n<=hi-a; }
 +inline bool gameMemory(unsigned a,unsigned n) {
 +    return within(a,n,0x80000000u,0x81800000u) || within(a,n,0x90000000u,heapsEnd) ||
-+           within(a,n,0x935f0000u,0x935f2000u);
++           within(a,n,0x935f0000u,0x935f2200u);
 +}
 +extern void (*atRender)(); // called when a new frame starts to draw
 +} }
 diff --git a/game-code/PPOnline/include/wii/rb_replay.h b/game-code/PPOnline/include/wii/rb_replay.h
 new file mode 100644
-index 0000000..cdfe52d
+index 000000000..cdfe52dc0
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rb_replay.h
 @@ -0,0 +1,15 @@
@@ -3340,7 +3456,7 @@ index 0000000..cdfe52d
 +} }
 diff --git a/game-code/PPOnline/include/wii/rb_stats.h b/game-code/PPOnline/include/wii/rb_stats.h
 new file mode 100644
-index 0000000..3c1907b
+index 000000000..3c1907b2d
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rb_stats.h
 @@ -0,0 +1,40 @@
@@ -3386,7 +3502,7 @@ index 0000000..3c1907b
 +} }
 diff --git a/game-code/PPOnline/include/wii/rollback.h b/game-code/PPOnline/include/wii/rollback.h
 new file mode 100644
-index 0000000..db27eaf
+index 000000000..db27eaf8b
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rollback.h
 @@ -0,0 +1,29 @@
@@ -3421,7 +3537,7 @@ index 0000000..db27eaf
 +}
 diff --git a/game-code/PPOnline/include/wii/rooms.h b/game-code/PPOnline/include/wii/rooms.h
 new file mode 100644
-index 0000000..f09407e
+index 000000000..f09407ed2
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rooms.h
 @@ -0,0 +1,147 @@
@@ -3574,7 +3690,7 @@ index 0000000..f09407e
 +}
 diff --git a/game-code/PPOnline/include/wii/rooms_api.h b/game-code/PPOnline/include/wii/rooms_api.h
 new file mode 100644
-index 0000000..d8cfd76
+index 000000000..f07ab94bf
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rooms_api.h
 @@ -0,0 +1,56 @@
@@ -3605,11 +3721,11 @@ index 0000000..d8cfd76
 +    char* (*scratch)(unsigned);
 +};
 +struct Api {
-+    enum : unsigned { Version=3 };
++    enum : unsigned { Version=4 };
 +    unsigned version;
 +    void (*begin)(const Identity&); void (*tick)(unsigned); void (*publish)(unsigned);
 +    bool (*command)(const PPOM::Request&,PPOM::Response&,unsigned);
-+    bool (*owns)(); bool (*goesOn)(); bool (*matchTick)(unsigned); void (*gameOver)(bool,unsigned);
++    bool (*owns)(); bool (*goesOn)(); bool (*matchTick)(unsigned); void (*gameOver)(bool,unsigned,bool); bool (*timeoutDecided)();
 +    bool (*online)(); const char* (*error)(); bool (*inRoom)();
 +    TicketState (*readTicket)(const char*,unsigned,Request,const char*,const GameTicket*&,Match&,char*,unsigned);
 +    void (*unreached)(unsigned,char*,unsigned); void (*errorText)(const char*,unsigned,char*,unsigned);
@@ -3636,7 +3752,7 @@ index 0000000..d8cfd76
 +} }
 diff --git a/game-code/PPOnline/include/wii/rooms_enet.h b/game-code/PPOnline/include/wii/rooms_enet.h
 new file mode 100644
-index 0000000..c9d456d
+index 000000000..c9d456d49
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rooms_enet.h
 @@ -0,0 +1,10 @@
@@ -3652,7 +3768,7 @@ index 0000000..c9d456d
 +} }
 diff --git a/game-code/PPOnline/include/wii/rooms_host.h b/game-code/PPOnline/include/wii/rooms_host.h
 new file mode 100644
-index 0000000..a179389
+index 000000000..a179389e5
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rooms_host.h
 @@ -0,0 +1,8 @@
@@ -3666,7 +3782,7 @@ index 0000000..a179389
 +#define g_block hostBlock()
 diff --git a/game-code/PPOnline/include/wii/rooms_pictures.h b/game-code/PPOnline/include/wii/rooms_pictures.h
 new file mode 100644
-index 0000000..b25ca99
+index 000000000..b25ca991c
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rooms_pictures.h
 @@ -0,0 +1,3 @@
@@ -3675,10 +3791,10 @@ index 0000000..b25ca99
 +namespace wii { namespace roomsCode { enum : unsigned { Pictures=17920 }; extern unsigned char* pictures; } }
 diff --git a/game-code/PPOnline/include/wii/rules.h b/game-code/PPOnline/include/wii/rules.h
 new file mode 100644
-index 0000000..a61bffd
+index 000000000..63429f6fc
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/rules.h
-@@ -0,0 +1,21 @@
+@@ -0,0 +1,22 @@
 +#pragma once
 +#include "wii/json.h"
 +// A match's rules as mm sends them (`rules` of a ticket or a room's state), kept as the bytes the
@@ -3688,6 +3804,7 @@ index 0000000..a61bffd
 +    unsigned char main[32];      // PPOM::Rules; main[0] 1: there are rules
 +    unsigned char special[9];    // PPOM::Special rows[8], staminaType
 +    unsigned char brawl[3];      // scoreDisplay, hideDamage, mkClause
++    unsigned char icsFdClause,ledgeGrabLimit;
 +    bool valid() const { return main[0]==1; }
 +    bool equals(const MatchRules& b) const;
 +    bool stockControl() const { return main[19]!=0; }
@@ -3702,7 +3819,7 @@ index 0000000..a61bffd
 +}
 diff --git a/game-code/PPOnline/include/wii/set_play.h b/game-code/PPOnline/include/wii/set_play.h
 new file mode 100644
-index 0000000..600bd45
+index 000000000..9c468e849
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/set_play.h
 @@ -0,0 +1,67 @@
@@ -3751,12 +3868,12 @@ index 0000000..600bd45
 +private:
 +    void enter(Byte game);
 +    void lists(const SetWorld& w,Actions (&out)[2]) const;
-+    void shown(const SetWorld& w,int free,Actions (&out)[2]);       // with our presses the host has not answered yet
-+    void take(const SetWorld& w,int free);                          // the host: every player's new presses
++    void shown(const SetWorld& w,Clauses clauses,Actions (&out)[2]);       // with our presses the host has not answered yet
++    void take(const SetWorld& w,Clauses clauses);                          // the host: every player's new presses
 +    unsigned sideOf(unsigned port) const;
 +    void sideNames(unsigned side,char (&out)[140]) const;
 +    unsigned pickAlternate(const SetWorld& w,const Steps& e) const;
-+    int freePicker(const SetWorld& w) const;                        // -1 none, -2 not known yet
++    Clauses gameClauses(const SetWorld& w) const;                        // -1 none, -2 not known yet
 +    bool locked(unsigned side,const SetWorld& w) const;
 +    bool charsPending(const SetWorld& w) const;
 +    unsigned elapsed(const SetWorld& w,unsigned step);
@@ -3775,10 +3892,10 @@ index 0000000..600bd45
 +}
 diff --git a/game-code/PPOnline/include/wii/set_steps.h b/game-code/PPOnline/include/wii/set_steps.h
 new file mode 100644
-index 0000000..aa42c8a
+index 000000000..a3298abce
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/set_steps.h
-@@ -0,0 +1,37 @@
+@@ -0,0 +1,42 @@
 +#pragma once
 +#include "wii/game_ticket.h"
 +// The stage steps of a set's game and the placings of a match: the pure rules of the PC client's
@@ -3794,31 +3911,36 @@ index 0000000..aa42c8a
 +    StageList remaining;
 +    unsigned short stage;                     // 0xffff until decided
 +};
-+// `freePicker`: the side the MK stage clause lets pick any stage, -1 none.
-+void evaluateSteps(const Format& f,const SetState& set,unsigned game,const Actions (&actions)[2],int freePicker,Steps& out);
-+int mkClausePicker(const Format& f,const Byte (&kinds)[2][2],unsigned members);
++// An MK free pick and an automatic Final Destination strike are mutually exclusive.
++struct Clauses {
++    int freePicker,fdSide;
++    Clauses(int pick=-1,int fd=-1) : freePicker(pick),fdSide(fd) {}
++};
++void evaluateSteps(const Format& f,const SetState& set,unsigned game,const Actions (&actions)[2],Clauses clauses,Steps& out);
++Clauses characterClauses(const Format& f,const Byte (&kinds)[2][2],unsigned members);
 +// 2v2: either teammate presses, the session's host decides between them.
 +struct Press { Byte step,stage; };
 +struct Presses { Byte count; Press press[64]; };
 +struct SharedSteps { Actions actions[2]; Byte taken[4]; };
 +// Takes every new press; returns the ports (bits) with one that came too late.
 +unsigned takePresses(const Format& f,const SetState& set,unsigned game,const signed char (&sideOfPort)[4],
-+                     const Presses (&presses)[4],SharedSteps& host,int freePicker);
-+bool applyPress(const Format& f,const SetState& set,unsigned game,unsigned side,Press p,Actions (&lists)[2],int freePicker);
++                     const Presses (&presses)[4],SharedSteps& host,Clauses clauses);
++bool applyPress(const Format& f,const SetState& set,unsigned game,unsigned side,Press p,Actions (&lists)[2],Clauses clauses);
 +
 +enum : Byte { NoTeam=0xff };
 +enum SetupError : Byte { SetupOk=0,SetupSameTeam=1,SetupNoTeam=2,SetupFewPlayers=3 };
 +struct Seat { bool present; Byte team; };
 +struct TeamSetup { bool teams; Byte error,team[4]; };
 +TeamSetup decideTeams(bool on,const Seat (&seats)[4]);
-+struct PortEnd { bool present; Byte team,out,scorePlace; int stocks; float damage; };
++struct PortEnd { bool present; Byte team,out,scorePlace; int stocks; float damage; bool overLimit; };
 +struct Outcome { Byte winner,pickers,place[4]; };    // winner: a port, 0xfe shared
++Outcome decideDuel(unsigned a,unsigned b,const PortEnd (&ports)[4]);
 +Outcome decideOutcome(bool teams,const PortEnd (&ports)[4]);
 +int stagePickPort(unsigned pickers,const unsigned short (&picks)[4]);   // -1: nobody's
 +}
 diff --git a/game-code/PPOnline/include/wii/setup.h b/game-code/PPOnline/include/wii/setup.h
 new file mode 100644
-index 0000000..955f648
+index 000000000..955f64845
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/setup.h
 @@ -0,0 +1,54 @@
@@ -3878,7 +4000,7 @@ index 0000000..955f648
 +}
 diff --git a/game-code/PPOnline/include/wii/setup_key.h b/game-code/PPOnline/include/wii/setup_key.h
 new file mode 100644
-index 0000000..3d96380
+index 000000000..3d9638099
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/setup_key.h
 @@ -0,0 +1,24 @@
@@ -3908,7 +4030,7 @@ index 0000000..3d96380
 +}
 diff --git a/game-code/PPOnline/include/wii/signin_boot.h b/game-code/PPOnline/include/wii/signin_boot.h
 new file mode 100644
-index 0000000..cc38b0b
+index 000000000..cc38b0bf6
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/signin_boot.h
 @@ -0,0 +1,9 @@
@@ -3923,7 +4045,7 @@ index 0000000..cc38b0b
 +} }
 diff --git a/game-code/PPOnline/include/wii/sparse_layout.h b/game-code/PPOnline/include/wii/sparse_layout.h
 new file mode 100644
-index 0000000..7fc1d83
+index 000000000..7fc1d8310
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/sparse_layout.h
 @@ -0,0 +1,58 @@
@@ -3987,7 +4109,7 @@ index 0000000..7fc1d83
 +}
 diff --git a/game-code/PPOnline/include/wii/sparse_undo.h b/game-code/PPOnline/include/wii/sparse_undo.h
 new file mode 100644
-index 0000000..e8d87b3
+index 000000000..e8d87b36a
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/sparse_undo.h
 @@ -0,0 +1,611 @@
@@ -4604,7 +4726,7 @@ index 0000000..e8d87b3
 +}
 diff --git a/game-code/PPOnline/include/wii/stage_session.h b/game-code/PPOnline/include/wii/stage_session.h
 new file mode 100644
-index 0000000..44e26b9
+index 000000000..44e26b9e0
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/stage_session.h
 @@ -0,0 +1,11 @@
@@ -4621,7 +4743,7 @@ index 0000000..44e26b9
 +}
 diff --git a/game-code/PPOnline/include/wii/static_regions.h b/game-code/PPOnline/include/wii/static_regions.h
 new file mode 100644
-index 0000000..386cb8d
+index 000000000..386cb8d99
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/static_regions.h
 @@ -0,0 +1,55 @@
@@ -4682,7 +4804,7 @@ index 0000000..386cb8d
 +}
 diff --git a/game-code/PPOnline/include/wii/substage.h b/game-code/PPOnline/include/wii/substage.h
 new file mode 100644
-index 0000000..85e06d1
+index 000000000..85e06d1c8
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/substage.h
 @@ -0,0 +1,18 @@
@@ -4706,7 +4828,7 @@ index 0000000..85e06d1
 +}
 diff --git a/game-code/PPOnline/include/wii/suggest.h b/game-code/PPOnline/include/wii/suggest.h
 new file mode 100644
-index 0000000..d65e268
+index 000000000..d65e268ab
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/suggest.h
 @@ -0,0 +1,44 @@
@@ -4756,7 +4878,7 @@ index 0000000..d65e268
 +extern "C" wii::suggest::Stats boSuggest;
 diff --git a/game-code/PPOnline/include/wii/task_order.h b/game-code/PPOnline/include/wii/task_order.h
 new file mode 100644
-index 0000000..21cec31
+index 000000000..21cec3106
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/task_order.h
 @@ -0,0 +1,55 @@
@@ -4817,7 +4939,7 @@ index 0000000..21cec31
 +}
 diff --git a/game-code/PPOnline/include/wii/ticket.h b/game-code/PPOnline/include/wii/ticket.h
 new file mode 100644
-index 0000000..e36cf8b
+index 000000000..e36cf8b78
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/ticket.h
 @@ -0,0 +1,40 @@
@@ -4863,7 +4985,7 @@ index 0000000..e36cf8b
 +}
 diff --git a/game-code/PPOnline/include/wii/udp.h b/game-code/PPOnline/include/wii/udp.h
 new file mode 100644
-index 0000000..f62d388
+index 000000000..f62d38850
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/udp.h
 @@ -0,0 +1,150 @@
@@ -5019,7 +5141,7 @@ index 0000000..f62d388
 +}
 diff --git a/game-code/PPOnline/include/wii/unpack_lz.h b/game-code/PPOnline/include/wii/unpack_lz.h
 new file mode 100644
-index 0000000..88a1db6
+index 000000000..88a1db6c1
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/unpack_lz.h
 @@ -0,0 +1,38 @@
@@ -5063,7 +5185,7 @@ index 0000000..88a1db6
 +}
 diff --git a/game-code/PPOnline/include/wii/word_undo.h b/game-code/PPOnline/include/wii/word_undo.h
 new file mode 100644
-index 0000000..43a8f7e
+index 000000000..43a8f7efc
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/word_undo.h
 @@ -0,0 +1,92 @@
@@ -5159,8 +5281,30 @@ index 0000000..43a8f7e
 +    }
 +};
 +}
+diff --git a/game-code/PPOnline/source/all_star.cpp b/game-code/PPOnline/source/all_star.cpp
+index bd7126a03..7d6b26b6c 100644
+--- a/game-code/PPOnline/source/all_star.cpp
++++ b/game-code/PPOnline/source/all_star.cpp
+@@ -29,6 +29,9 @@ namespace AllStar {
+     // costume goes the same way (Skins::lockCostume). P+'s alt marks (0x3D / 0x3E) stay.
+     void stockEntry(PPOM::RosterEntry& e)
+     {
++#ifdef WII_PLAYER
++        (void)e;  // Wii players already choose from the stock costume list.
++#else
+         const PPOM::Skins& k = PPOM::g_block.skins;
+         const int n = k.count < PPOM::SKIN_MAP ? k.count : PPOM::SKIN_MAP;
+         for (int i = 0; i < n; i++) {
+@@ -38,6 +41,7 @@ namespace AllStar {
+             if (e.colour != 0x3D && e.colour != 0x3E) e.colour = OnlineMatch::costumeFile(e.charKind, s.baseSlot);
+             return;
+         }
++#endif
+     }
+ 
+     void writeTables(const PPOM::Session& se)
 diff --git a/game-code/PPOnline/source/anyone_menu.cpp b/game-code/PPOnline/source/anyone_menu.cpp
-index c2a4c8a..66bd8ad 100644
+index c2a4c8a20..66bd8adaf 100644
 --- a/game-code/PPOnline/source/anyone_menu.cpp
 +++ b/game-code/PPOnline/source/anyone_menu.cpp
 @@ -28,7 +28,7 @@ extern "C" {
@@ -5173,7 +5317,7 @@ index c2a4c8a..66bd8ad 100644
      // .text address of a loaded REL (OSModuleInfo list at 0x800030C8), 0 when not loaded.
      static u32 moduleText(u32 id)
 diff --git a/game-code/PPOnline/source/boot_menu.cpp b/game-code/PPOnline/source/boot_menu.cpp
-index 4d2157d..5b045e4 100644
+index 4d2157d29..5b045e4ca 100644
 --- a/game-code/PPOnline/source/boot_menu.cpp
 +++ b/game-code/PPOnline/source/boot_menu.cpp
 @@ -56,7 +56,7 @@ namespace BootMenu {
@@ -5186,7 +5330,7 @@ index 4d2157d..5b045e4 100644
      // gfSceneManager (0x805A0060) +0x10: the current sequence; its first word is its name.
      static const char* currentSequence()
 diff --git a/game-code/PPOnline/source/build.cpp b/game-code/PPOnline/source/build.cpp
-index a02b93c..5567778 100644
+index 17a21e304..25ba3dd01 100644
 --- a/game-code/PPOnline/source/build.cpp
 +++ b/game-code/PPOnline/source/build.cpp
 @@ -23,7 +23,7 @@
@@ -5199,7 +5343,7 @@ index a02b93c..5567778 100644
      static const u32 TO_SELCH = 0x800AF708;
      static const u32 TO_KIND = 0x800AF80C;
 diff --git a/game-code/PPOnline/source/code_entry.cpp b/game-code/PPOnline/source/code_entry.cpp
-index ebfcacd..7f9ff10 100644
+index ebfcacded..7f9ff10e5 100644
 --- a/game-code/PPOnline/source/code_entry.cpp
 +++ b/game-code/PPOnline/source/code_entry.cpp
 @@ -103,7 +103,7 @@ namespace CodeEntry {
@@ -5212,7 +5356,7 @@ index ebfcacd..7f9ff10 100644
      // The '#' the keypad types and prints: the full-width '＃' as the other keys' letters, or
      // the ASCII '#' where the keypad's font has only that (REX: the full-width one drew as the
 diff --git a/game-code/PPOnline/source/dol_calls.cpp b/game-code/PPOnline/source/dol_calls.cpp
-index 6add234..d6cf0cc 100644
+index 6add234a5..d6cf0cccb 100644
 --- a/game-code/PPOnline/source/dol_calls.cpp
 +++ b/game-code/PPOnline/source/dol_calls.cpp
 @@ -49,3 +49,7 @@ DOL(strcpy)
@@ -5223,11 +5367,24 @@ index 6add234..d6cf0cc 100644
 +#ifdef WII_NATIVE
 +#include "wii/dol.inc"
 +#endif
+diff --git a/game-code/PPOnline/source/filter_view.cpp b/game-code/PPOnline/source/filter_view.cpp
+index 77f195e4a..af1b5347c 100644
+--- a/game-code/PPOnline/source/filter_view.cpp
++++ b/game-code/PPOnline/source/filter_view.cpp
+@@ -43,7 +43,7 @@ namespace FilterView {
+     static bool s_shown = false;
+     static u32 s_version = 0;
+ 
+-    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
++    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x93400000); }
+ 
+     // ---- The stages -------------------------------------------------------------------------
+     // Colour inputs (a, b, c, d of d + a * (1 - c) + b * c), and the registers a stage writes.
 diff --git a/game-code/PPOnline/source/final_smash.cpp b/game-code/PPOnline/source/final_smash.cpp
-index e46f201..04be5ce 100644
+index da0f75be8..9a830df4d 100644
 --- a/game-code/PPOnline/source/final_smash.cpp
 +++ b/game-code/PPOnline/source/final_smash.cpp
-@@ -46,7 +46,7 @@ namespace FinalSmash {
+@@ -65,7 +65,7 @@ namespace FinalSmash {
      typedef bool (*ChangeStatusRequestFn)(void* statusModule, int status, soModuleAccesser* modules);
      static ChangeStatusRequestFn s_origChangeStatusRequest = NULL;
  
@@ -5237,7 +5394,7 @@ index e46f201..04be5ce 100644
      // The entry whose fighter (any instance: Zelda/Sheik, the Trainer's Pokémon) this is, or NULL.
      // g_ftEntryManager's list (0x80624780 {entries, count}) has 9 entries in a 2-player Versus.
 diff --git a/game-code/PPOnline/source/labels.cpp b/game-code/PPOnline/source/labels.cpp
-index 1ba20cb..cacf173 100644
+index 1ba20cb9e..cacf1732e 100644
 --- a/game-code/PPOnline/source/labels.cpp
 +++ b/game-code/PPOnline/source/labels.cpp
 @@ -30,7 +30,7 @@
@@ -5250,7 +5407,7 @@ index 1ba20cb..cacf173 100644
      struct Font {
          u8* rfnt;
 diff --git a/game-code/PPOnline/source/match_hud.cpp b/game-code/PPOnline/source/match_hud.cpp
-index 7012704..afc0871 100644
+index 701270431..afc087104 100644
 --- a/game-code/PPOnline/source/match_hud.cpp
 +++ b/game-code/PPOnline/source/match_hud.cpp
 @@ -38,6 +38,9 @@ extern "C" {
@@ -5297,7 +5454,7 @@ index 7012704..afc0871 100644
          LocalAspect::frame();
      }
 diff --git a/game-code/PPOnline/source/netmenu.cpp b/game-code/PPOnline/source/netmenu.cpp
-index b5d3b85..f462ab3 100644
+index b5d3b855f..f462ab3c0 100644
 --- a/game-code/PPOnline/source/netmenu.cpp
 +++ b/game-code/PPOnline/source/netmenu.cpp
 @@ -16,6 +16,10 @@
@@ -5433,7 +5590,7 @@ index b5d3b85..f462ab3 100644
          api->sySimpleHook(0x8014B5FC, reinterpret_cast<void*>(setToLoggedIn2));
          api->sySimpleHook(0x80033b48, reinterpret_cast<void*>(disableMiiRender));
 diff --git a/game-code/PPOnline/source/online.cpp b/game-code/PPOnline/source/online.cpp
-index 00fae2d..7e8236d 100644
+index f9ebc9449..848c6e682 100644
 --- a/game-code/PPOnline/source/online.cpp
 +++ b/game-code/PPOnline/source/online.cpp
 @@ -12,6 +12,35 @@
@@ -5501,9 +5658,14 @@ index 00fae2d..7e8236d 100644
              if (text) {
                  dbg.overrides++;
                  Text::printStyled(self, window, data, line, text);
-@@ -188,6 +232,41 @@ namespace Online {
+@@ -187,8 +231,45 @@ namespace Online {
+         PPOM::g_block.debug.frames++;
          useOwnTracklists();
          Build::soloPokemonModules();
+-        Build::repairBufferedDashes();
++#ifndef WII_NATIVE
++        Build::repairBufferedDashes(); // Brawl Minus only
++#endif
          Build::publish();
 +#ifdef WII_NATIVE
 +        // The PowerPC time base runs at 60.75 MHz. Accumulate deltas so
@@ -5543,7 +5705,7 @@ index 00fae2d..7e8236d 100644
          RandomFilter::tick();
          OnlineMenu::tick();
          StageLegal::tick();
-@@ -255,6 +334,9 @@ namespace Online {
+@@ -256,6 +337,9 @@ namespace Online {
  
      static void motor(int pad, u32 command)
      {
@@ -5553,7 +5715,7 @@ index 00fae2d..7e8236d 100644
          if (pad >= 0 && pad < 4) s_origPadControlMotor(pad, command);
          else if (pad >= 4 && pad < 8) s_origWpadControlMotor(pad - 4, command);
      }
-@@ -269,6 +351,18 @@ namespace Online {
+@@ -270,6 +354,18 @@ namespace Online {
      }
  
      static void hkPadControlMotor(int chan, u32 command) { routeMotor(chan, command); }
@@ -5572,7 +5734,7 @@ index 00fae2d..7e8236d 100644
      static void hkWpadControlMotor(int chan, u32 command) { routeMotor(chan + 4, command); }
  
      void setRumblePorts(bool mapped, u8 from, u8 to)
-@@ -305,8 +399,139 @@ namespace Online {
+@@ -306,8 +402,139 @@ namespace Online {
          return m;
      }
  
@@ -5712,7 +5874,7 @@ index 00fae2d..7e8236d 100644
          PPOM::g_block.debug.cfg = PPOM::CFG_TEXT | PPOM::CFG_WIFI_HOOKS | PPOM::CFG_LOG;
          PPOM::g_block.local.lockTeam = PPOM::TEAM_NONE;   // no team picked (the CSS has no team control yet)
          api->syReplaceFunc(0x800B91B8, reinterpret_cast<void*>(hkPrintIndex), (void**)&s_origPrintIndex);
-@@ -319,6 +544,11 @@ namespace Online {
+@@ -320,6 +547,11 @@ namespace Online {
          api->syReplaceFunc(0x8002AB00, reinterpret_cast<void*>(hkStopMotorH), (void**)&s_origStopMotorH);
          api->syReplaceFunc(0x802162A4, reinterpret_cast<void*>(hkPadControlMotor), (void**)&s_origPadControlMotor);
          api->syReplaceFunc(0x8021A558, reinterpret_cast<void*>(hkWpadControlMotor), (void**)&s_origWpadControlMotor);
@@ -5725,7 +5887,7 @@ index 00fae2d..7e8236d 100644
          OnlineMenu::install(api);
          RandomFilter::install(api);
 diff --git a/game-code/PPOnline/source/online_button.cpp b/game-code/PPOnline/source/online_button.cpp
-index 25eaee1..29b092c 100644
+index 25eaee1c2..29b092cf2 100644
 --- a/game-code/PPOnline/source/online_button.cpp
 +++ b/game-code/PPOnline/source/online_button.cpp
 @@ -31,7 +31,7 @@ extern "C" {
@@ -5738,7 +5900,7 @@ index 25eaee1..29b092c 100644
      static const int ONLINE = 2;           // muProcTop's buttons: VERSUS, SOLO, ONLINE, VAULT, OPTIONS, DATA
      static const u16 MARK = 0x0ABC;        // the label's first texel once ours (RGB5A3: alpha 0)
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 7b18ea0..0b0835e 100644
+index 0c6ef9177..98c59c9f0 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -50,9 +50,17 @@ extern "C" {
@@ -5796,7 +5958,7 @@ index 7b18ea0..0b0835e 100644
      static bool s_restore = false;  // this match plays a desynced game again (SESSION restore)
  
      // Each port's controls for this match (SESSION's port values, kept at the setup: SESSION is
-@@ -795,6 +832,9 @@ namespace OnlineMatch {
+@@ -799,6 +836,9 @@ namespace OnlineMatch {
          }
          PPOM::g_block.debug.scratch[11] = ((u32)se.stageKind << 16) |
                                            ((u32)se.players[0].charKind << 8) | se.players[1].charKind;
@@ -5806,7 +5968,7 @@ index 7b18ea0..0b0835e 100644
          stopMenuSong();
          memoryChangeTo(seq, 9, 0);   // then state 9: scMelee
          s_discFrames = -1;
-@@ -949,6 +989,20 @@ namespace OnlineMatch {
+@@ -953,6 +993,20 @@ namespace OnlineMatch {
              s_pickedAsl = picked ? s_sssAsl : 0;
          }
          s_sssAsl = 0;
@@ -5827,7 +5989,7 @@ index 7b18ea0..0b0835e 100644
          backToCss(seq);
          return 1;
      }
-@@ -987,6 +1041,17 @@ namespace OnlineMatch {
+@@ -991,6 +1045,17 @@ namespace OnlineMatch {
          for (int p = 0; quitter < 0 && p < PPOM::SESSION_PLAYERS; p++) {
              if ((s_matchQuitPorts >> p) & 1) quitter = p;
          }
@@ -5845,7 +6007,7 @@ index 7b18ea0..0b0835e 100644
          if (se.mode == PPOM::MODE_PAIR) OnlineMenu::pairRoomEnded();
          else if (quitter >= 0) OnlineMenu::noteQuit(quitter);
          // (a replay's next game would only turn it back)
-@@ -1107,6 +1172,25 @@ namespace OnlineMatch {
+@@ -1111,6 +1176,25 @@ namespace OnlineMatch {
      //  - SESSION's `out`: the order in which the ports ran out of stocks (Dolphin's placings).
      // s_seen: ports seen with stocks in this match, so that what an earlier match left in the
      // fighter tables before this one builds its own is never read as "out".
@@ -5871,7 +6033,7 @@ index 7b18ea0..0b0835e 100644
      static void tickPlayers()
      {
          typedef void (*SetDeadFn)(u32 mgr, int entryId, int reason, int killer);
-@@ -1140,6 +1224,73 @@ namespace OnlineMatch {
+@@ -1144,6 +1228,73 @@ namespace OnlineMatch {
              u32 data = isPtr(owner) ? *(u32*)owner : 0;
              if (p > 3 || !isPtr(data)) continue;
              s32* stocks = (s32*)(data + 0x34);
@@ -5945,15 +6107,25 @@ index 7b18ea0..0b0835e 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1336,6 +1487,48 @@ namespace OnlineMatch {
+@@ -1340,6 +1491,7 @@ namespace OnlineMatch {
          return g_onlineCss && g_onlineMatchGame && PPOM::g_block.session.mode == PPOM::MODE_PAIR;
      }
  
++#ifndef WII_NATIVE
+     // Pokemon Stadium 2 without its transformations on Brawl Minus (bug report #1049), when the
+     // rules have its hazards off (`hazardStages`: Minus's Ranked and 2v2 lists). Minus has no
+     // hazard switch: it plays the disc's stage module (st_stadium.rel), which never reads the
+@@ -1370,6 +1522,63 @@ namespace OnlineMatch {
+         *(float*)(stage + NEXT_CHANGE + EVENT_LEFT) = 0.0f;
+     }
+ 
++#endif
 +#if defined(WII_STAGING) || defined(WII_PLAYER)
 +    // What the PC client reads at a loop top (GameplayRollback.cpp IsGameSet, SuddenDeathFollows, SceneShowsGameSet):
 +    // 1 the rule's game set, 2 a tie that goes on to sudden death, 4 the scene shows its game set.
-+    unsigned endFlags()
++    unsigned endFlags(bool beforeSuddenDeath, bool& timedOut)
 +    {
++        timedOut = false;
 +        u8* manager = sceneManager();
 +        const u32 scene = manager ? *(u32*)(manager + 4) : 0;
 +        if (!isPtr(scene) || !Online::inScene("scMelee")) return 0;
@@ -5966,6 +6138,19 @@ index 7b18ea0..0b0835e 100644
 +        const u8 *m = (const u8*)mode, *r = (const u8*)info, kind = (m[8] >> 2) & 0x3F;
 +        if ((kind == 0 || kind == 1 || kind == 0xE || kind == 0x17 || kind == 0x18 || kind == 0x1C) && !m[0x14] &&
 +            (r[2] ? r[0x10] : r[0xF]) > 1) flags |= 2;
++#ifdef WII_PLAYER
++        // GameplaySession: at the very same loop top, including resimulation. A stock
++        // timeout with a unique winner must not advance to the sudden-death stage.
++        if (beforeSuddenDeath && (flags & 1)) {
++            const u8* mm = gg(8);
++            timedOut = mm && (mm[9] >> 5) == 1 && *(const s32*)(mm + 0x20) > 0 &&
++                       *(const u32*)(rule + 0xE0) == 0;
++            if (timedOut && (flags & 2) && wii::roomsCode::api && wii::roomsCode::api->timeoutDecided()) {
++                *(u8*)(info + (r[2] ? 0x10 : 0x0F)) = 1;
++                flags &= ~2u;
++            }
++        }
++#endif
 +        return flags;
 +    }
 +    // The match is over: its result, from the state of this loop top.
@@ -5994,7 +6179,7 @@ index 7b18ea0..0b0835e 100644
      // In a match (scMelee), every frame, also in resimulated frames: nothing here may depend on
      // anything that differs between the machines while the match runs under rollback. LOCAL's
      // `disconnected` only changes once Dolphin has ended the rollback session.
-@@ -1345,6 +1538,24 @@ namespace OnlineMatch {
+@@ -1379,6 +1588,24 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -6019,7 +6204,7 @@ index 7b18ea0..0b0835e 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1352,10 +1563,19 @@ namespace OnlineMatch {
+@@ -1386,11 +1613,22 @@ namespace OnlineMatch {
          const u8 mePort = OnlineMenu::nobodyPlaysHere() ? 0xFF : me.localPort;
          Online::setRumblePorts(g_onlineCss && g_onlineMatchGame, mePort < 4 ? s_portPad[mePort] : 0xFF,
                                 me.lockPad);
@@ -6034,12 +6219,15 @@ index 7b18ea0..0b0835e 100644
          if (g_onlineCss && g_onlineMatchGame) {
              banHomeMenu(true);
              noPause();
++#ifndef WII_NATIVE
+             freezeStadium();
++#endif
          }
 +#endif
          if ((g_onlineCss && g_onlineMatchGame) || (dbg.cfg & PPOM::CFG_TEST_GONE)) tickPlayers();
          if (pairRoom()) TrainingRoom::pairSandbag(*(u32*)GAME_FRAME);
          // This player quit a 3-4 player match (pponline_pauseResult) and Dolphin has ended the
-@@ -1632,6 +1852,7 @@ namespace OnlineMatch {
+@@ -1667,6 +1905,7 @@ namespace OnlineMatch {
              "bctr\n\t");
      }
  
@@ -6047,7 +6235,7 @@ index 7b18ea0..0b0835e 100644
      // ---- Colour clash on a build without Brawl's shades ----
      // A fighter's start draws its shade (gmPlayerInitData +0x0A) as its colour blend module's sub
      // colour: 0x80834138 gets it, 0x80834144 skips it for -1, vtable +0x48 sets it from the table
-@@ -1668,6 +1889,7 @@ namespace OnlineMatch {
+@@ -1703,6 +1942,7 @@ namespace OnlineMatch {
              "mtctr 12\n\t"
              "bctr\n\t");
      }
@@ -6055,7 +6243,7 @@ index 7b18ea0..0b0835e 100644
  
      // ---- No snapshot online ----
      // Z on the pause screen takes Brawl's snapshot (bug report #53, 2026-10-18: CISS#598
-@@ -2137,8 +2359,64 @@ namespace OnlineMatch {
+@@ -2172,8 +2412,64 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -6120,7 +6308,7 @@ index 7b18ea0..0b0835e 100644
          api->syReplaceFuncRel(0x002466C0, reinterpret_cast<void*>(hkReadyGoProcess),
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
-@@ -2155,6 +2433,8 @@ namespace OnlineMatch {
+@@ -2190,6 +2486,8 @@ namespace OnlineMatch {
          api->syReplaceFunc(0x8005033C, reinterpret_cast<void*>(hkMatchPlayers), (void**)&s_origMatchPlayers);
          api->sySimpleHook(0x800F16DC, reinterpret_cast<void*>(hookSnapshot));
          api->sySimpleHookRel(0x00256EF0, reinterpret_cast<void*>(hookPauseResult), 27 /* SORA_MELEE */);
@@ -6130,10 +6318,10 @@ index 7b18ea0..0b0835e 100644
      }
  }
 diff --git a/game-code/PPOnline/source/online_menu.cpp b/game-code/PPOnline/source/online_menu.cpp
-index af82c0c..dba8061 100644
+index 9fc2f2959..04952d8c5 100644
 --- a/game-code/PPOnline/source/online_menu.cpp
 +++ b/game-code/PPOnline/source/online_menu.cpp
-@@ -19,6 +19,9 @@
+@@ -20,6 +20,9 @@
  #include "online_menu.h"
  #include "training_room.h"
  #include "ppom.h"
@@ -6143,7 +6331,7 @@ index af82c0c..dba8061 100644
  #include "netmenu.h"
  #include "room_play.h"
  #include "special_box.h"
-@@ -58,7 +61,9 @@ extern "C" {
+@@ -59,7 +62,9 @@ extern "C" {
      u8 g_cssTeamColours = 0;
      u8 g_cssTeamStep = 0;
      // SKINS panels (cssCostumeTaken): the CSS slots of the other panels that show a skin.
@@ -6153,7 +6341,7 @@ index af82c0c..dba8061 100644
      // Tests (harness, through PPOnlineMain.map): Ranked's ping check popup (tickPingPopup).
      struct PingPopupDebug {
          u32 shown;      // frames it was up
-@@ -265,7 +270,7 @@ namespace OnlineMenu {
+@@ -266,7 +271,7 @@ namespace OnlineMenu {
      static const u32 SEL_CHAR_TEXT = 0x806828C4;
      static const u32 SEL_CHAR_TEXT_END = 0x806A07F0;
  
@@ -6162,7 +6350,7 @@ index af82c0c..dba8061 100644
  
      // gfPadSystem (g_gfPadSystem 0x805A0040, BrawlHeaders gf_pad_system.h): gfPadStatus arrays
      // of 8 pads at +0x244 (debug = "sys", what getSysPadStatus returns), +0x444 (game), +0x644
-@@ -2361,6 +2366,9 @@ namespace OnlineMenu {
+@@ -2363,6 +2368,9 @@ namespace OnlineMenu {
      extern "C" float g_rankLook[2] = {16.69f, 16.16f};
      static bool badgeWanted(const char* text)
      {
@@ -6172,7 +6360,7 @@ index af82c0c..dba8061 100644
          return s.mode == PPOM::MODE_RANKED && s.rankBadge != 0 && text == s.rankText && !roomCss() &&
                 !gamesButtonShown();
      }
-@@ -2727,6 +2735,7 @@ namespace OnlineMenu {
+@@ -2729,6 +2737,7 @@ namespace OnlineMenu {
              "bctr\n\t");
      }
  
@@ -6180,7 +6368,7 @@ index af82c0c..dba8061 100644
      // incCharColorNo / decCharColorNo (sel_char+0x17968 / +0x17A7C) step over a costume that another
      // panel shows of the same character. Not when that panel shows a skin (SKINS panels, 1 + the slot): the
      // slot is this machine's own for it, and this player picks the same skin there (the later of the two
-@@ -2761,6 +2770,7 @@ namespace OnlineMenu {
+@@ -2763,6 +2772,7 @@ namespace OnlineMenu {
      __attribute__((naked)) void cssNextCostumeTaken() { CSS_COSTUME_TAKEN("0xA2DC"); }
      __attribute__((naked)) void cssPrevCostumeTaken() { CSS_COSTUME_TAKEN("0xA3EC"); }
  
@@ -6188,7 +6376,7 @@ index af82c0c..dba8061 100644
      // setCharPic(area, css, kind, costume, isTeam, team, teamSet), sel_char+0x14B68 (0x8069742C)
      // `stwu r1,-0x80(r1)`, its first instruction: online, isTeam (r7) 0, so the portrait is the
      // costume's (with isTeam it is findCharTeamColorNo's, the team's). Back at +0x14B6C.
-@@ -2887,8 +2897,10 @@ namespace OnlineMenu {
+@@ -2889,8 +2899,10 @@ namespace OnlineMenu {
          api->sySimpleHookRel(0x7CCC, reinterpret_cast<void*>(cssSwitchButtons), 10);
          api->sySimpleHookRel(0x88B4, reinterpret_cast<void*>(cssPanelClick), 10);
          api->sySimpleHookRel(0x14B68, reinterpret_cast<void*>(cssCharPic), 10);
@@ -6199,7 +6387,7 @@ index af82c0c..dba8061 100644
          api->sySimpleHookRel(0x6D24, reinterpret_cast<void*>(cssCoinTile), 10);
          api->sySimpleHookRel(0xA2E0, reinterpret_cast<void*>(cssCoinHome), 10);
          api->sySimpleHookRel(0xDDB0, reinterpret_cast<void*>(cssReadyBanner), 10);
-@@ -5655,6 +5667,7 @@ namespace OnlineMenu {
+@@ -5657,6 +5669,7 @@ namespace OnlineMenu {
          }
      }
  
@@ -6207,7 +6395,7 @@ index af82c0c..dba8061 100644
      // The hand that does not obey, written to the log (bug report #966, SAPH#72: "cursor can
      // sometimes lock making you unable to change characters", in a room, back from a game: the
      // token went up and came down on the same character 3.3 s later, the hand over no other one in
-@@ -5738,6 +5751,8 @@ namespace OnlineMenu {
+@@ -5740,6 +5753,8 @@ namespace OnlineMenu {
          if (handLasts(apart, s_handApart, 45, HAND_APART)) reportHand("apart", area, hand, coin, at);
      }
  
@@ -6216,7 +6404,7 @@ index af82c0c..dba8061 100644
      bool pingPopup(PingPopup* out)
      {
          if (!s.pingUp || !pingPopupStep() || !g_onlineCss) return false;
-@@ -5787,6 +5802,15 @@ namespace OnlineMenu {
+@@ -5789,6 +5804,15 @@ namespace OnlineMenu {
          // In a match: nothing that differs between the machines may change the game while the
          // match runs under rollback, so no mailbox here (OnlineMatch::tickMatch only reacts to
          // a disconnect, which Dolphin reports after the rollback session has ended).
@@ -6232,7 +6420,7 @@ index af82c0c..dba8061 100644
          if (strcmp(scene, "scMelee") == 0) {
              s.stepFloor = s.stepSeq;
              // The Code Menu's activation is OFF online (codeMenuOff), so it does not open; this
-@@ -5898,7 +5922,9 @@ namespace OnlineMenu {
+@@ -5900,7 +5924,9 @@ namespace OnlineMenu {
              s.startOnLanding = false;
              s_tagReplug = 0;
              s_padTiltKnown = false;
@@ -6242,7 +6430,7 @@ index af82c0c..dba8061 100644
              PPOM::g_block.debug.scratch[1] = 0;
              return;
          }
-@@ -5957,6 +5983,9 @@ namespace OnlineMenu {
+@@ -5959,6 +5985,9 @@ namespace OnlineMenu {
              // Z would leave). Its match starts once SESSION has it, as a connected game's does.
              maskButtons(BTN_START | BTN_B | BTN_Z);
              const PPOM::Session& se = PPOM::g_block.session;
@@ -6252,7 +6440,7 @@ index af82c0c..dba8061 100644
              if (s.playbackPending && se.state == PPOM::SS_MATCH_READY && se.game) {
                  s.playbackPending = false;
                  g_onlineMatchGame = se.game;
-@@ -5971,7 +6000,15 @@ namespace OnlineMenu {
+@@ -5973,7 +6002,15 @@ namespace OnlineMenu {
              }
              return;
          }
@@ -6269,7 +6457,7 @@ index af82c0c..dba8061 100644
          startWithCoinUp(pressed, b);
          // After a pair room whose search goes on (searching again): back to the waiting room, as
          // after the search's START.
-@@ -6005,7 +6042,11 @@ namespace OnlineMenu {
+@@ -6007,7 +6044,11 @@ namespace OnlineMenu {
          }
          // 2v2: the group ended on the plain CSS: search again (once SESSION has the party's code
          // back), or back to the party's CSS (built again, as for a launcher join).
@@ -6283,7 +6471,7 @@ index af82c0c..dba8061 100644
              if (s.twosRequeue && partyBack) {
                  startTwosSearch();
 diff --git a/game-code/PPOnline/source/page_hints.cpp b/game-code/PPOnline/source/page_hints.cpp
-index b2d3ba2..1d8ca15 100644
+index b2d3ba2e6..1d8ca1572 100644
 --- a/game-code/PPOnline/source/page_hints.cpp
 +++ b/game-code/PPOnline/source/page_hints.cpp
 @@ -23,7 +23,7 @@
@@ -6296,11 +6484,11 @@ index b2d3ba2..1d8ca15 100644
      typedef void* (*AllocFn)(int heap, u32 size);
      typedef void (*FreeFn)(void* p);
 diff --git a/game-code/PPOnline/source/potato.cpp b/game-code/PPOnline/source/potato.cpp
-index aa9a62e..352fefd 100644
+index 655082376..6ace2f848 100644
 --- a/game-code/PPOnline/source/potato.cpp
 +++ b/game-code/PPOnline/source/potato.cpp
-@@ -122,7 +122,7 @@ namespace Potato {
-     static int s_hiddenCount = 0;
+@@ -144,7 +144,7 @@ namespace Potato {
+     static bool s_hillsGround = false;
      static u32 s_groundsKey = 0;   // walkGrounds' key of the grounds the list is for
  
 -    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
@@ -6309,7 +6497,7 @@ index aa9a62e..352fefd 100644
      static bool isModel(u32 mdl) { return isPtr(mdl) && *(u32*)mdl == SCN_MDL_VTABLE; }
  
 diff --git a/game-code/PPOnline/source/ppom.cpp b/game-code/PPOnline/source/ppom.cpp
-index 2f72f92..85f7fe8 100644
+index 6dc5d1324..13bb9d8dc 100644
 --- a/game-code/PPOnline/source/ppom.cpp
 +++ b/game-code/PPOnline/source/ppom.cpp
 @@ -25,7 +25,11 @@ namespace PPOM {
@@ -6324,8 +6512,21 @@ index 2f72f92..85f7fe8 100644
          };
      }
      const u32 COMPAT_AT = __builtin_offsetof(Block, compat);
+diff --git a/game-code/PPOnline/source/random_filter.cpp b/game-code/PPOnline/source/random_filter.cpp
+index c6f5ad46e..5ec77343e 100644
+--- a/game-code/PPOnline/source/random_filter.cpp
++++ b/game-code/PPOnline/source/random_filter.cpp
+@@ -40,7 +40,7 @@ namespace RandomFilter {
+     static u8 s_lookLeft[4];   // frames it still is after that
+     static int s_lookPort = 0;   // the last port that asked: one filter is shown at a time
+ 
+-    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x94000000); }
++    static bool isPtr(u32 p) { return (p >= 0x80000000 && p < 0x81800000) || (p >= 0x90000000 && p < 0x93400000); }
+ 
+     static u8* padSystem()
+     {
 diff --git a/game-code/PPOnline/source/red_flash.cpp b/game-code/PPOnline/source/red_flash.cpp
-index 527ca93..9c2fd07 100644
+index 527ca933b..9c2fd0702 100644
 --- a/game-code/PPOnline/source/red_flash.cpp
 +++ b/game-code/PPOnline/source/red_flash.cpp
 @@ -39,7 +39,7 @@ namespace RedFlash {
@@ -6338,7 +6539,7 @@ index 527ca93..9c2fd07 100644
      static bool isHuman(int playerNo)
      {
 diff --git a/game-code/PPOnline/source/rel.cpp b/game-code/PPOnline/source/rel.cpp
-index 04b4a59..07d25a7 100644
+index 04b4a5994..07d25a702 100644
 --- a/game-code/PPOnline/source/rel.cpp
 +++ b/game-code/PPOnline/source/rel.cpp
 @@ -15,12 +15,27 @@
@@ -6440,7 +6641,7 @@ index 04b4a59..07d25a7 100644
      void Api::moduleLoadEventSubscribe(SyringeCore::ModuleLoadCB cb)
      {
 diff --git a/game-code/PPOnline/source/room_bar.cpp b/game-code/PPOnline/source/room_bar.cpp
-index c73f966..a663689 100644
+index c73f96635..a66368955 100644
 --- a/game-code/PPOnline/source/room_bar.cpp
 +++ b/game-code/PPOnline/source/room_bar.cpp
 @@ -28,7 +28,9 @@
@@ -6575,7 +6776,7 @@ index c73f966..a663689 100644
              destroy(s.obj);
              if (s.tip) destroy(s.tip);
 diff --git a/game-code/PPOnline/source/room_css.cpp b/game-code/PPOnline/source/room_css.cpp
-index 4b97e25..d6f0616 100644
+index 4b97e25a7..d6f0616ad 100644
 --- a/game-code/PPOnline/source/room_css.cpp
 +++ b/game-code/PPOnline/source/room_css.cpp
 @@ -52,6 +52,7 @@
@@ -6661,7 +6862,7 @@ index 4b97e25..d6f0616 100644
          int kind = *(int*)(ar + AREA_PLAYER_KIND);
          if (s_grey[a]) *(int*)(ar + AREA_PLAYER_KIND) = KIND_CPU;
 diff --git a/game-code/PPOnline/source/room_play.cpp b/game-code/PPOnline/source/room_play.cpp
-index c24f0ca..aaf199a 100644
+index c24f0cacb..aaf199aa1 100644
 --- a/game-code/PPOnline/source/room_play.cpp
 +++ b/game-code/PPOnline/source/room_play.cpp
 @@ -59,7 +59,7 @@ extern "C" {
@@ -6674,7 +6875,7 @@ index c24f0ca..aaf199a 100644
      static void playSE(int id)
      {
 diff --git a/game-code/PPOnline/source/room_rules.cpp b/game-code/PPOnline/source/room_rules.cpp
-index 775111c..2d81c2a 100644
+index 775111cd9..2d81c2a6a 100644
 --- a/game-code/PPOnline/source/room_rules.cpp
 +++ b/game-code/PPOnline/source/room_rules.cpp
 @@ -31,7 +31,7 @@
@@ -6687,7 +6888,7 @@ index 775111c..2d81c2a 100644
      // (the DOL has no memcmp: a call to it would jump to the unresolved stub)
      static bool same(const void* a, const void* b, u32 n)
 diff --git a/game-code/PPOnline/source/rpc.cpp b/game-code/PPOnline/source/rpc.cpp
-index 139f93f..d02716d 100644
+index 139f93f2d..d02716d3e 100644
 --- a/game-code/PPOnline/source/rpc.cpp
 +++ b/game-code/PPOnline/source/rpc.cpp
 @@ -29,11 +29,11 @@ namespace Rpc {
@@ -6705,7 +6906,7 @@ index 139f93f..d02716d 100644
              const float* f = r.fargs;
              r.ret = ((Fn)fn)(a[0], a[1], a[2], a[3], a[4], a[5], a[6], a[7], f[0], f[1], f[2], f[3]);
 diff --git a/game-code/PPOnline/source/rules_button.cpp b/game-code/PPOnline/source/rules_button.cpp
-index 9fb9689..38ff7e0 100644
+index 9fb9689d5..38ff7e0f5 100644
 --- a/game-code/PPOnline/source/rules_button.cpp
 +++ b/game-code/PPOnline/source/rules_button.cpp
 @@ -85,7 +85,7 @@ extern "C" __attribute__((used)) float g_headerRects[2][4] = {{0, 0, 0, 0}, {0,
@@ -6718,7 +6919,7 @@ index 9fb9689..38ff7e0 100644
      // Hand button numbers Brawl does not use: its table has 2-0x1A, the panels 0x1B-0x26.
      const int BUTTON_RULES = 0x30, BUTTON_SIT_OUT = 0x31, BUTTON_GAMES = 0x32;
 diff --git a/game-code/PPOnline/source/rules_pages.cpp b/game-code/PPOnline/source/rules_pages.cpp
-index 0bd58b9..a50328f 100644
+index 0bd58b947..a50328fbf 100644
 --- a/game-code/PPOnline/source/rules_pages.cpp
 +++ b/game-code/PPOnline/source/rules_pages.cpp
 @@ -51,7 +51,7 @@ extern "C" {
@@ -6731,7 +6932,7 @@ index 0bd58b9..a50328f 100644
      static void playSE(int id)
      {
 diff --git a/game-code/PPOnline/source/special_box.cpp b/game-code/PPOnline/source/special_box.cpp
-index 73048e4..68d5af1 100644
+index 73048e4e3..68d5af101 100644
 --- a/game-code/PPOnline/source/special_box.cpp
 +++ b/game-code/PPOnline/source/special_box.cpp
 @@ -45,7 +45,7 @@ extern "C" {
@@ -6744,7 +6945,7 @@ index 73048e4..68d5af1 100644
      static void playSE(int id)
      {
 diff --git a/game-code/PPOnline/source/sss_cursors.cpp b/game-code/PPOnline/source/sss_cursors.cpp
-index c104f74..52924c3 100644
+index c104f747d..52924c349 100644
 --- a/game-code/PPOnline/source/sss_cursors.cpp
 +++ b/game-code/PPOnline/source/sss_cursors.cpp
 @@ -48,7 +48,7 @@ extern "C" {
@@ -6757,7 +6958,7 @@ index c104f74..52924c3 100644
      typedef u8* (*CreateFn)(void* modelRes, const char* name, int priority, void* texRes, int heap);
      typedef void (*NameFn)(u8* obj, const char* name);
 diff --git a/game-code/PPOnline/source/sss_portraits.cpp b/game-code/PPOnline/source/sss_portraits.cpp
-index 39ec5b9..e0335bc 100644
+index 39ec5b908..e0335bc27 100644
 --- a/game-code/PPOnline/source/sss_portraits.cpp
 +++ b/game-code/PPOnline/source/sss_portraits.cpp
 @@ -68,7 +68,9 @@
@@ -6836,7 +7037,7 @@ index 39ec5b9..e0335bc 100644
          default:
              return;
 diff --git a/game-code/PPOnline/source/sss_strike_hint.cpp b/game-code/PPOnline/source/sss_strike_hint.cpp
-index 460e3ff..ec23b04 100644
+index 460e3ff6e..ec23b0453 100644
 --- a/game-code/PPOnline/source/sss_strike_hint.cpp
 +++ b/game-code/PPOnline/source/sss_strike_hint.cpp
 @@ -46,7 +46,7 @@ extern "C" {
@@ -6849,7 +7050,7 @@ index 460e3ff..ec23b04 100644
      typedef void (*VoidFn)();
      typedef void (*LoadMtxFn)(const float* mtx, u32 id);
 diff --git a/game-code/PPOnline/source/stage_legal.cpp b/game-code/PPOnline/source/stage_legal.cpp
-index 7f4baf1..dcb9161 100644
+index fb7e83248..e11ac4168 100644
 --- a/game-code/PPOnline/source/stage_legal.cpp
 +++ b/game-code/PPOnline/source/stage_legal.cpp
 @@ -322,7 +322,7 @@ namespace StageLegal {
@@ -6862,7 +7063,7 @@ index 7f4baf1..dcb9161 100644
      static u8* sssTask()   // the stage select's muSelectStageTask (scSelStage+0x3AC)
      {
 diff --git a/game-code/PPOnline/source/stage_switch.cpp b/game-code/PPOnline/source/stage_switch.cpp
-index b763f18..49eefa9 100644
+index b763f18da..49eefa94b 100644
 --- a/game-code/PPOnline/source/stage_switch.cpp
 +++ b/game-code/PPOnline/source/stage_switch.cpp
 @@ -47,7 +47,7 @@
@@ -6875,10 +7076,10 @@ index b763f18..49eefa9 100644
      // Every word `from` in a resource file becomes `to`: the TEX0 pointers a PAT0 resolved when
      // it was bound (the title's texture is set from one every frame, so a rebound model alone
 diff --git a/game-code/PPOnline/source/training_room.cpp b/game-code/PPOnline/source/training_room.cpp
-index f7b592f..d5fd1aa 100644
+index 24dc34ec9..01deb85d6 100644
 --- a/game-code/PPOnline/source/training_room.cpp
 +++ b/game-code/PPOnline/source/training_room.cpp
-@@ -38,7 +38,7 @@ extern "C" {
+@@ -39,7 +39,7 @@ extern "C" {
  
  namespace TrainingRoom {
  
@@ -6888,7 +7089,7 @@ index f7b592f..d5fd1aa 100644
      enum State {
          ST_NONE = 0,
 diff --git a/game-code/PPOnline/source/variant/brawlex.cpp b/game-code/PPOnline/source/variant/brawlex.cpp
-index 78d2cb2..530b3b4 100644
+index 78d2cb213..530b3b4fc 100644
 --- a/game-code/PPOnline/source/variant/brawlex.cpp
 +++ b/game-code/PPOnline/source/variant/brawlex.cpp
 @@ -25,7 +25,7 @@ namespace Build {
@@ -6901,7 +7102,7 @@ index 78d2cb2..530b3b4 100644
      }
  
 diff --git a/game-code/PPOnline/source/variant/button_art.cpp b/game-code/PPOnline/source/variant/button_art.cpp
-index c72f50f..c823614 100644
+index c72f50f1b..c82361458 100644
 --- a/game-code/PPOnline/source/variant/button_art.cpp
 +++ b/game-code/PPOnline/source/variant/button_art.cpp
 @@ -55,7 +55,7 @@ struct ButtonArtDebug {
@@ -6914,7 +7115,7 @@ index c72f50f..c823614 100644
      typedef int (*DvdOpenFn)(const char* path, void* info);
      typedef int (*DvdReadAsyncFn)(void* info, void* dst, s32 size, s32 offset, void* callback, s32 prio);
 diff --git a/game-code/PPOnline/source/variant/models_by_name.cpp b/game-code/PPOnline/source/variant/models_by_name.cpp
-index 472d844..fb625cc 100644
+index 472d8447c..fb625cc62 100644
 --- a/game-code/PPOnline/source/variant/models_by_name.cpp
 +++ b/game-code/PPOnline/source/variant/models_by_name.cpp
 @@ -9,7 +9,7 @@
@@ -6927,7 +7128,7 @@ index 472d844..fb625cc 100644
      // Each of build.h's CSS_ models' MDL0 name, in the enum's order.
      static const char* const NAMES[CSS_MODELS] = {
 diff --git a/game-code/PPOnline/source/variant/other_fonts.cpp b/game-code/PPOnline/source/variant/other_fonts.cpp
-index 4906593..038a629 100644
+index 49065932b..038a6290f 100644
 --- a/game-code/PPOnline/source/variant/other_fonts.cpp
 +++ b/game-code/PPOnline/source/variant/other_fonts.cpp
 @@ -7,7 +7,7 @@
@@ -6940,7 +7141,7 @@ index 4906593..038a629 100644
      // Whether a font (an nw4r ResFont: +0x10 its RFNT file) has a glyph of its own for `code` (not
      // its stand-in for a missing one): P+'s keypad font has the full-width '＃' and no ASCII '#',
 diff --git a/game-code/PPOnline/source/variant/rebuild_rules.cpp b/game-code/PPOnline/source/variant/rebuild_rules.cpp
-index 31402d5..b3cd55a 100644
+index 31402d5ff..b3cd55a3a 100644
 --- a/game-code/PPOnline/source/variant/rebuild_rules.cpp
 +++ b/game-code/PPOnline/source/variant/rebuild_rules.cpp
 @@ -12,7 +12,7 @@
@@ -6953,7 +7154,7 @@ index 31402d5..b3cd55a 100644
      static const u32 OPEN_RULES = 0x80692E9C;                        // sel_char text+0x105D8
  
 diff --git a/game-code/PPOnline/source/variant/restore_online.cpp b/game-code/PPOnline/source/variant/restore_online.cpp
-index 880ffa5..d5c0f31 100644
+index 880ffa5fa..d5c0f3166 100644
 --- a/game-code/PPOnline/source/variant/restore_online.cpp
 +++ b/game-code/PPOnline/source/variant/restore_online.cpp
 @@ -31,7 +31,7 @@
@@ -6966,7 +7167,7 @@ index 880ffa5..d5c0f31 100644
      const int ONLINE = 2, VAULT = 3, OPTIONS = 4, DATA = 5;
      const float OFF_SCREEN = 100.0f;   // rotN's units: the top page's buttons are within +-50
 diff --git a/game-code/PPOnline/source/variant/word_buttons.cpp b/game-code/PPOnline/source/variant/word_buttons.cpp
-index 185d26e..110cfe8 100644
+index 185d26efb..110cfe848 100644
 --- a/game-code/PPOnline/source/variant/word_buttons.cpp
 +++ b/game-code/PPOnline/source/variant/word_buttons.cpp
 @@ -20,7 +20,7 @@
@@ -6980,7 +7181,7 @@ index 185d26e..110cfe8 100644
      static const int HAND_BUTTON[WORDS] = {0x30 /* BUTTON_RULES */, 0x19, 0x31 /* BUTTON_SIT_OUT */, 0x1A};
 diff --git a/game-code/PPOnline/source/wii/block.cpp b/game-code/PPOnline/source/wii/block.cpp
 new file mode 100644
-index 0000000..dfaa474
+index 000000000..dfaa4746f
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/block.cpp
 @@ -0,0 +1,148 @@
@@ -7134,7 +7335,7 @@ index 0000000..dfaa474
 +#endif
 diff --git a/game-code/PPOnline/source/wii/chat_core.cpp b/game-code/PPOnline/source/wii/chat_core.cpp
 new file mode 100644
-index 0000000..c8f282b
+index 000000000..c8f282b0b
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_core.cpp
 @@ -0,0 +1,589 @@
@@ -7729,7 +7930,7 @@ index 0000000..c8f282b
 +} }
 diff --git a/game-code/PPOnline/source/wii/chat_crypto.cpp b/game-code/PPOnline/source/wii/chat_crypto.cpp
 new file mode 100644
-index 0000000..acf91ff
+index 000000000..acf91ff38
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_crypto.cpp
 @@ -0,0 +1,152 @@
@@ -7887,7 +8088,7 @@ index 0000000..acf91ff
 +} }
 diff --git a/game-code/PPOnline/source/wii/chat_demo.cpp b/game-code/PPOnline/source/wii/chat_demo.cpp
 new file mode 100644
-index 0000000..a5a987a
+index 000000000..a5a987aad
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_demo.cpp
 @@ -0,0 +1,96 @@
@@ -7989,7 +8190,7 @@ index 0000000..a5a987a
 +#endif
 diff --git a/game-code/PPOnline/source/wii/chat_jobs.cpp b/game-code/PPOnline/source/wii/chat_jobs.cpp
 new file mode 100644
-index 0000000..901b78a
+index 000000000..901b78a69
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_jobs.cpp
 @@ -0,0 +1,36 @@
@@ -8031,7 +8232,7 @@ index 0000000..901b78a
 +} }
 diff --git a/game-code/PPOnline/source/wii/chat_load.cpp b/game-code/PPOnline/source/wii/chat_load.cpp
 new file mode 100644
-index 0000000..7022dad
+index 000000000..7022dadaf
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_load.cpp
 @@ -0,0 +1,37 @@
@@ -8074,7 +8275,7 @@ index 0000000..7022dad
 +#endif
 diff --git a/game-code/PPOnline/source/wii/chat_quick.cpp b/game-code/PPOnline/source/wii/chat_quick.cpp
 new file mode 100644
-index 0000000..aec94fe
+index 000000000..aec94fe1b
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_quick.cpp
 @@ -0,0 +1,86 @@
@@ -8166,7 +8367,7 @@ index 0000000..aec94fe
 +} }
 diff --git a/game-code/PPOnline/source/wii/chat_text.cpp b/game-code/PPOnline/source/wii/chat_text.cpp
 new file mode 100644
-index 0000000..3a6fa04
+index 000000000..3a6fa04ef
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_text.cpp
 @@ -0,0 +1,77 @@
@@ -8249,7 +8450,7 @@ index 0000000..3a6fa04
 +} }
 diff --git a/game-code/PPOnline/source/wii/chat_thread.cpp b/game-code/PPOnline/source/wii/chat_thread.cpp
 new file mode 100644
-index 0000000..105e94f
+index 000000000..105e94fa8
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_thread.cpp
 @@ -0,0 +1,76 @@
@@ -8331,7 +8532,7 @@ index 0000000..105e94f
 +#endif
 diff --git a/game-code/PPOnline/source/wii/chat_ui.cpp b/game-code/PPOnline/source/wii/chat_ui.cpp
 new file mode 100644
-index 0000000..969c541
+index 000000000..969c5411c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/chat_ui.cpp
 @@ -0,0 +1,532 @@
@@ -8869,7 +9070,7 @@ index 0000000..969c541
 +#endif
 diff --git a/game-code/PPOnline/source/wii/diagnostics.cpp b/game-code/PPOnline/source/wii/diagnostics.cpp
 new file mode 100644
-index 0000000..98f4788
+index 000000000..98f4788a7
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/diagnostics.cpp
 @@ -0,0 +1,168 @@
@@ -9043,7 +9244,7 @@ index 0000000..98f4788
 +#endif
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
-index 0000000..85a781b
+index 000000000..85a781b58
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/dwc_udp.cpp
 @@ -0,0 +1,212 @@
@@ -9261,7 +9462,7 @@ index 0000000..85a781b
 +}
 diff --git a/game-code/PPOnline/source/wii/enet_context.cpp b/game-code/PPOnline/source/wii/enet_context.cpp
 new file mode 100644
-index 0000000..eb20764
+index 000000000..eb207648c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/enet_context.cpp
 @@ -0,0 +1,77 @@
@@ -9344,7 +9545,7 @@ index 0000000..eb20764
 +}
 diff --git a/game-code/PPOnline/source/wii/frame_audit.cpp b/game-code/PPOnline/source/wii/frame_audit.cpp
 new file mode 100644
-index 0000000..0307da1
+index 000000000..2d9618cd3
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/frame_audit.cpp
 @@ -0,0 +1,23 @@
@@ -9352,7 +9553,7 @@ index 0000000..0307da1
 +#include "wii/frame_audit.h"
 +#include "wii/rb_check.h"
 +// Read by the test bench through the symbols (pair64o/auditlib.py).
-+enum { AuditRows=384 };                       // 6.4 s: the bench collects every 2 s, and a missing frame fails the comparison (512 until the build had no room)
++enum { AuditRows=288 };                       // 4.8 s at 60 fps. The bench collects every 2 s and fails on any gap.
 +extern "C" { wii::AuditRow boAudit[AuditRows]; unsigned boAuditCount,boAuditMatch; }
 +namespace wii {
 +void auditSum(unsigned frame,unsigned checksum) {
@@ -9373,10 +9574,10 @@ index 0000000..0307da1
 +#endif
 diff --git a/game-code/PPOnline/source/wii/game_ticket.cpp b/game-code/PPOnline/source/wii/game_ticket.cpp
 new file mode 100644
-index 0000000..d0aed1a
+index 000000000..6c807b983
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/game_ticket.cpp
-@@ -0,0 +1,220 @@
+@@ -0,0 +1,223 @@
 +#include "wii/game_ticket.h"
 +namespace wii {
 +const Byte DefaultStages[15]={1,2,3,4,5,6,9,12,13,28,31,33,35,45,46};
@@ -9592,6 +9793,9 @@ index 0000000..d0aed1a
 +    if(const char* why=readRules(o,t.rules)) return bad(why);
 +    const Json set=o.at("set");
 +    if(set && !set.null() && !readSet(set,t.set)) return bad(BadRules);
++    t.set.format.mkClause=t.rules.brawl[2]!=0;
++    t.set.format.icsClause=t.rules.icsFdClause!=0;
++    t.set.format.mkIcsStrikes=o.at("mkIcsStrikes").flag();
 +    if(t.set.on) for(const auto& side:t.set.members)
 +        for(unsigned i=0;i<t.set.memberCount;++i) if(!t.player[side[i]].present) return bad(BadRules);
 +    return TicketMatched;
@@ -9599,7 +9803,7 @@ index 0000000..d0aed1a
 +}
 diff --git a/game-code/PPOnline/source/wii/gcadapter.cpp b/game-code/PPOnline/source/wii/gcadapter.cpp
 new file mode 100644
-index 0000000..4ee26bd
+index 000000000..4ee26bdc2
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/gcadapter.cpp
 @@ -0,0 +1,226 @@
@@ -9831,7 +10035,7 @@ index 0000000..4ee26bd
 +#endif
 diff --git a/game-code/PPOnline/source/wii/heap_watch.cpp b/game-code/PPOnline/source/wii/heap_watch.cpp
 new file mode 100644
-index 0000000..5bdcb1c
+index 000000000..5bdcb1c20
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/heap_watch.cpp
 @@ -0,0 +1,47 @@
@@ -9884,7 +10088,7 @@ index 0000000..5bdcb1c
 +#endif
 diff --git a/game-code/PPOnline/source/wii/inputs.cpp b/game-code/PPOnline/source/wii/inputs.cpp
 new file mode 100644
-index 0000000..28ce705
+index 000000000..28ce705b9
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/inputs.cpp
 @@ -0,0 +1,49 @@
@@ -9939,7 +10143,7 @@ index 0000000..28ce705
 +}
 diff --git a/game-code/PPOnline/source/wii/json.cpp b/game-code/PPOnline/source/wii/json.cpp
 new file mode 100644
-index 0000000..f8ad0f7
+index 000000000..f8ad0f770
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/json.cpp
 @@ -0,0 +1,296 @@
@@ -10241,7 +10445,7 @@ index 0000000..f8ad0f7
 +}
 diff --git a/game-code/PPOnline/source/wii/link.cpp b/game-code/PPOnline/source/wii/link.cpp
 new file mode 100644
-index 0000000..ccb82bd
+index 000000000..ccb82bd3a
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/link.cpp
 @@ -0,0 +1,190 @@
@@ -10437,7 +10641,7 @@ index 0000000..ccb82bd
 +}
 diff --git a/game-code/PPOnline/source/wii/live_log.cpp b/game-code/PPOnline/source/wii/live_log.cpp
 new file mode 100644
-index 0000000..5fb29c0
+index 000000000..5fb29c05c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/live_log.cpp
 @@ -0,0 +1,72 @@
@@ -10515,7 +10719,7 @@ index 0000000..5fb29c0
 +#endif
 diff --git a/game-code/PPOnline/source/wii/lobby.cpp b/game-code/PPOnline/source/wii/lobby.cpp
 new file mode 100644
-index 0000000..ada740c
+index 000000000..ada740c75
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/lobby.cpp
 @@ -0,0 +1,456 @@
@@ -10977,7 +11181,7 @@ index 0000000..ada740c
 +}
 diff --git a/game-code/PPOnline/source/wii/menu.cpp b/game-code/PPOnline/source/wii/menu.cpp
 new file mode 100644
-index 0000000..deadea3
+index 000000000..deadea30e
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/menu.cpp
 @@ -0,0 +1,280 @@
@@ -11263,10 +11467,10 @@ index 0000000..deadea3
 +}
 diff --git a/game-code/PPOnline/source/wii/mesh.cpp b/game-code/PPOnline/source/wii/mesh.cpp
 new file mode 100644
-index 0000000..0983e78
+index 000000000..4a8b583f8
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mesh.cpp
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,152 @@
 +#include "wii/mesh.h"
 +namespace wii {
 +namespace {
@@ -11314,7 +11518,13 @@ index 0000000..0983e78
 +    ++submitted;
 +    return true;
 +}
++// A PC can still receive a last pad after a disconnect and advertise it
++// on its next retry. Keep the PC's rollback hold open while those claims
++// arrive. Both the first gone frame and our reply wait four claim intervals,
++// enough for a lost retry and the next in-flight input on a slow link.
++static constexpr unsigned ClaimGrace = 4 * Mesh::ClaimEvery;
 +bool Mesh::settled(unsigned port,unsigned now) const {
++    if(now-peer[port].raised<ClaimGrace) return false;
 +    if(now-peer[port].raised>=ClaimHold) return true;
 +    const int last=int(peer[port].link->received)-1;
 +    for(const Peer& o:peer) if(o.present && !o.left && o.claim[port]!=last) return false;
@@ -11391,12 +11601,14 @@ index 0000000..0983e78
 +            o.link->pump(net,now);
 +        }
 +    }
++    // A peer can advertise the same last input before it has received
++    // ours. Its claim is not an acknowledgement. Repeat during the hold.
 +    for(unsigned g=0;g<4;++g) {
 +        Peer& o=peer[g];
-+        if(!o.present || !o.left || now-o.raised>ClaimStop || now-o.sent<ClaimEvery || !o.link->received) continue;
++        if(!o.present || !o.left || now-o.raised<ClaimGrace || now-o.raised>ClaimStop || now-o.sent<ClaimEvery || !o.link->received) continue;
 +        const unsigned last=o.link->received-1,count=o.link->received<ClaimInputs?o.link->received:unsigned(ClaimInputs),start=last+1-count;
 +        for(Peer& to:peer) {
-+            if(!to.present || to.left || !to.link->peer || (to.claim[g]==int(last) && to.told[g]==int(last))) continue;
++            if(!to.present || to.left || !to.link->peer || (now-o.raised>=ClaimHold && to.claim[g]==int(last) && to.told[g]==int(last))) continue;
 +            Packet* q=net.state()==Playing?net.tx.reserve():nullptr;
 +            if(!q) return;                                    // the same claim again on the next pass
 +            Byte* b=q->bytes;
@@ -11413,7 +11625,7 @@ index 0000000..0983e78
 +}
 diff --git a/game-code/PPOnline/source/wii/mesh_game.cpp b/game-code/PPOnline/source/wii/mesh_game.cpp
 new file mode 100644
-index 0000000..7d4cc8e
+index 000000000..7d4cc8e90
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mesh_game.cpp
 @@ -0,0 +1,507 @@
@@ -11926,7 +12138,7 @@ index 0000000..7d4cc8e
 +}
 diff --git a/game-code/PPOnline/source/wii/mesh_room.cpp b/game-code/PPOnline/source/wii/mesh_room.cpp
 new file mode 100644
-index 0000000..3765062
+index 000000000..376506278
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mesh_room.cpp
 @@ -0,0 +1,556 @@
@@ -12488,7 +12700,7 @@ index 0000000..3765062
 +}
 diff --git a/game-code/PPOnline/source/wii/mm.cpp b/game-code/PPOnline/source/wii/mm.cpp
 new file mode 100644
-index 0000000..6c8b7f2
+index 000000000..6c8b7f2eb
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mm.cpp
 @@ -0,0 +1,122 @@
@@ -12616,10 +12828,10 @@ index 0000000..6c8b7f2
 +}
 diff --git a/game-code/PPOnline/source/wii/mmlink.cpp b/game-code/PPOnline/source/wii/mmlink.cpp
 new file mode 100644
-index 0000000..4951969
+index 000000000..4a9beae79
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mmlink.cpp
-@@ -0,0 +1,223 @@
+@@ -0,0 +1,226 @@
 +#ifdef WII_PLAYER
 +#include "wii/mmlink.h"
 +#include "wii/enet_context.h"
@@ -12650,7 +12862,10 @@ index 0000000..4951969
 +alignas(32) unsigned char stack[8192];
 +alignas(32) OSThread thread;
 +// A full room-state is under 4 KB, a list of 15 rulesets about 3 KB: one message may be 8 KB.
-+alignas(8) unsigned char pool[24*1024];
++// ENet keeps about 11 KiB for the host and peer. Room updates can arrive together
++// when four players finish. Leave space for the 12 KiB receive queue, reliable
++// sends in flight and packet headers, even before the game takes its messages.
++alignas(8) unsigned char pool[40*1024];
 +MessageRing<16*1024> inbox;
 +MessageRing<8*1024> outbox;
 +unsigned command,status;                      // game -> thread, thread -> game
@@ -12845,10 +13060,10 @@ index 0000000..4951969
 +#endif
 diff --git a/game-code/PPOnline/source/wii/net_game.cpp b/game-code/PPOnline/source/wii/net_game.cpp
 new file mode 100644
-index 0000000..393463d
+index 000000000..a2122c99d
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/net_game.cpp
-@@ -0,0 +1,891 @@
+@@ -0,0 +1,895 @@
 +#ifdef WII_PLAYER
 +#include "wii/net_game.h"
 +#include "wii/chat_api.h"
@@ -13192,15 +13407,10 @@ index 0000000..393463d
 +}
 +
 +// ---- the end of a game (GameplaySession ReadGameResult)
-+void NetGame::gameOver(bool quit,unsigned frames) {
-+    if(kind==NetNone || finished || !connected) return;
-+    finished=true;
++// Pure read for the loop-top timeout check and the later confirmed result.
++static void readResult(GameEnd64& e,bool timedOut) {
 +    const PPOM::Session& s=PPOM::g_block.session;
-+    GameEnd64& e=last;
-+    e=GameEnd64{};
-+    e.stage=(unsigned short)room.agreed.setup.stage;
-+    e.frames=frames;
-+    e.quitter=0xff;
++    const unsigned limit=timedOut?s.special.ledgeGrabLimit:0;
 +    const unsigned global=word(0x805a00e0),mode=pointer(global,0x20)?word(global+8):0,info=pointer(global,0x20)?word(global+0x18):0;
 +    const Byte* mm=pointer(mode,0x208)?(const Byte*)mode:nullptr;
 +    const bool clock=mm && (mm[9]>>5)!=1;
@@ -13221,12 +13431,35 @@ index 0000000..393463d
 +        e.present[port]=true;
 +        PortEnd& p=ends[port];
 +        p.present=true; p.team=e.team[port]; p.stocks=e.stocks[port]; p.damage=e.damage[port];
++        p.overLimit=limit && pointer(data,0x8f4) && word(data+0x8f0)>limit;
 +        p.out=p.stocks>0?0:s.players[port].out;
 +        if(clock && mm && pointer(info,0x24+4*0x2ac)) {
 +            const Byte* r=(const Byte*)(info+0x24+port*0x2ac);
 +            if(r[0]==mm[0x98+port*0x5c] && r[0x0e]<4) p.scorePlace=Byte(r[0x0e]+1);
 +        }
 +    }
++    e.leftWithStocks=s.play.leftWithStocks;
++    unsigned n=0,a=0,b=0;
++    for(unsigned i=0;i<4;++i) if(ports>>i&1) { if(!n++) a=i; b=i; }
++    const Outcome o=n==2?decideDuel(a,b,ends):decideOutcome(s.teams!=0,ends);
++    e.winner=o.winner; e.pickers=o.pickers;
++    for(unsigned i=0;i<4;++i) e.place[i]=o.place[i];
++}
++bool NetGame::timeoutDecided() {
++    GameEnd64 e={};
++    readResult(e,true);
++    return e.winner<4;
++}
++void NetGame::gameOver(bool quit,unsigned frames,bool timedOut) {
++    if(kind==NetNone || finished || !connected) return;
++    finished=true;
++    const PPOM::Session& s=PPOM::g_block.session;
++    GameEnd64& e=last;
++    e=GameEnd64{};
++    e.stage=(unsigned short)room.agreed.setup.stage;
++    e.frames=frames;
++    e.quitter=0xff;
++    readResult(e,timedOut);
 +    if(quit && s.quitBy>=1 && s.quitBy<=4) {
 +        e.quit=true; e.quitter=Byte(s.quitBy-1); e.runback=s.quitRunback!=0;
 +        e.winner=0xff;
@@ -13240,24 +13473,6 @@ index 0000000..393463d
 +        if(kind==NetTwos) twosOver();
 +        return;
 +    }
-+    e.leftWithStocks=s.play.leftWithStocks;
-+    unsigned n=0,a=0,b=0;
-+    for(unsigned i=0;i<4;++i) if(ports>>i&1) { if(!n++) a=i; b=i; }
-+    if(n==2) {
-+        const PortEnd &x=ends[a],&y=ends[b];
-+        const bool first=x.scorePlace && y.scorePlace && x.scorePlace!=y.scorePlace?x.scorePlace<y.scorePlace:
-+            x.stocks!=y.stocks?x.stocks>y.stocks:x.damage<y.damage;
-+        const bool draw=!(x.scorePlace && y.scorePlace && x.scorePlace!=y.scorePlace) && x.stocks==y.stocks &&
-+            (x.stocks<=0 || x.damage==y.damage);
-+        e.winner=draw?0xfe:Byte(first?a:b);
-+        e.pickers=Byte(draw?ports:ports&~(1u<<e.winner));
-+        e.place[a]=e.place[b]=1;
-+        if(!draw) e.place[first?b:a]=2;
-+    } else {
-+        const Outcome o=decideOutcome(s.teams!=0,ends);
-+        e.winner=o.winner; e.pickers=o.pickers;
-+        for(unsigned i=0;i<4;++i) e.place[i]=o.place[i];
-+    }
 +    lastWinner=e.winner;
 +    pickers=e.pickers;
 +    if(e.winner<4) for(unsigned i=0;i<4;++i) if(e.place[i]==1 && wins[i]<255) ++wins[i];
@@ -13266,7 +13481,7 @@ index 0000000..393463d
 +        const int side=set.result(e.winner,e.stage);
 +        if(side>=0) reportSetGame(game,Byte(side),e.stage);
 +    }
-+    localLog("game %u over: winner %x pickers %x stocks %d %d\n",room.index+1,e.winner,e.pickers,e.stocks[a],e.stocks[b]);
++    localLog("game %u over: winner %x pickers %x stocks %d %d\n",room.index+1,e.winner,e.pickers,e.stocks[0],e.stocks[1]);
 +    if(kind==NetTwos) twosOver();
 +}
 +
@@ -13372,6 +13587,7 @@ index 0000000..393463d
 +        memcpy(s.special.rows,rules->special,8);
 +        s.special.staminaType=rules->special[8];
 +        s.special.scoreDisplay=rules->brawl[0]; s.special.hideDamage=rules->brawl[1]; s.special.mkClause=rules->brawl[2];
++        s.special.ledgeGrabLimit=rules->ledgeGrabLimit;
 +    }
 +}
 +void NetGame::publish(unsigned ms) {
@@ -13470,6 +13686,9 @@ index 0000000..393463d
 +        memcpy(ask.rules.special,p.special,8);
 +        ask.rules.special[8]=p.staminaType;
 +        ask.rules.brawl[0]=p.scoreDisplay; ask.rules.brawl[1]=p.hideDamage; ask.rules.brawl[2]=p.mkClause;
++        // The console rules menu has no controls for these PC launcher settings.
++        ask.rules.icsFdClause=rooms.view.rules.icsFdClause;
++        ask.rules.ledgeGrabLimit=rooms.view.rules.ledgeGrabLimit;
 +        ok=checkRules(ask.rules);
 +        break;
 +    }
@@ -13742,7 +13961,7 @@ index 0000000..393463d
 +#endif
 diff --git a/game-code/PPOnline/source/wii/play.cpp b/game-code/PPOnline/source/wii/play.cpp
 new file mode 100644
-index 0000000..0a244e9
+index 000000000..0a244e96c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/play.cpp
 @@ -0,0 +1,39 @@
@@ -13787,7 +14006,7 @@ index 0000000..0a244e9
 +#endif
 diff --git a/game-code/PPOnline/source/wii/player.cpp b/game-code/PPOnline/source/wii/player.cpp
 new file mode 100644
-index 0000000..412e202
+index 000000000..597267e86
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/player.cpp
 @@ -0,0 +1,108 @@
@@ -13851,7 +14070,7 @@ index 0000000..412e202
 +            menu.loginNotice="Not signed in. Press A to sign in.";
 +            return;
 +        }
-+        player={profile.uid,profile.key,profile.code,profile.name,"0.2.74","0.1.0-wii",profile.game};
++        player={profile.uid,profile.key,profile.code,profile.name,"0.2.77","0.1.0-wii",profile.game};
 +    }
 +    if(!player.uid) return;
 +    // The block signs in: at once when it is there, never when it is refused.
@@ -13901,7 +14120,7 @@ index 0000000..412e202
 +#endif
 diff --git a/game-code/PPOnline/source/wii/prediction.cpp b/game-code/PPOnline/source/wii/prediction.cpp
 new file mode 100644
-index 0000000..33ad337
+index 000000000..33ad33769
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/prediction.cpp
 @@ -0,0 +1,66 @@
@@ -13973,7 +14192,7 @@ index 0000000..33ad337
 +}
 diff --git a/game-code/PPOnline/source/wii/rb_check.cpp b/game-code/PPOnline/source/wii/rb_check.cpp
 new file mode 100644
-index 0000000..51986ff
+index 000000000..51986ff1b
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_check.cpp
 @@ -0,0 +1,65 @@
@@ -14044,7 +14263,7 @@ index 0000000..51986ff
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rb_load.cpp b/game-code/PPOnline/source/wii/rb_load.cpp
 new file mode 100644
-index 0000000..5b34191
+index 000000000..5b341917b
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_load.cpp
 @@ -0,0 +1,177 @@
@@ -14227,7 +14446,7 @@ index 0000000..5b34191
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rb_match.inc b/game-code/PPOnline/source/wii/rb_match.inc
 new file mode 100644
-index 0000000..24072b7
+index 000000000..24072b72f
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_match.inc
 @@ -0,0 +1,367 @@
@@ -14600,7 +14819,7 @@ index 0000000..24072b7
 +}
 diff --git a/game-code/PPOnline/source/wii/rb_mem.cpp b/game-code/PPOnline/source/wii/rb_mem.cpp
 new file mode 100644
-index 0000000..a632e32
+index 000000000..796f1895c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_mem.cpp
 @@ -0,0 +1,1095 @@
@@ -15021,7 +15240,7 @@ index 0000000..a632e32
 +    {0x805a03c0,0x40},{0x805a0420,8},{0x805a7400,0x2000},{0x805b4e80,0x1b4},{0x805b5054,0x10c},
 +    {0x805b6200,0x200},{0x805b69e0,0x280},{0x805b6d20,0x740},{0x805b7480,0x1e0},{0x805b8a00,0x140},
 +    {0x805baf04,0x700},{0x805bb608,0x238},{0x805bb860,0x20},{0x805bbfc0,0x4c8},{0x805bf860,0x5760},
-+    {0x805ca1c0,0xa0},{0x807824d4,4},{0x935f0000,0x2000}};
++    {0x805ca1c0,0xa0},{0x807824d4,4},{0x935f0000,0x2200}};
 +bool borrowed(U heap);
 +bool collect() {
 +    s.ranges=0;
@@ -15701,7 +15920,7 @@ index 0000000..a632e32
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rb_quiet.cpp b/game-code/PPOnline/source/wii/rb_quiet.cpp
 new file mode 100644
-index 0000000..8b6d8c1
+index 000000000..8b6d8c1e6
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_quiet.cpp
 @@ -0,0 +1,56 @@
@@ -15763,7 +15982,7 @@ index 0000000..8b6d8c1
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rb_replay.cpp b/game-code/PPOnline/source/wii/rb_replay.cpp
 new file mode 100644
-index 0000000..ca78d7d
+index 000000000..ca78d7d3c
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_replay.cpp
 @@ -0,0 +1,278 @@
@@ -16047,7 +16266,7 @@ index 0000000..ca78d7d
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rb_report.cpp b/game-code/PPOnline/source/wii/rb_report.cpp
 new file mode 100644
-index 0000000..9c65ce0
+index 000000000..9c65ce028
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_report.cpp
 @@ -0,0 +1,20 @@
@@ -16073,7 +16292,7 @@ index 0000000..9c65ce0
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rb_test.cpp b/game-code/PPOnline/source/wii/rb_test.cpp
 new file mode 100644
-index 0000000..f5d8ecb
+index 000000000..f5d8ecb83
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rb_test.cpp
 @@ -0,0 +1,223 @@
@@ -16302,7 +16521,7 @@ index 0000000..f5d8ecb
 +#endif
 diff --git a/game-code/PPOnline/source/wii/response.cpp b/game-code/PPOnline/source/wii/response.cpp
 new file mode 100644
-index 0000000..8d166e5
+index 000000000..8d166e5cc
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/response.cpp
 @@ -0,0 +1,682 @@
@@ -16990,7 +17209,7 @@ index 0000000..8d166e5
 +}
 diff --git a/game-code/PPOnline/source/wii/rollback.cpp b/game-code/PPOnline/source/wii/rollback.cpp
 new file mode 100644
-index 0000000..2842200
+index 000000000..284220012
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rollback.cpp
 @@ -0,0 +1,53 @@
@@ -17049,7 +17268,7 @@ index 0000000..2842200
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rooms.cpp b/game-code/PPOnline/source/wii/rooms.cpp
 new file mode 100644
-index 0000000..2f2bb77
+index 000000000..2f2bb77bf
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rooms.cpp
 @@ -0,0 +1,697 @@
@@ -17752,7 +17971,7 @@ index 0000000..2f2bb77
 +}
 diff --git a/game-code/PPOnline/source/wii/rooms_load.cpp b/game-code/PPOnline/source/wii/rooms_load.cpp
 new file mode 100644
-index 0000000..7b049bd
+index 000000000..7b049bda3
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rooms_load.cpp
 @@ -0,0 +1,54 @@
@@ -17812,10 +18031,10 @@ index 0000000..7b049bd
 +#endif
 diff --git a/game-code/PPOnline/source/wii/rules.cpp b/game-code/PPOnline/source/wii/rules.cpp
 new file mode 100644
-index 0000000..d0fb73c
+index 000000000..69ce74b8f
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/rules.cpp
-@@ -0,0 +1,190 @@
+@@ -0,0 +1,194 @@
 +#include "wii/rules.h"
 +namespace wii {
 +namespace {
@@ -17883,7 +18102,7 @@ index 0000000..d0fb73c
 +}
 +}
 +bool MatchRules::equals(const MatchRules& b) const {
-+    const Byte *x=main,*y=b.main;
++    const Byte *x=(const Byte*)this,*y=(const Byte*)&b;
 +    for(unsigned i=0;i<sizeof *this;++i) if(x[i]!=y[i]) return false;
 +    return true;
 +}
@@ -17896,8 +18115,8 @@ index 0000000..d0fb73c
 +    if(!o.object()) return fail(Invalid);
 +    static const char* const known[]={"style","stocks","timeMinutes","damageRatio","teamAttack","pause","itemFrequency",
 +        "itemSwitch","hazards","autoLCancel","inputAssist","stockControl","hazardStages","special","staminaType",
-+        "scoreDisplay","damageGauge","mkStageClause"};
-+    for(Members m(o);m.next();) if(named(m.name,known,18)==255) return fail(Unknown);
++        "scoreDisplay","damageGauge","mkStageClause","icsFdClause","ledgeGrabLimit"};
++    for(Members m(o);m.next();) if(named(m.name,known,sizeof known/sizeof *known)==255) return fail(Unknown);
 +    Byte* b=r.main;
 +    b[Valid]=1; b[Style]=1; b[Stocks]=4; b[Time]=8; b[Damage]=10; b[TeamAttack]=1; b[Pause]=1; b[Switch+1]=6;
 +    r.special[8]=1;
@@ -17910,7 +18129,8 @@ index 0000000..d0fb73c
 +    if(!byte(o,"stocks",1,99,b[Stocks]) || !byte(o,"timeMinutes",b[Style]==2,99,b[Time]) || !byte(o,"itemFrequency",0,6,b[Frequency]) ||
 +       !byte(o,"staminaType",1,5,r.special[8]) || !flag(o,"teamAttack",b[TeamAttack]) || !flag(o,"hazards",b[Hazards]) ||
 +       !flag(o,"autoLCancel",b[LCancel]) || !flag(o,"inputAssist",b[Assist]) || !flag(o,"stockControl",b[StockControl]) ||
-+       !flag(o,"scoreDisplay",r.brawl[0]) || !flag(o,"damageGauge",gauge) || !flag(o,"mkStageClause",r.brawl[2])) return fail(Invalid);
++       !flag(o,"scoreDisplay",r.brawl[0]) || !flag(o,"damageGauge",gauge) || !flag(o,"mkStageClause",r.brawl[2]) ||
++       !flag(o,"icsFdClause",r.icsFdClause) || !byte(o,"ledgeGrabLimit",0,255,r.ledgeGrabLimit)) return fail(Invalid);
 +    r.brawl[1]=!gauge;
 +    if(const Json p=o.at("pause")) {
 +        if(!p.is("normal") && !p.is("hold")) return fail(Invalid);
@@ -17972,6 +18192,7 @@ index 0000000..d0fb73c
 +    if(!r.special[8]) r.special[8]=1;
 +    if(r.special[8]>5) return false;
 +    if(r.special[0]!=2) r.special[8]=1;
++    if(r.icsFdClause>1) return false;
 +    for(Byte x:r.brawl) if(x>1) return false;
 +    return true;
 +}
@@ -17990,6 +18211,8 @@ index 0000000..d0fb73c
 +    o.key("itemSwitch").open('[');
 +    for(unsigned i=0;i<8;++i) o.num(b[Switch+i]);
 +    o.close(']');
++    if(r.icsFdClause) o.key("icsFdClause").flag(true);
++    if(r.ledgeGrabLimit) o.key("ledgeGrabLimit").num(r.ledgeGrabLimit);
 +    if(r.brawl[2]) o.key("mkStageClause").flag(true);
 +    o.key("pause").text(b[Pause]?"normal":"hold");
 +    if(r.brawl[0]) o.key("scoreDisplay").flag(true);
@@ -18008,7 +18231,7 @@ index 0000000..d0fb73c
 +}
 diff --git a/game-code/PPOnline/source/wii/set_play.cpp b/game-code/PPOnline/source/wii/set_play.cpp
 new file mode 100644
-index 0000000..d966fc9
+index 000000000..7a191a48a
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/set_play.cpp
 @@ -0,0 +1,283 @@
@@ -18073,14 +18296,14 @@ index 0000000..d966fc9
 +    presses.count=0; answered=0; overruled=false;
 +}
 +// Sides of two: the session's host decides between the teammates (SetFormat.h TakePresses).
-+void SetPlay::take(const SetWorld& w,int free) {
++void SetPlay::take(const SetWorld& w,Clauses clauses) {
 +    if(count<2 || port!=hostPort) return;
 +    if(hostGame!=w.game) {
 +        hostGame=w.game;
 +        shared=SharedSteps{};
 +        if(w.game==1) for(unsigned i=0;i<2;++i) shared.actions[i]=seed[i];
 +    }
-+    if(free==-2) return;
++    if(clauses.freePicker==-2) return;
 +    static Presses all[4];                    // off the game thread's stack
 +    signed char side[4]={-1,-1,-1,-1};
 +    for(unsigned p=0;p<4;++p) {
@@ -18090,10 +18313,10 @@ index 0000000..d966fc9
 +        else if(t && t->game==w.game) all[p]=t->presses;
 +    }
 +    for(unsigned i=0;i<2;++i) for(unsigned k=0;k<count;++k) side[members[i][k]]=(signed char)i;
-+    if(takePresses(format,state,unsigned(firstGame-1+w.game),side,all,shared,free)>>port&1) { overruled=true; overruledAt=w.ms; }
++    if(takePresses(format,state,unsigned(firstGame-1+w.game),side,all,shared,clauses)>>port&1) { overruled=true; overruledAt=w.ms; }
 +}
-+void SetPlay::shown(const SetWorld& w,int free,Actions (&out)[2]) {
-+    take(w,free);
++void SetPlay::shown(const SetWorld& w,Clauses clauses,Actions (&out)[2]) {
++    take(w,clauses);
 +    lists(w,out);
 +    if(count<2 || port==hostPort || actGame!=w.game) return;
 +    const TeamSteps* h=w.team[hostPort&3];
@@ -18104,7 +18327,7 @@ index 0000000..d966fc9
 +        for(unsigned i=0;i<out[local].count;++i) played=played || out[local].stage[i]==presses.press[answered].stage;
 +        if(!played) { overruled=true; overruledAt=w.ms; }
 +    }
-+    for(unsigned i=taken;i<presses.count;++i) applyPress(format,state,unsigned(firstGame-1+w.game),local,presses.press[i],out,free);
++    for(unsigned i=taken;i<presses.count;++i) applyPress(format,state,unsigned(firstGame-1+w.game),local,presses.press[i],out,clauses);
 +}
 +void SetPlay::lists(const SetWorld& w,Actions (&out)[2]) const {
 +    if(count>1) {
@@ -18121,8 +18344,8 @@ index 0000000..d966fc9
 +        if(w.game==1 && seed[side].count>out[side].count) out[side]=seed[side];
 +    }
 +}
-+int SetPlay::freePicker(const SetWorld& w) const {
-+    if(!format.mkClause) return -1;
++Clauses SetPlay::gameClauses(const SetWorld& w) const {
++    if(!format.mkClause && !format.icsClause) return -1;
 +    Byte kinds[2][2]={};
 +    for(unsigned side=0;side<2;++side) for(unsigned k=0;k<count;++k) {
 +        const SetLock& l=w.lock[members[side][k]];
@@ -18130,7 +18353,7 @@ index 0000000..d966fc9
 +        if(l.kind==0xff || (!now && !kept)) return -2;
 +        kinds[side][k]=l.kind;
 +    }
-+    return mkClausePicker(format,kinds,count);
++    return characterClauses(format,kinds,count);
 +}
 +bool SetPlay::locked(unsigned side,const SetWorld& w) const {
 +    for(unsigned k=0;k<count;++k) {
@@ -18174,8 +18397,8 @@ index 0000000..d966fc9
 +        else line(*who?who:count>1?"Opponents":"Opponent",count>1?" are picking":" is picking",first?"":", then you");
 +        return;
 +    }
-+    const int free=freePicker(w);
-+    if(free==-2) {
++    const Clauses clauses=gameClauses(w);
++    if(clauses.freePicker==-2) {
 +        const SetLock& own=w.lock[port];
 +        v.type=StepChar; v.myTurn=v.mayLock=!(own.ready && own.game==w.game && own.kind!=0xff);
 +        copyText(v.text,sizeof v.text,v.myTurn?"Press START to lock in":count>1?"Waiting on opponents":"Waiting on opponent");
@@ -18183,16 +18406,16 @@ index 0000000..d966fc9
 +    }
 +    Actions made[2];
 +    Steps e;
-+    shown(w,free,made);
-+    evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,free,e);
++    shown(w,clauses,made);
++    evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,clauses,e);
 +    const bool decides=e.step>=0 && (count>1?port==hostPort:e.steps[e.step].player==local);
 +    Actions& list=count>1?shared.actions[decides?e.steps[e.step].player&1:0]:mine;
 +    if(decides && elapsed(w,unsigned(e.step))>=unsigned(e.steps[e.step].seconds)+Grace &&
 +       e.remaining.count && list.count<sizeof list.stage) {
 +        // Out of time: one of the stages left, drawn here and told to the other player as ours (sides of two: by the host).
 +        list.stage[list.count++]=e.remaining.id[w.random%e.remaining.count];
-+        shown(w,free,made);
-+        evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,free,e);
++        shown(w,clauses,made);
++        evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,clauses,e);
 +    }
 +    v.selectable=e.remaining;
 +    for(unsigned i=0;i<format.counterpicks.count;++i) v.page.add(format.counterpicks.id[i]);
@@ -18212,30 +18435,30 @@ index 0000000..d966fc9
 +}
 +bool SetPlay::act(Byte stage,unsigned asl,const SetWorld& w) {
 +    if(!on || w.playing || state.over(format) || charsPending(w)) return false;
-+    const int free=freePicker(w);
-+    if(free==-2) return false;
++    const Clauses clauses=gameClauses(w);
++    if(clauses.freePicker==-2) return false;
 +    enter(w.game);
 +    Actions made[2];
 +    Steps e;
-+    shown(w,free,made);
-+    evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,free,e);
++    shown(w,clauses,made);
++    evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,clauses,e);
 +    if(e.step<0 || e.steps[e.step].player!=local || !e.remaining.has(stage) || (count>1?presses.count:mine.count)>=sizeof mine.stage) return false;
 +    if(e.steps[e.step].type==StepPick) pickAsl=asl&128?asl&255:asl&0x1fff;
 +    if(count>1) {
 +        presses.press[presses.count++]={Byte(e.step),stage};    // counts once the host's machine takes it, the host's own now
-+        take(w,free);
++        take(w,clauses);
 +    } else mine.stage[mine.count++]=stage;
 +    return true;
 +}
 +bool SetPlay::decide(const SetWorld& w,unsigned& stage,unsigned& asl) {
 +    if(!on || state.over(format)) return false;
-+    const int free=freePicker(w);
-+    if(free==-2) return false;
++    const Clauses clauses=gameClauses(w);
++    if(clauses.freePicker==-2) return false;
 +    Actions made[2];
 +    Steps e;
-+    take(w,free);
++    take(w,clauses);
 +    lists(w,made);
-+    evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,free,e);
++    evaluateSteps(format,state,unsigned(firstGame-1+w.game),made,clauses,e);
 +    if(e.step>=0 || e.stage==0xffff) return false;
 +    stage=e.stage; asl=0;
 +    if(count>1) { if(alternates) asl=pickAlternate(w,e); return true; }
@@ -18287,7 +18510,7 @@ index 0000000..d966fc9
 +    if(!on || state.over(format)) return false;
 +    r=StepReport64{};
 +    r.game=setGame(w.game); r.started=w.playing;
-+    take(w,freePicker(w));
++    take(w,gameClauses(w));
 +    lists(w,r.actions);
 +    if(reported && last.game==r.game && last.started==r.started && sameActions(last.actions[0],r.actions[0]) &&
 +       sameActions(last.actions[1],r.actions[1])) return false;
@@ -18297,10 +18520,10 @@ index 0000000..d966fc9
 +}
 diff --git a/game-code/PPOnline/source/wii/set_steps.cpp b/game-code/PPOnline/source/wii/set_steps.cpp
 new file mode 100644
-index 0000000..c2b838b
+index 000000000..35ca5018a
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/set_steps.cpp
-@@ -0,0 +1,155 @@
+@@ -0,0 +1,195 @@
 +#include "wii/set_steps.h"
 +namespace wii {
 +namespace {
@@ -18311,9 +18534,10 @@ index 0000000..c2b838b
 +    l.count=Byte(n);
 +}
 +}
-+void evaluateSteps(const Format& f,const SetState& set,unsigned game,const Actions (&actions)[2],int freePicker,Steps& e) {
++void evaluateSteps(const Format& f,const SetState& set,unsigned game,const Actions (&actions)[2],Clauses clauses,Steps& e) {
 +    e=Steps{};
 +    e.step=-1; e.stage=0xffff;
++    const int freePicker=clauses.freePicker;
 +    const bool free=freePicker==0 || freePicker==1;
 +    e.striking=!free && (game<=1 || set.lastWinner>1 || f.everyGame);
 +    const auto step=[&](unsigned player,StepType type,unsigned count,unsigned seconds) {
@@ -18336,6 +18560,20 @@ index 0000000..c2b838b
 +    };
 +    if(free) { offer(f.counterpicks); offer(f.starters); }
 +    else offer(e.striking?f.starters:f.counterpicks);
++    // Charge FD to this side's first strike or ban only if still offered after DSR.
++    constexpr Byte FinalDestination=0x02;
++    if(!free && clauses.fdSide>=0 && e.remaining.has(FinalDestination)) {
++        remove(e.remaining,FinalDestination);
++        for(unsigned i=0;i<e.stepCount;++i) {
++            StepInfo& s=e.steps[i];
++            if(s.player!=clauses.fdSide || s.type!=StepStrike) continue;
++            if(!--s.count) {
++                --e.stepCount;
++                for(;i<e.stepCount;++i) e.steps[i]=e.steps[i+1];
++            }
++            break;
++        }
++    }
 +    unsigned at[2]={0,0};
 +    for(unsigned i=0;i<e.stepCount;++i) {
 +        const StepInfo& s=e.steps[i];
@@ -18352,21 +18590,30 @@ index 0000000..c2b838b
 +    }
 +    if(e.striking && e.remaining.count) e.stage=e.remaining.id[0];
 +}
-+int mkClausePicker(const Format& f,const Byte (&kinds)[2][2],unsigned members) {
-+    if(!f.mkClause) return -1;
-+    bool mk[2]={false,false};
-+    for(unsigned s=0;s<2;++s) for(unsigned i=0;i<members && i<2;++i) mk[s]=mk[s] || kinds[s][i]==0x18;
-+    return mk[0]==mk[1]?-1:mk[0]?1:0;
++Clauses characterClauses(const Format& f,const Byte (&kinds)[2][2],unsigned members) {
++    bool mk[2]={},ics[2]={};
++    for(unsigned s=0;s<2;++s) for(unsigned i=0;i<members && i<2;++i) {
++        mk[s]|=kinds[s][i]==0x18;
++        ics[s]|=kinds[s][i]==0x10;
++    }
++    if(mk[0]!=mk[1]) {
++        const int picker=mk[0]?1:0;
++        if(f.icsClause && ics[picker]) {
++            if(f.mkIcsStrikes) return {};
++        } else if(f.mkClause) return Clauses(picker);
++    }
++    if(f.icsClause && ics[0]!=ics[1]) return Clauses(-1,ics[0]?0:1);
++    return {};
 +}
-+bool applyPress(const Format& f,const SetState& set,unsigned game,unsigned side,Press p,Actions (&lists)[2],int freePicker) {
++bool applyPress(const Format& f,const SetState& set,unsigned game,unsigned side,Press p,Actions (&lists)[2],Clauses clauses) {
 +    Steps e;
-+    evaluateSteps(f,set,game,lists,freePicker,e);
++    evaluateSteps(f,set,game,lists,clauses,e);
 +    if(e.step<0 || e.step!=p.step || e.steps[e.step].player!=side || !e.remaining.has(p.stage) || lists[side].count>=64) return false;
 +    lists[side].stage[lists[side].count++]=p.stage;
 +    return true;
 +}
 +unsigned takePresses(const Format& f,const SetState& set,unsigned game,const signed char (&sideOfPort)[4],
-+                     const Presses (&presses)[4],SharedSteps& host,int freePicker) {
++                     const Presses (&presses)[4],SharedSteps& host,Clauses clauses) {
 +    unsigned late=0;
 +    for(bool any=true;any;) {
 +        any=false;
@@ -18375,7 +18622,7 @@ index 0000000..c2b838b
 +            const Press p=presses[port].press[host.taken[port]++];
 +            any=true;
 +            const int side=sideOfPort[port];
-+            if(side<0 || side>1 || !applyPress(f,set,game,unsigned(side),p,host.actions,freePicker)) late|=1u<<port;
++            if(side<0 || side>1 || !applyPress(f,set,game,unsigned(side),p,host.actions,clauses)) late|=1u<<port;
 +        }
 +    }
 +    return late;
@@ -18399,8 +18646,22 @@ index 0000000..c2b838b
 +    t.teams=true;
 +    return t;
 +}
++Outcome decideDuel(unsigned a,unsigned b,const PortEnd (&ports)[4]) {
++    const PortEnd &x=ports[a],&y=ports[b];
++    const bool limit=x.overLimit!=y.overLimit;
++    const bool score=x.scorePlace && y.scorePlace && x.scorePlace!=y.scorePlace;
++    const bool first=limit?!x.overLimit:score?x.scorePlace<y.scorePlace:
++        x.stocks!=y.stocks?x.stocks>y.stocks:x.damage<y.damage;
++    const bool draw=!limit && !score && x.stocks==y.stocks && (x.stocks<=0 || x.damage==y.damage);
++    Outcome o={};
++    o.winner=draw?0xfe:Byte(first?a:b);
++    o.pickers=Byte(draw?(1u<<a|1u<<b):1u<<(first?b:a));
++    o.place[a]=o.place[b]=1;
++    if(!draw) o.place[first?b:a]=2;
++    return o;
++}
 +Outcome decideOutcome(bool teams,const PortEnd (&ports)[4]) {
-+    struct Side { unsigned ports; bool in; int stocks; double damage; Byte lastOut,score; } sides[4]={};
++    struct Side { unsigned ports; bool in,over; int stocks; double damage; Byte lastOut,score; } sides[4]={};
 +    int sideOf[4]={-1,-1,-1,-1},n=0;
 +    for(int i=0;i<4;++i) {
 +        const PortEnd& p=ports[i];
@@ -18411,6 +18672,7 @@ index 0000000..c2b838b
 +        sideOf[i]=s;
 +        Side& side=sides[s];
 +        side.ports|=1u<<i;
++        side.over|=p.overLimit;
 +        if(!p.out) {
 +            side.in=true;
 +            side.stocks+=p.stocks>0?p.stocks:0;
@@ -18424,6 +18686,7 @@ index 0000000..c2b838b
 +    const auto compare=[](const Side& a,const Side& b) {       // below 0: a is the better one
 +        if(a.in!=b.in) return a.in?-1:1;
 +        if(!a.in) return a.lastOut==b.lastOut?0:a.lastOut>b.lastOut?-1:1;
++        if(a.over!=b.over) return a.over?1:-1;
 +        if(a.score && b.score) {
 +            if(a.score!=b.score) return a.score<b.score?-1:1;
 +            return a.stocks==b.stocks?0:a.stocks>b.stocks?-1:1;
@@ -18458,7 +18721,7 @@ index 0000000..c2b838b
 +}
 diff --git a/game-code/PPOnline/source/wii/setup.cpp b/game-code/PPOnline/source/wii/setup.cpp
 new file mode 100644
-index 0000000..c86a3e5
+index 000000000..c86a3e535
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/setup.cpp
 @@ -0,0 +1,49 @@
@@ -18513,7 +18776,7 @@ index 0000000..c86a3e5
 +}
 diff --git a/game-code/PPOnline/source/wii/sparse_capture.inc b/game-code/PPOnline/source/wii/sparse_capture.inc
 new file mode 100644
-index 0000000..75fcc27
+index 000000000..75fcc27c4
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/sparse_capture.inc
 @@ -0,0 +1,227 @@
@@ -18746,7 +19009,7 @@ index 0000000..75fcc27
 +}
 diff --git a/game-code/PPOnline/source/wii/stage_session.cpp b/game-code/PPOnline/source/wii/stage_session.cpp
 new file mode 100644
-index 0000000..e47a56f
+index 000000000..e47a56f01
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/stage_session.cpp
 @@ -0,0 +1,50 @@
@@ -18802,10 +19065,10 @@ index 0000000..e47a56f
 +}
 diff --git a/game-code/PPOnline/source/wii/staging.cpp b/game-code/PPOnline/source/wii/staging.cpp
 new file mode 100644
-index 0000000..4f0e09d
+index 000000000..15d5901c5
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/staging.cpp
-@@ -0,0 +1,1991 @@
+@@ -0,0 +1,1997 @@
 +#include "wii/substage.h"
 +#ifdef WII_GC_AGE_TEST
 +#include "wii/gc_age.h"
@@ -18833,6 +19096,7 @@ index 0000000..4f0e09d
 +#include "wii/menu_key.h"
 +#include "wii/setup_key.h"
 +#include "wii/task_order.h"
++#include "wii/match_memory.h"
 +#include "wii/early.h"
 +#include "wii/suggest.h"
 +#include "wii/link.h"
@@ -19138,6 +19402,7 @@ index 0000000..4f0e09d
 +static bool rollbackHoldsResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db);
 +void rollbackClose();
 +#endif
++static bool stockTimeout;
 +void stagingResult(unsigned frame,unsigned stage,int a,int b,unsigned da,unsigned db) {
 +    releaseAudit();
 +#ifdef WII_ROLLBACK
@@ -19145,7 +19410,7 @@ index 0000000..4f0e09d
 +#endif
 +#ifdef WII_PLAYER
 +    // Only here, where the deciding frame is confirmed: a guessed end may be taken back.
-+    if(roomsCode::owns()) roomsCode::api->gameOver(PPOM::g_block.session.quitBy!=0,frame);
++    if(roomsCode::owns()) roomsCode::api->gameOver(PPOM::g_block.session.quitBy!=0,frame,stockTimeout);
 +#endif
 +#ifdef WII_PREDICT_TEST
 +    // Never report an outcome whose deciding input is unconfirmed.
@@ -19173,6 +19438,13 @@ index 0000000..4f0e09d
 +    return !(addr&3) && ((addr>=0x80004000 && addr<=0x81800000-n) ||
 +                         (addr>=0x90000000 && addr<=0x93400000-n));
 +}
++struct MatchMemory {
++    unsigned word(unsigned a) const { return *(const volatile unsigned*)a; }
++    unsigned char byte(unsigned a) const { return *(const volatile unsigned char*)a; }
++    void put(unsigned a,unsigned v) { *(volatile unsigned*)a=v; }
++    void fill(unsigned a,int v,unsigned n) { memset((void*)a,v,n); }
++};
++static MatchMemory memStart;
 +unsigned char* journalStorage(unsigned);
 +#ifndef WII_PLAYER
 +// Audit a rotating 2 KiB fighter-heap window on PowerPC. All mutation and
@@ -19670,7 +19942,7 @@ index 0000000..4f0e09d
 +    *(volatile unsigned*)0x805a0424=s.rng[1];
 +    *(volatile unsigned*)0x8059ff58=s.rng[2];
 +    OSReport("[BO-Wii] serial before=%08x host=%08x\n",*(volatile unsigned*)0x8059c668,s.serial);
-+    *(volatile unsigned*)0x8059c668=s.serial;
++    *(volatile unsigned*)0x8059c668=startMemory::counter(memStart,s.serial);
 +    OSReport("[BO-Wii] applied host sync tasks=%u reordered=%u\n",tasks.seen,tasks.changed);
 +    return true;
 +}
@@ -19786,6 +20058,7 @@ index 0000000..4f0e09d
 +void stagingStage(unsigned char* init) {
 +    if(cfg.version<19 || !menu.inRoom || !room.agreed.configured ||
 +       !init || init[18] || init[19]!=room.agreed.setup.stage) return;
++    startMemory::prepare(memStart);
 +    *(volatile unsigned*)0x805a00bc=room.seeds[0];
 +    *(volatile unsigned*)0x805a0424=room.seeds[1];
 +    *(volatile unsigned*)0x8059ff58=room.seeds[2];
@@ -19802,12 +20075,8 @@ index 0000000..4f0e09d
 +    *(volatile unsigned*)0x805a00bc=room.seeds[0];
 +    *(volatile unsigned*)0x805a0424=room.seeds[1];
 +    *(volatile unsigned*)0x8059ff58=room.seeds[2];
-+    // This hook runs earlier than desktop ApplyMatchStart. A joiner
-+    // may create more scene objects before frame one than the host.
-+    // Rewinding the same range to the host serial made P1 resolve to
-+    // a stage object during damage processing. Keep pre-barrier
-+    // objects separate, then use the host counter for all fighters.
-+    *(volatile unsigned*)0x8059c668=room.match.host?0x10000u:(2u+room.index)<<16;
++    // Move surviving tasks before the scene creates this match's objects.
++    startMemory::begin(memStart);
 +    if(room.match.host) {
 +        if(cfg.variant==6 && init[18]==0 && init[19]==33) init[20]=6;
 +        memcpy(room.init,init,sizeof room.init);
@@ -20324,20 +20593,20 @@ index 0000000..4f0e09d
 +        OSReport("[BO-Wii] play=%u game=%u hash=%08x waits=%u\n",tick,game,hash,waits);
 +}
 +#ifdef WII_PLAYER
-+} namespace OnlineMatch { unsigned endFlags(); void reportEnd(); } namespace wii {
++} namespace OnlineMatch { unsigned endFlags(bool,bool&); void reportEnd(); } namespace wii {
 +// The end of a match, step for step the PC client's (GameplaySession.cpp, "Match end"): the winner is read from the
 +// state 19 frames after the game set on both machines, so a second KO in between counts the same for both; a tie goes
 +// on to sudden death in the same session. Looked at where the PC looks: at the loop top, after the frame `game`.
 +static struct MatchEnd { int set,tie,clear; unsigned stage; } matchEnd={-1,-1,-1,0};
 +enum : int { EndAfterGameSet=19 };            // MAX_ROLLBACK_FRAMES + 12
-+static void newMatchEnd() { matchEnd=MatchEnd{-1,-1,-1,0}; }
++static void newMatchEnd() { matchEnd=MatchEnd{-1,-1,-1,0}; stockTimeout=false; }
 +#ifdef WII_ROLLBACK
 +// rb_match.inc: from a tie on until the sudden death runs (the stage is built anew), no frame is guessed.
 +static bool matchEnding() { return matchEnd.stage==1 || (!matchEnd.stage && matchEnd.tie>=0); }
 +#endif
 +static bool matchEnded(int game,bool again) {
 +    MatchEnd& e=matchEnd;
-+    const unsigned flags=OnlineMatch::endFlags();
++    const unsigned flags=OnlineMatch::endFlags(e.stage==0,stockTimeout);
 +    const bool rule=flags&1,tie=rule && (flags&2);
 +    const int frame=game+1;
 +    bool over=false;
@@ -20799,7 +21068,7 @@ index 0000000..4f0e09d
 +#endif
 diff --git a/game-code/PPOnline/source/wii/suggest.cpp b/game-code/PPOnline/source/wii/suggest.cpp
 new file mode 100644
-index 0000000..4050f0d
+index 000000000..4050f0df6
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/suggest.cpp
 @@ -0,0 +1,252 @@
@@ -21057,7 +21326,7 @@ index 0000000..4050f0d
 +}}
 diff --git a/game-code/PPOnline/source/wii/ticket.cpp b/game-code/PPOnline/source/wii/ticket.cpp
 new file mode 100644
-index 0000000..6e1d6ca
+index 000000000..6e1d6ca49
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/ticket.cpp
 @@ -0,0 +1,297 @@
@@ -21360,7 +21629,7 @@ index 0000000..6e1d6ca
 +}
 diff --git a/game-code/PPOnline/source/wii/udp.cpp b/game-code/PPOnline/source/wii/udp.cpp
 new file mode 100644
-index 0000000..66be0d8
+index 000000000..66be0d8a1
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/udp.cpp
 @@ -0,0 +1,42 @@
@@ -21408,7 +21677,7 @@ index 0000000..66be0d8
 +}
 diff --git a/game-code/PPOnline/source/wii/unpack.cpp b/game-code/PPOnline/source/wii/unpack.cpp
 new file mode 100644
-index 0000000..2cd89ba
+index 000000000..2cd89baf6
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/unpack.cpp
 @@ -0,0 +1,148 @@
@@ -21562,7 +21831,7 @@ index 0000000..2cd89ba
 +#endif
 diff --git a/game-code/PPOnline/tests/chat_timing.cpp b/game-code/PPOnline/tests/chat_timing.cpp
 new file mode 100644
-index 0000000..9f7a9c3
+index 000000000..9f7a9c333
 --- /dev/null
 +++ b/game-code/PPOnline/tests/chat_timing.cpp
 @@ -0,0 +1,44 @@
@@ -21612,7 +21881,7 @@ index 0000000..9f7a9c3
 +extern "C" __attribute__((naked)) void _start() { asm volatile("lis 1,0x8007\n\tsubi 1,1,0x1000\n\tbl run\n\t1: b 1b\n\tmtspr 1011,3"); }
 diff --git a/game-code/PPOnline/tests/chat_timing.py b/game-code/PPOnline/tests/chat_timing.py
 new file mode 100644
-index 0000000..a522fe2
+index 000000000..a522fe2ed
 --- /dev/null
 +++ b/game-code/PPOnline/tests/chat_timing.py
 @@ -0,0 +1,38 @@
@@ -21656,7 +21925,7 @@ index 0000000..a522fe2
 +if __name__=="__main__": main(*sys.argv[1:])
 diff --git a/game-code/PPOnline/tests/check_match.py b/game-code/PPOnline/tests/check_match.py
 new file mode 100644
-index 0000000..a3c9c5e
+index 000000000..a3c9c5e62
 --- /dev/null
 +++ b/game-code/PPOnline/tests/check_match.py
 @@ -0,0 +1,126 @@
@@ -21788,7 +22057,7 @@ index 0000000..a3c9c5e
 +    compare(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/desktop_peer.py b/game-code/PPOnline/tests/desktop_peer.py
 new file mode 100644
-index 0000000..1aa7908
+index 000000000..1aa790827
 --- /dev/null
 +++ b/game-code/PPOnline/tests/desktop_peer.py
 @@ -0,0 +1,442 @@
@@ -22236,7 +22505,7 @@ index 0000000..1aa7908
 +    return len(peer)
 diff --git a/game-code/PPOnline/tests/disc_evidence.py b/game-code/PPOnline/tests/disc_evidence.py
 new file mode 100644
-index 0000000..2a14f4d
+index 000000000..2a14f4d30
 --- /dev/null
 +++ b/game-code/PPOnline/tests/disc_evidence.py
 @@ -0,0 +1,143 @@
@@ -22385,7 +22654,7 @@ index 0000000..2a14f4d
 +        raise SystemExit(1)
 diff --git a/game-code/PPOnline/tests/gekko_main.cpp b/game-code/PPOnline/tests/gekko_main.cpp
 new file mode 100644
-index 0000000..b9ffda9
+index 000000000..b9ffda9a6
 --- /dev/null
 +++ b/game-code/PPOnline/tests/gekko_main.cpp
 @@ -0,0 +1,268 @@
@@ -22659,7 +22928,7 @@ index 0000000..b9ffda9
 +}
 diff --git a/game-code/PPOnline/tests/gekko_mesh.cpp b/game-code/PPOnline/tests/gekko_mesh.cpp
 new file mode 100644
-index 0000000..06cb5c1
+index 000000000..06cb5c171
 --- /dev/null
 +++ b/game-code/PPOnline/tests/gekko_mesh.cpp
 @@ -0,0 +1,137 @@
@@ -22802,7 +23071,7 @@ index 0000000..06cb5c1
 +}
 diff --git a/game-code/PPOnline/tests/guest_fault.py b/game-code/PPOnline/tests/guest_fault.py
 new file mode 100644
-index 0000000..dab327c
+index 000000000..dab327c23
 --- /dev/null
 +++ b/game-code/PPOnline/tests/guest_fault.py
 @@ -0,0 +1,38 @@
@@ -22846,7 +23115,7 @@ index 0000000..dab327c
 +    return report
 diff --git a/game-code/PPOnline/tests/host/build.py b/game-code/PPOnline/tests/host/build.py
 new file mode 100644
-index 0000000..fb9ad1b
+index 000000000..fb9ad1bdd
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/build.py
 @@ -0,0 +1,13 @@
@@ -22865,7 +23134,7 @@ index 0000000..fb9ad1b
 +    out=d/(name+".dll"); subprocess.run([BIN/"lld.exe","-flavor","link","/dll","/noentry","/nodefaultlib","/out:"+str(out),*objs],check=True); return ctypes.CDLL(str(out))
 diff --git a/game-code/PPOnline/tests/host/chat_crypto_diff.cpp b/game-code/PPOnline/tests/host/chat_crypto_diff.cpp
 new file mode 100644
-index 0000000..0140bbd
+index 000000000..0140bbd4b
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/chat_crypto_diff.cpp
 @@ -0,0 +1,69 @@
@@ -22940,7 +23209,7 @@ index 0000000..0140bbd
 +}
 diff --git a/game-code/PPOnline/tests/host/chat_pc_diff.cpp b/game-code/PPOnline/tests/host/chat_pc_diff.cpp
 new file mode 100644
-index 0000000..751fd33
+index 000000000..751fd3381
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/chat_pc_diff.cpp
 @@ -0,0 +1,190 @@
@@ -23136,10 +23405,10 @@ index 0000000..751fd33
 +    const string mode=argv[1]; const int n=atoi(argv[2]),seed=atoi(argv[3]); mode=="twin"?twin(n,seed):mode=="pair"?pair(n,seed):junk(n,seed); }
 diff --git a/game-code/PPOnline/tests/host/diff_steps.cpp b/game-code/PPOnline/tests/host/diff_steps.cpp
 new file mode 100644
-index 0000000..bf77920
+index 000000000..8971abe10
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/diff_steps.cpp
-@@ -0,0 +1,43 @@
+@@ -0,0 +1,45 @@
 +// Random sets, steps, presses, teams and endings through Sarah's SetFormat.cpp / GameSetup.cpp and through ours.
 +#include <cstdio>
 +#include <cstring>
@@ -23164,20 +23433,22 @@ index 0000000..bf77920
 +        hers::SetState a; wii::SetState b={}; for(int i=0;i<2;++i) { a.wins[i]=b.wins[i]=R(0,3); a.last_win_stage[i]=b.lastWinStage[i]=R(0,1)?R(1,40):0xffff; } a.last_winner=b.lastWinner=(int[]){0,1,0xfe,0xff}[R(0,3)];
 +        CHECK(hers::SetOver(f,a)==b.over(g));
 +        unsigned game=R(0,12); std::vector<u8> act[2]; wii::Actions mine[2]={}; for(int s=0;s<2;++s) for(int i=R(0,7);i--;) { int k=R(0,3)?(f.starters.size()&&R(0,1)?f.starters[R(0,f.starters.size()-1)]:f.counterpicks.empty()?R(1,40):f.counterpicks[R(0,f.counterpicks.size()-1)]):R(1,40); act[s].push_back(k); mine[s].stage[mine[s].count++]=k; }
-+        int free_=R(-1,1); auto e=hers::EvaluateSteps(f,a,game,{&act[0],&act[1]},free_); wii::Steps m; wii::evaluateSteps(g,b,game,mine,free_,m);
++        f.ics_clause=g.icsClause=R(0,1); f.mk_ics_strikes=g.mkIcsStrikes=R(0,1);
++        std::array<std::vector<u8>,2> kinds; wii::Byte k2[2][2]; int members=R(1,2); for(int s=0;s<2;++s) for(int i=0;i<members;++i) { k2[s][i]=R(0,3)?R(0,40):R(0,1)?0x18:0x10; kinds[s].push_back(k2[s][i]); }
++        auto pc=hers::CharacterClauses(f,kinds); auto wiiClauses=wii::characterClauses(g,k2,members);
++        CHECK(pc.free_picker==wiiClauses.freePicker && pc.fd_side==wiiClauses.fdSide);
++        auto e=hers::EvaluateSteps(f,a,game,{&act[0],&act[1]},pc); wii::Steps m; wii::evaluateSteps(g,b,game,mine,wiiClauses,m);
 +        CHECK(e.step_idx==m.step && e.stage==m.stage && e.striking==m.striking && e.steps.size()==m.stepCount && e.remaining.size()==m.remaining.count && (e.step_idx<0 || e.left==m.left));
 +        for(size_t i=0;i<e.remaining.size();++i) CHECK(e.remaining[i]==m.remaining.id[i]);
 +        for(size_t i=0;i<e.steps.size();++i) CHECK(e.steps[i].player==m.steps[i].player && (int)e.steps[i].type==m.steps[i].type && e.steps[i].count==m.steps[i].count && e.steps[i].seconds==m.steps[i].seconds);
 +        decided+=m.stage!=0xffff;
-+        std::array<std::vector<u8>,2> kinds; Byte_: wii::Byte k2[2][2]; int members=R(1,2); for(int s=0;s<2;++s) for(int i=0;i<members;++i) { k2[s][i]=R(0,3)?R(0,40):0x18; kinds[s].push_back(k2[s][i]); }
-+        CHECK(hers::MkClausePicker(f,kinds)==wii::mkClausePicker(g,k2,members));
 +        std::array<int,4> side; signed char side2[4]; std::array<std::vector<hers::Press>,4> pr; wii::Presses pr2[4]={}; hers::SharedSteps h; wii::SharedSteps h2={};
 +        for(int p=0;p<4;++p) { side2[p]=side[p]=R(-1,1); for(int i=R(0,4);i--;) { u8 st=R(0,4),k=f.starters[R(0,f.starters.size()-1)]; pr[p].push_back({st,k}); pr2[p].press[pr2[p].count++]={st,k}; } }
-+        for(int round=0;round<2;++round) { auto d=hers::TakePresses(f,a,game,side,pr,h,free_); unsigned late=0; for(auto& x:d) late|=1u<<x.first; CHECK(late==wii::takePresses(g,b,game,side2,pr2,h2,free_));
++        for(int round=0;round<2;++round) { auto d=hers::TakePresses(f,a,game,side,pr,h,pc); unsigned late=0; for(auto& x:d) late|=1u<<x.first; CHECK(late==wii::takePresses(g,b,game,side2,pr2,h2,wiiClauses));
 +            for(int s=0;s<2;++s) { CHECK(h.actions[s].size()==h2.actions[s].count); for(size_t i=0;i<h.actions[s].size();++i) CHECK(h.actions[s][i]==h2.actions[s].stage[i]); taken+=h2.actions[s].count; } for(int p=0;p<4;++p) CHECK(h.taken[p]==h2.taken[p]); }
 +        std::array<hers::Seat,4> seats{}; wii::Seat seats2[4]; for(int p=0;p<4;++p) { seats[p].present=seats2[p].present=R(0,3); seats[p].team=seats2[p].team=R(0,9)?R(0,2):R(0,1)?0xff:7; }
 +        bool on=R(0,3); auto t=hers::DecideTeams(on,seats); auto t2=wii::decideTeams(on,seats2); CHECK(t.teams==t2.teams && (int)t.error==t2.error); if(t2.error==0) for(int p=0;p<4;++p) CHECK(t.team[p]==t2.team[p]);
-+        std::array<hers::PortEnd,4> ends{}; wii::PortEnd ends2[4]={}; bool teams=R(0,1),score=R(0,2)==0; for(int p=0;p<4;++p) { auto& x=ends[p]; auto& y=ends2[p]; x.present=y.present=R(0,4); x.team=y.team=teams?R(0,2):0xff; x.stocks=y.stocks=R(-1,4); x.damage=y.damage=R(0,20)?R(0,3)*10.5f:R(0,1)?-1.f:1e9f; x.out=y.out=R(0,1)?0:R(1,4); x.score_place=y.scorePlace=score?R(1,4):0; }
++        std::array<hers::PortEnd,4> ends{}; wii::PortEnd ends2[4]={}; bool teams=R(0,1),score=R(0,2)==0; for(int p=0;p<4;++p) { auto& x=ends[p]; auto& y=ends2[p]; x.present=y.present=R(0,4); x.team=y.team=teams?R(0,2):0xff; x.stocks=y.stocks=R(-1,4); x.damage=y.damage=R(0,20)?R(0,3)*10.5f:R(0,1)?-1.f:1e9f; x.over_ledge_grabs=y.overLimit=R(0,3)==0; x.out=y.out=R(0,1)?0:R(1,4); x.score_place=y.scorePlace=score?R(1,4):0; }
 +        auto o=hers::DecideOutcome(teams,ends); auto o2=wii::decideOutcome(teams,ends2); CHECK(o.pickers==o2.pickers); if(o2.pickers) CHECK(o.winner==o2.winner); for(int p=0;p<4;++p) CHECK(o.place[p]==o2.place[p]);
 +        std::array<u16,4> picks; unsigned short picks2[4]; for(int p=0;p<4;++p) picks[p]=picks2[p]=R(0,1)?0xffff:R(1,40); unsigned bits=R(0,15); CHECK(hers::StagePickPort(bits,picks)==wii::stagePickPort(bits,picks2));
 +    }
@@ -23185,14 +23456,14 @@ index 0000000..bf77920
 +}
 diff --git a/game-code/PPOnline/tests/host/shim/Common/CommonTypes.h b/game-code/PPOnline/tests/host/shim/Common/CommonTypes.h
 new file mode 100644
-index 0000000..6dc96d4
+index 000000000..6dc96d4fd
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/shim/Common/CommonTypes.h
 @@ -0,0 +1 @@
 +#include "BrawlOnline/CommonTypes.h"
 diff --git a/game-code/PPOnline/tests/host/shim/fmt/format.h b/game-code/PPOnline/tests/host/shim/fmt/format.h
 new file mode 100644
-index 0000000..519b525
+index 000000000..519b5254d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/shim/fmt/format.h
 @@ -0,0 +1,4 @@
@@ -23202,7 +23473,7 @@ index 0000000..519b525
 +namespace fmt { template<class... A> std::string format(A&&...) { return "x"; } template<class... A> int join(A&&...) { return 0; } template<class T> std::string to_string(T) { return "x"; } }
 diff --git a/game-code/PPOnline/tests/host/shim/fmt/ranges.h b/game-code/PPOnline/tests/host/shim/fmt/ranges.h
 new file mode 100644
-index 0000000..519b525
+index 000000000..519b5254d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/shim/fmt/ranges.h
 @@ -0,0 +1,4 @@
@@ -23212,7 +23483,7 @@ index 0000000..519b525
 +namespace fmt { template<class... A> std::string format(A&&...) { return "x"; } template<class... A> int join(A&&...) { return 0; } template<class T> std::string to_string(T) { return "x"; } }
 diff --git a/game-code/PPOnline/tests/host/shim/picojson.h b/game-code/PPOnline/tests/host/shim/picojson.h
 new file mode 100644
-index 0000000..580c8ce
+index 000000000..580c8ced8
 --- /dev/null
 +++ b/game-code/PPOnline/tests/host/shim/picojson.h
 @@ -0,0 +1,12 @@
@@ -23230,7 +23501,7 @@ index 0000000..580c8ce
 +}
 diff --git a/game-code/PPOnline/tests/journal_probe.cpp b/game-code/PPOnline/tests/journal_probe.cpp
 new file mode 100644
-index 0000000..a462d4f
+index 000000000..a462d4f58
 --- /dev/null
 +++ b/game-code/PPOnline/tests/journal_probe.cpp
 @@ -0,0 +1,49 @@
@@ -23285,7 +23556,7 @@ index 0000000..a462d4f
 +}
 diff --git a/game-code/PPOnline/tests/lobby_fragments.cpp b/game-code/PPOnline/tests/lobby_fragments.cpp
 new file mode 100644
-index 0000000..cdb03a9
+index 000000000..cdb03a971
 --- /dev/null
 +++ b/game-code/PPOnline/tests/lobby_fragments.cpp
 @@ -0,0 +1,57 @@
@@ -23348,7 +23619,7 @@ index 0000000..cdb03a9
 +}
 diff --git a/game-code/PPOnline/tests/mixed_matrix.py b/game-code/PPOnline/tests/mixed_matrix.py
 new file mode 100644
-index 0000000..219547c
+index 000000000..219547cca
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_matrix.py
 @@ -0,0 +1,407 @@
@@ -23761,7 +24032,7 @@ index 0000000..219547c
 +    sys.exit(main())
 diff --git a/game-code/PPOnline/tests/mixed_trace.py b/game-code/PPOnline/tests/mixed_trace.py
 new file mode 100644
-index 0000000..9a21037
+index 000000000..9a2103714
 --- /dev/null
 +++ b/game-code/PPOnline/tests/mixed_trace.py
 @@ -0,0 +1,164 @@
@@ -23931,7 +24202,7 @@ index 0000000..9a21037
 +    return dict(windows=rows[-1][0],blocks=rows[-1][1],peakTicks=rows[-1][2])
 diff --git a/game-code/PPOnline/tests/offline_replay.py b/game-code/PPOnline/tests/offline_replay.py
 new file mode 100644
-index 0000000..358f3c4
+index 000000000..358f3c4b4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/offline_replay.py
 @@ -0,0 +1,350 @@
@@ -24287,7 +24558,7 @@ index 0000000..358f3c4
 +    return dict(cases=cases,matched=all(case["matched"] for case in cases))
 diff --git a/game-code/PPOnline/tests/parity_pressure.py b/game-code/PPOnline/tests/parity_pressure.py
 new file mode 100644
-index 0000000..df6763d
+index 000000000..df6763de5
 --- /dev/null
 +++ b/game-code/PPOnline/tests/parity_pressure.py
 @@ -0,0 +1,61 @@
@@ -24354,7 +24625,7 @@ index 0000000..df6763d
 +    print(json.dumps(dict(scope="Synthetic changed-page locations, 2000 trials per row per width. No time or storage limits.",rows=measure()),indent=2))
 diff --git a/game-code/PPOnline/tests/prepare_dolphin_wii.py b/game-code/PPOnline/tests/prepare_dolphin_wii.py
 new file mode 100644
-index 0000000..54090b9
+index 000000000..54090b9e3
 --- /dev/null
 +++ b/game-code/PPOnline/tests/prepare_dolphin_wii.py
 @@ -0,0 +1,99 @@
@@ -24459,7 +24730,7 @@ index 0000000..54090b9
 +    prepare(a.netplay.resolve(),a.iso.resolve(),a.plugin.resolve(),a.out.absolute())
 diff --git a/game-code/PPOnline/tests/private_bridge.py b/game-code/PPOnline/tests/private_bridge.py
 new file mode 100644
-index 0000000..ab15c22
+index 000000000..ab15c2200
 --- /dev/null
 +++ b/game-code/PPOnline/tests/private_bridge.py
 @@ -0,0 +1,71 @@
@@ -24536,7 +24807,7 @@ index 0000000..ab15c22
 +            raise RuntimeError("Missing traffic on one or more private bridge paths")
 diff --git a/game-code/PPOnline/tests/region_audit.py b/game-code/PPOnline/tests/region_audit.py
 new file mode 100644
-index 0000000..3fe92f7
+index 000000000..3fe92f7a2
 --- /dev/null
 +++ b/game-code/PPOnline/tests/region_audit.py
 @@ -0,0 +1,181 @@
@@ -24723,7 +24994,7 @@ index 0000000..3fe92f7
 +        return info
 diff --git a/game-code/PPOnline/tests/region_probe.cpp b/game-code/PPOnline/tests/region_probe.cpp
 new file mode 100644
-index 0000000..3f00f87
+index 000000000..3f00f871b
 --- /dev/null
 +++ b/game-code/PPOnline/tests/region_probe.cpp
 @@ -0,0 +1,41 @@
@@ -24770,7 +25041,7 @@ index 0000000..3f00f87
 +}
 diff --git a/game-code/PPOnline/tests/replay_captures.py b/game-code/PPOnline/tests/replay_captures.py
 new file mode 100644
-index 0000000..53353ac
+index 000000000..53353aced
 --- /dev/null
 +++ b/game-code/PPOnline/tests/replay_captures.py
 @@ -0,0 +1,20 @@
@@ -24796,7 +25067,7 @@ index 0000000..53353ac
 +            subprocess.run([exe,data],check=True)
 diff --git a/game-code/PPOnline/tests/replay_desktop.py b/game-code/PPOnline/tests/replay_desktop.py
 new file mode 100644
-index 0000000..ce272b8
+index 000000000..ce272b810
 --- /dev/null
 +++ b/game-code/PPOnline/tests/replay_desktop.py
 @@ -0,0 +1,187 @@
@@ -24989,7 +25260,7 @@ index 0000000..ce272b8
 +    sys.exit(int(not run(args.folder,args.flat,args.raw,args.disable_staling,args.trace_moves)))
 diff --git a/game-code/PPOnline/tests/replay_undo.cpp b/game-code/PPOnline/tests/replay_undo.cpp
 new file mode 100644
-index 0000000..280e873
+index 000000000..280e873a7
 --- /dev/null
 +++ b/game-code/PPOnline/tests/replay_undo.cpp
 @@ -0,0 +1,46 @@
@@ -25041,7 +25312,7 @@ index 0000000..280e873
 +}
 diff --git a/game-code/PPOnline/tests/rollback_capture.cpp b/game-code/PPOnline/tests/rollback_capture.cpp
 new file mode 100644
-index 0000000..eab8850
+index 000000000..eab885017
 --- /dev/null
 +++ b/game-code/PPOnline/tests/rollback_capture.cpp
 @@ -0,0 +1,89 @@
@@ -25136,7 +25407,7 @@ index 0000000..eab8850
 +}
 diff --git a/game-code/PPOnline/tests/scene_hidden.ps1 b/game-code/PPOnline/tests/scene_hidden.ps1
 new file mode 100644
-index 0000000..e1c843a
+index 000000000..e1c843a5a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/scene_hidden.ps1
 @@ -0,0 +1,107 @@
@@ -25249,7 +25520,7 @@ index 0000000..e1c843a
 +}
 diff --git a/game-code/PPOnline/tests/signup_flow.py b/game-code/PPOnline/tests/signup_flow.py
 new file mode 100644
-index 0000000..bf492e4
+index 000000000..bf492e45b
 --- /dev/null
 +++ b/game-code/PPOnline/tests/signup_flow.py
 @@ -0,0 +1,54 @@
@@ -25309,7 +25580,7 @@ index 0000000..bf492e4
 +    print("PASS signup, email gating, single-use verification, connect code, login, separate logout and history")
 diff --git a/game-code/PPOnline/tests/snapshot_pressure.py b/game-code/PPOnline/tests/snapshot_pressure.py
 new file mode 100644
-index 0000000..e609f4e
+index 000000000..e609f4e4c
 --- /dev/null
 +++ b/game-code/PPOnline/tests/snapshot_pressure.py
 @@ -0,0 +1,228 @@
@@ -25543,7 +25814,7 @@ index 0000000..e609f4e
 +    main()
 diff --git a/game-code/PPOnline/tests/sparse_probe.cpp b/game-code/PPOnline/tests/sparse_probe.cpp
 new file mode 100644
-index 0000000..df199cd
+index 000000000..df199cd49
 --- /dev/null
 +++ b/game-code/PPOnline/tests/sparse_probe.cpp
 @@ -0,0 +1,51 @@
@@ -25600,7 +25871,7 @@ index 0000000..df199cd
 +}
 diff --git a/game-code/PPOnline/tests/sparse_timing.cpp b/game-code/PPOnline/tests/sparse_timing.cpp
 new file mode 100644
-index 0000000..9ec0449
+index 000000000..9ec04498f
 --- /dev/null
 +++ b/game-code/PPOnline/tests/sparse_timing.cpp
 @@ -0,0 +1,122 @@
@@ -25728,7 +25999,7 @@ index 0000000..9ec0449
 +}
 diff --git a/game-code/PPOnline/tests/sparse_timing.py b/game-code/PPOnline/tests/sparse_timing.py
 new file mode 100644
-index 0000000..a91bb6f
+index 000000000..a91bb6f68
 --- /dev/null
 +++ b/game-code/PPOnline/tests/sparse_timing.py
 @@ -0,0 +1,103 @@
@@ -25837,7 +26108,7 @@ index 0000000..a91bb6f
 +    main()
 diff --git a/game-code/PPOnline/tests/stock_pair.py b/game-code/PPOnline/tests/stock_pair.py
 new file mode 100644
-index 0000000..2deea42
+index 000000000..2deea42bf
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_pair.py
 @@ -0,0 +1,409 @@
@@ -26252,7 +26523,7 @@ index 0000000..2deea42
 +        raise ValueError("no native Game Set")
 diff --git a/game-code/PPOnline/tests/stock_stats.py b/game-code/PPOnline/tests/stock_stats.py
 new file mode 100644
-index 0000000..f6d5f9a
+index 000000000..f6d5f9add
 --- /dev/null
 +++ b/game-code/PPOnline/tests/stock_stats.py
 @@ -0,0 +1,76 @@
@@ -26334,7 +26605,7 @@ index 0000000..f6d5f9a
 +    return wins
 diff --git a/game-code/PPOnline/tests/suggest_parity.cpp b/game-code/PPOnline/tests/suggest_parity.cpp
 new file mode 100644
-index 0000000..bbc5958
+index 000000000..bbc5958e1
 --- /dev/null
 +++ b/game-code/PPOnline/tests/suggest_parity.cpp
 @@ -0,0 +1,86 @@
@@ -26426,7 +26697,7 @@ index 0000000..bbc5958
 + printf("random triples %ld: judge differs %ld, meaningful differs %ld\n",n,dc,dm); }
 diff --git a/game-code/PPOnline/tests/test_desktop_setup.py b/game-code/PPOnline/tests/test_desktop_setup.py
 new file mode 100644
-index 0000000..fd69173
+index 000000000..fd6917391
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_desktop_setup.py
 @@ -0,0 +1,24 @@
@@ -26456,7 +26727,7 @@ index 0000000..fd69173
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_gc_age.cpp b/game-code/PPOnline/tests/test_gc_age.cpp
 new file mode 100644
-index 0000000..e65d606
+index 000000000..e65d606de
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_gc_age.cpp
 @@ -0,0 +1,17 @@
@@ -26479,7 +26750,7 @@ index 0000000..e65d606
 +}
 diff --git a/game-code/PPOnline/tests/test_guest_fault.py b/game-code/PPOnline/tests/test_guest_fault.py
 new file mode 100644
-index 0000000..2acd7c5
+index 000000000..2acd7c55a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_guest_fault.py
 @@ -0,0 +1,22 @@
@@ -26507,7 +26778,7 @@ index 0000000..2acd7c5
 +            self.assertEqual(json.loads(path.read_text()),data)
 diff --git a/game-code/PPOnline/tests/test_journal_trace.py b/game-code/PPOnline/tests/test_journal_trace.py
 new file mode 100644
-index 0000000..7b08286
+index 000000000..7b0828693
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_journal_trace.py
 @@ -0,0 +1,26 @@
@@ -26539,7 +26810,7 @@ index 0000000..7b08286
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_match_evidence.py b/game-code/PPOnline/tests/test_match_evidence.py
 new file mode 100644
-index 0000000..fb97029
+index 000000000..fb9702947
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_match_evidence.py
 @@ -0,0 +1,224 @@
@@ -26769,7 +27040,7 @@ index 0000000..fb97029
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_mixed_gate.py b/game-code/PPOnline/tests/test_mixed_gate.py
 new file mode 100644
-index 0000000..b6b0fd3
+index 000000000..b6b0fd324
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_mixed_gate.py
 @@ -0,0 +1,247 @@
@@ -27022,7 +27293,7 @@ index 0000000..b6b0fd3
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_outcome_conflict.py b/game-code/PPOnline/tests/test_outcome_conflict.py
 new file mode 100644
-index 0000000..26bbc94
+index 000000000..26bbc94a1
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_outcome_conflict.py
 @@ -0,0 +1,51 @@
@@ -27079,7 +27350,7 @@ index 0000000..26bbc94
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_private_bridge.py b/game-code/PPOnline/tests/test_private_bridge.py
 new file mode 100644
-index 0000000..d5cefac
+index 000000000..d5cefacdf
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_private_bridge.py
 @@ -0,0 +1,44 @@
@@ -27129,7 +27400,7 @@ index 0000000..d5cefac
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_region_audit.py b/game-code/PPOnline/tests/test_region_audit.py
 new file mode 100644
-index 0000000..8bf3b6e
+index 000000000..8bf3b6ec5
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_region_audit.py
 @@ -0,0 +1,50 @@
@@ -27185,7 +27456,7 @@ index 0000000..8bf3b6e
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_sparse_undo.py b/game-code/PPOnline/tests/test_sparse_undo.py
 new file mode 100644
-index 0000000..630678b
+index 000000000..630678bea
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_sparse_undo.py
 @@ -0,0 +1,270 @@
@@ -27461,7 +27732,7 @@ index 0000000..630678b
 +        subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnline/tests/test_stock_stats.py b/game-code/PPOnline/tests/test_stock_stats.py
 new file mode 100644
-index 0000000..b1bf7ff
+index 000000000..b1bf7ff61
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_stock_stats.py
 @@ -0,0 +1,68 @@
@@ -27535,7 +27806,7 @@ index 0000000..b1bf7ff
 +    unittest.main()
 diff --git a/game-code/PPOnline/tests/test_wii_chat_core.py b/game-code/PPOnline/tests/test_wii_chat_core.py
 new file mode 100644
-index 0000000..e54f533
+index 000000000..e54f53355
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_chat_core.py
 @@ -0,0 +1,56 @@
@@ -27597,7 +27868,7 @@ index 0000000..e54f533
 +    print("\n".join(done))
 diff --git a/game-code/PPOnline/tests/test_wii_chat_crypto.py b/game-code/PPOnline/tests/test_wii_chat_crypto.py
 new file mode 100644
-index 0000000..d1be1e9
+index 000000000..d1be1e937
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_chat_crypto.py
 @@ -0,0 +1,44 @@
@@ -27647,7 +27918,7 @@ index 0000000..d1be1e9
 +    print(f"against the PC's ChatCrypto.cpp, both directions: {4*n} random rounds, {sum(int(b) for _,b in done)} checks, ASan and UBSan clean")
 diff --git a/game-code/PPOnline/tests/test_wii_chat_text.py b/game-code/PPOnline/tests/test_wii_chat_text.py
 new file mode 100644
-index 0000000..19d8530
+index 000000000..19d8530aa
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_chat_text.py
 @@ -0,0 +1,57 @@
@@ -27710,7 +27981,7 @@ index 0000000..19d8530
 +    print("\n".join(done))
 diff --git a/game-code/PPOnline/tests/test_wii_game_ticket.py b/game-code/PPOnline/tests/test_wii_game_ticket.py
 new file mode 100644
-index 0000000..c30c6e0
+index 000000000..c30c6e04d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_game_ticket.py
 @@ -0,0 +1,48 @@
@@ -27764,7 +28035,7 @@ index 0000000..c30c6e0
 +print("PASS ticket: 2-4 players, LAN rule, tokens, sets, 2v2 splits, refusals; truncated and 60000 mutated answers;",L.size(),"bytes")
 diff --git a/game-code/PPOnline/tests/test_wii_gekko.py b/game-code/PPOnline/tests/test_wii_gekko.py
 new file mode 100644
-index 0000000..92f0745
+index 000000000..92f074522
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_gekko.py
 @@ -0,0 +1,22 @@
@@ -27792,18 +28063,18 @@ index 0000000..92f0745
 +    subprocess.run([exe,"256" if matrix else "1"],check=True,timeout=600 if matrix else 20)
 diff --git a/game-code/PPOnline/tests/test_wii_gekko_mesh.py b/game-code/PPOnline/tests/test_wii_gekko_mesh.py
 new file mode 100644
-index 0000000..70f4b4d
+index 000000000..ca1da56ef
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_gekko_mesh.py
 @@ -0,0 +1,26 @@
-+"""The Wii's input exchange for 3 and 4 players against the PC client's own GekkoNet (Sarah's copy at the release, 76cd2fda), as in
++"""The Wii's input exchange for 3 and 4 players against the PC client's own GekkoNet (Sarah's copy at the release, 41240e3622081c7bf3190ba360336395034ffae8), as in
 +GameplaySession.cpp. Needs g++ (msys64/mingw64) and C:/BrawlLab/native."""
 +import concurrent.futures,os,pathlib,subprocess,sys,tarfile,tempfile,io
 +P=pathlib.Path; ROOT=P(__file__).resolve().parents[1]; GXX=P("C:/msys64/mingw64/bin/g++.exe")
 +os.environ["PATH"]=str(GXX.parent)+os.pathsep+os.environ["PATH"]
 +sub="dolphin/Source/Core/Core/Brawlback/include/gekkonet/GekkoLib"
 +with tempfile.TemporaryDirectory(prefix="gekko-mesh-") as tmp:
-+    tmp=P(tmp); tarfile.open(fileobj=io.BytesIO(subprocess.run(["git","-C","C:/BrawlLab/native","archive","76cd2fda",sub],check=True,capture_output=True).stdout)).extractall(tmp,filter="data")
++    tmp=P(tmp); tarfile.open(fileobj=io.BytesIO(subprocess.run(["git","-C","C:/BrawlLab/native","archive","41240e3622081c7bf3190ba360336395034ffae8",sub],check=True,capture_output=True).stdout)).extractall(tmp,filter="data")
 +    lib=tmp/sub; log=tmp/"Common/Logging/Log.h"; log.parent.mkdir(parents=True); log.write_text("#define INFO_LOG_FMT(...)\n#define WARN_LOG_FMT(...)\n")
 +    # The library's clock is ours: a match takes as long as it needs, and the same seed plays the same match.
 +    clock=tmp/"clock.h"; clock.write_text("#pragma once\n#include <chrono>\nextern long long virtualMs;\nnamespace std { namespace chrono { struct VirtualClock { using duration=milliseconds; using rep=duration::rep; using period=duration::period; using time_point=std::chrono::time_point<VirtualClock>; static time_point now() { return time_point(milliseconds(virtualMs)); } }; } }\n#define steady_clock VirtualClock\n")
@@ -27813,7 +28084,7 @@ index 0000000..70f4b4d
 +    with concurrent.futures.ThreadPoolExecutor(3) as pool: objs=[*pool.map(unit,[*sorted((lib/"src").glob("*.cpp")),ROOT/"tests/gekko_mesh.cpp",*(ROOT/f"source/wii/{n}.cpp" for n in("mesh","link","udp"))])]
 +    exe=tmp/"mesh.exe"; subprocess.run([GXX,"-static",*map(str,objs),"-o",str(exe)],check=True)
 +    # Every match is decided by its seed, so they are shared out: 126 a round, 4 processes at idle priority.
-+    rounds=sys.argv[1] if len(sys.argv)>1 else "1"; N=4
++    rounds=sys.argv[1] if len(sys.argv)>1 else "20"; N=4
 +    runs=[subprocess.Popen([exe,rounds,str(i),str(N)],stdout=open(tmp/f"out{i}.txt","w"),creationflags=0x40) for i in range(N)]; bad=0
 +    try:
 +        for i,r in enumerate(runs):
@@ -27824,7 +28095,7 @@ index 0000000..70f4b4d
 +    sys.exit(1 if bad else 0)
 diff --git a/game-code/PPOnline/tests/test_wii_inputs.py b/game-code/PPOnline/tests/test_wii_inputs.py
 new file mode 100644
-index 0000000..63625de
+index 000000000..63625de94
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_inputs.py
 @@ -0,0 +1,254 @@
@@ -28084,7 +28355,7 @@ index 0000000..63625de
 +    print("PASS 100000 Dolphin wire round trips, 10000 early commits, 10000 two-field carry tests, queue reserve, malformed inputs and early timing boundaries")
 diff --git a/game-code/PPOnline/tests/test_wii_json.py b/game-code/PPOnline/tests/test_wii_json.py
 new file mode 100644
-index 0000000..d8dadb3
+index 000000000..d8dadb337
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_json.py
 @@ -0,0 +1,83 @@
@@ -28173,7 +28444,7 @@ index 0000000..d8dadb3
 +print('PASS JSON:',reads,'values read as Python does; truncated, mutated and random text refused or bounded; writer bounds and escapes')
 diff --git a/game-code/PPOnline/tests/test_wii_match_start.py b/game-code/PPOnline/tests/test_wii_match_start.py
 new file mode 100644
-index 0000000..80b2264
+index 000000000..80b2264b9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_match_start.py
 @@ -0,0 +1,85 @@
@@ -28264,10 +28535,10 @@ index 0000000..80b2264
 +print("24 player setup cases passed for both seats, early frames, matching setups, mismatches and timeouts")
 diff --git a/game-code/PPOnline/tests/test_wii_memory_limit.py b/game-code/PPOnline/tests/test_wii_memory_limit.py
 new file mode 100644
-index 0000000..0fbe0b3
+index 000000000..591931202
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_memory_limit.py
-@@ -0,0 +1,11 @@
+@@ -0,0 +1,15 @@
 +"""A Wii game reads MEM2 only up to 0x93400000; above it is the system's and a read stops the game. Upstream's pointer checks allow
 +0x94000000, which the PC client's emulator can always read (crash in the rules menu, RulesPages::chrOf, 2026-12-20). After taking a new
 +upstream version this fails until the limit is lowered again."""
@@ -28275,13 +28546,17 @@ index 0000000..0fbe0b3
 +from pathlib import Path
 +# unpack.cpp is left alone: it only tests the addresses in the game's own heap table (limit 0x93600000).
 +root=Path(__file__).resolve().parents[1]
++# Only skip sources explicitly filtered out of the native Wii build.
++make=(root/"Makefile").read_text()
++pc_only=set(re.search(r"^PC_ONLY\s*:=\s*\$\(if \$\(filter 1,\$\(WII_NATIVE\)\),([^)]*)\)",make,re.M)[1].split())
++assert "$(PC_ONLY)" in next(line for line in make.splitlines() if line.startswith("CPPFILES") and "filter-out" in line)
 +bad=[f"{f.relative_to(root)}:{i}" for f in [*root.glob("source/**/*.cpp"),*root.glob("include/**/*.h")] for i,l in enumerate(f.read_text(encoding="utf8",errors="replace").splitlines(),1)
-+     if f.name!="unpack.cpp" and re.search(r"<=?\s*0x9(?:3[4-9a-fA-F]|[4-9a-fA-F])[0-9a-fA-F]{5}",l) and not re.search(r"<=?\s*0x93400000",l)]
++     if not (f.parent==root/"source" and f.name in pc_only) and f.name!="unpack.cpp" and re.search(r"<=?\s*0x9(?:3[4-9a-fA-F]|[4-9a-fA-F])[0-9a-fA-F]{5}",l) and not re.search(r"<=?\s*0x93400000",l)]
 +assert not bad,"above the game's memory: "+", ".join(bad)
 +print("PASS no pointer check reaches past 0x93400000")
 diff --git a/game-code/PPOnline/tests/test_wii_menu_key.py b/game-code/PPOnline/tests/test_wii_menu_key.py
 new file mode 100644
-index 0000000..b26db90
+index 000000000..b26db90fe
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_menu_key.py
 @@ -0,0 +1,73 @@
@@ -28360,10 +28635,10 @@ index 0000000..b26db90
 +print("PASS 4096 generated Code Menu layouts against upstream reader")
 diff --git a/game-code/PPOnline/tests/test_wii_mesh.py b/game-code/PPOnline/tests/test_wii_mesh.py
 new file mode 100644
-index 0000000..29f475f
+index 000000000..c1535f018
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_mesh.py
-@@ -0,0 +1,113 @@
+@@ -0,0 +1,130 @@
 +"""The inputs of 3 and 4 players (source/wii/mesh.cpp): simulated machines over a network that loses, delays, repeats and reorders
 +datagrams. Every machine must play the same pads on every frame; a leaver must be gone from the same frame everywhere. Then hostile packets."""
 +import ctypes as c,sys
@@ -28451,6 +28726,16 @@ index 0000000..29f475f
 +EXPORT void calm(unsigned left) { Endpoint at[4]={{100,1},{101,1},{102,1},{103,1}}; m[0].begin(15,0,at,77,12000); t[0].phase=Playing; for(unsigned p=1;p<4;++p) { m[0].peer[p].link->peer=9; m[0].peer[p].link->syncs=4; if(left>>p&1) m[0].leave(p,12000); } }
 +EXPORT int state(unsigned p) { return int(m[0].peer[p].link->received)|(m[0].failed?1<<30:0); }
 +EXPORT unsigned magic(unsigned p) { return m[0].peer[p].link->magic; }
++EXPORT int receiveClaim(const unsigned char* b,unsigned n,unsigned ms) { return m[0].accept(1,b,n,t[0],ms); }
++EXPORT unsigned claims(unsigned ms,unsigned port) {
++    Mesh& a=m[0]; Transport& b=t[0];
++    a.pump(b,ms); unsigned n=0;
++    while(auto q=b.tx.front()) {
++        if(q->size>=21 && q->bytes[0]=='G' && q->bytes[1]==9 && who(q->source)==int(port)) ++n;
++        b.tx.pop();
++    }
++    return n;
++}
 +EXPORT int size() { return sizeof(Mesh); }
 +''',["source/wii/mesh.cpp","source/wii/link.cpp","source/wii/udp.cpp"],defs=("WII_SHARED_LINK_TEST",))
 +L.reason.restype=c.c_char_p
@@ -28465,6 +28750,13 @@ index 0000000..29f475f
 +def claim(to,who,start,last,pads,size=None,variant=6): d=b"".join(pads); return b"G\x09"+struct.pack("<HBiiiI",to,variant,who,start,last,len(d) if size is None else size)+d
 +pad=[bytes([i])*64 for i in range(30)]
 +L.calm(0); g=L.magic(1); b=claim(g,2,0,9,pad[:10]); assert L.hostile(b,len(b),1) and L.state(2)==10                                   # a good one
++# The PC offers a last frame, then advertises a late pad on a retry. Drop our
++# first identical reply. No older agreement or dropped packet can end the exchange.
++assert L.claims(12345,1)==0 and L.claims(12544,1)==0
++late=claim(g,2,0,10,pad[:11])
++assert L.receiveClaim(late,len(late),12545) and L.state(2)==11
++assert L.claims(13344,1)==0 and L.claims(13345,1)==1
++assert L.claims(13544,1)==0 and L.claims(13545,1)==1 and L.claims(14545,1)==0
 +for bad in (claim(g,2,0,12,pad[:10]),claim(g,2,-1,9,pad[:11]),claim(g,2,9,3,pad[:10]),claim(g,9,0,9,pad[:10]),claim(g,-1,0,9,pad[:10]),claim(g,0,0,9,pad[:10]),
 +            claim(g,1,0,9,pad[:10]),claim(g,2,0,2**31-1,pad[:10]),claim(g,2,0,9,pad[:10],size=2**32-1),claim(g,2,0,9,pad[:10],size=0),claim(g+1,2,0,9,pad[:10]),claim(g,2,0,9,pad[:10],variant=5)):
 +    L.calm(0); L.hostile(bad,len(bad),1); assert [L.state(p) for p in(1,2,3)]==[0,0,0],bad[:24]
@@ -28479,7 +28771,7 @@ index 0000000..29f475f
 +print("PASS claims: 12 broken ones change nothing, truncated and 120000 hostile packets stay bounded; state",L.size(),"bytes")
 diff --git a/game-code/PPOnline/tests/test_wii_mesh_game.py b/game-code/PPOnline/tests/test_wii_mesh_game.py
 new file mode 100644
-index 0000000..36a1a40
+index 000000000..36a1a404b
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_mesh_game.py
 @@ -0,0 +1,278 @@
@@ -28763,7 +29055,7 @@ index 0000000..36a1a40
 +print("frames played:",total,"state of the session",L.size(),"bytes (with 8-byte pointers)")
 diff --git a/game-code/PPOnline/tests/test_wii_mesh_room.py b/game-code/PPOnline/tests/test_wii_mesh_room.py
 new file mode 100644
-index 0000000..b254cc8
+index 000000000..b254cc8b9
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_mesh_room.py
 @@ -0,0 +1,177 @@
@@ -28946,7 +29238,7 @@ index 0000000..b254cc8
 +print("PASS messages: 14 broken setups and 7 broken messages refused, every truncation refused, 80000 mutated bounded (%d readable); state"%ok,L.size(),"bytes")
 diff --git a/game-code/PPOnline/tests/test_wii_mm.py b/game-code/PPOnline/tests/test_wii_mm.py
 new file mode 100644
-index 0000000..f52e22f
+index 000000000..f52e22f3a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_mm.py
 @@ -0,0 +1,79 @@
@@ -29031,7 +29323,7 @@ index 0000000..f52e22f
 +    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
 diff --git a/game-code/PPOnline/tests/test_wii_prediction.py b/game-code/PPOnline/tests/test_wii_prediction.py
 new file mode 100644
-index 0000000..246533a
+index 000000000..246533aa0
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_prediction.py
 @@ -0,0 +1,65 @@
@@ -29102,7 +29394,7 @@ index 0000000..246533a
 +    subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnline/tests/test_wii_rollback.py b/game-code/PPOnline/tests/test_wii_rollback.py
 new file mode 100644
-index 0000000..db332b4
+index 000000000..db332b42d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_rollback.py
 @@ -0,0 +1,117 @@
@@ -29225,7 +29517,7 @@ index 0000000..db332b4
 +    subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnline/tests/test_wii_rooms.py b/game-code/PPOnline/tests/test_wii_rooms.py
 new file mode 100644
-index 0000000..b52ca1e
+index 000000000..ba2a982c7
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_rooms.py
 @@ -0,0 +1,186 @@
@@ -29258,7 +29550,7 @@ index 0000000..b52ca1e
 +    void notice(const char* l) override { copyText(note,sizeof note,l); }
 +    void lost() override { ++lostN; }
 +};
-+static Host host; static Identity id={"u-1","k\"1","MRLW#1","Marlow","0.2.63","0.1.0-wii","Project+:00"};
++static Host host; static Identity id={"u-1","k\"1","MRLW#1","Marlow","0.2.75","0.1.0-wii","Project+:00"};
 +EXPORT void init() { link=Link64::Closed; opens=closes=starts=ends=lostN=0; busy=false; okStart=canOpen=true; rep=GameReport{}; msg=nullptr; sentN=0; sent[0]=0; note[0]=other[0]=0; rooms.begin(id,host); }
 +EXPORT void tick(unsigned ms) { rooms.tick(ms,true); }
 +EXPORT void feed(const char* s,unsigned n,unsigned ms) { msg=s; msgN=n; rooms.tick(ms,true); }
@@ -29302,7 +29594,7 @@ index 0000000..b52ca1e
 +def online(ms=1000,alive=True):
 +    L.init(); L.screen(3,ms); L.tick(ms); L.setLink(2); L.tick(ms+10); h,=sent(); feed(dict(type="hello-resp",gameAlive=alive),ms+20); return h
 +# --- connection
-+h=online(); assert h["type"]=="hello" and h["user"]==dict(uid="u-1",playKey='k"1') and h["platform"]=="wii" and h["engine"]=="wii-native" and h["netcode"]==2 and h["appVersion"]=="0.2.63" and h["gameAlive"] and h["pairRoom"] and "chatKey" not in h
++h=online(); assert h["type"]=="hello" and h["user"]==dict(uid="u-1",playKey='k"1') and h["platform"]=="wii" and h["engine"]=="wii-native" and h["netcode"]==2 and h["appVersion"]=="0.2.75" and h["gameAlive"] and "pairRoom" not in h and "chatKey" not in h
 +assert g("conn")==3 and g("phase")==0 and not sent()
 +L.setLink(3); L.tick(2000); assert g("conn")==0 and L.count(4)==1; n=L.count(0)
 +for t in range(2010,3000,10): L.tick(t)
@@ -29404,7 +29696,7 @@ index 0000000..b52ca1e
 +bad=0; rng=random.Random(5)
 +for change in (dict(code="KFQA"),dict(code=5),dict(you=0),dict(you=5),dict(host=3),dict(mode="4v4"),dict(status="paused"),dict(slots=[]),dict(slots=[1,2,3,4]),dict(public=None),dict(statusText=None)):
 +    s=g("serial"); feed(state(players=(0,0),**change),2100); assert g("serial")==s,change; bad+=1
-+s0=state(players=(0,0)); 
++s0=state(players=(0,0));
 +for k,v in (("slot",1),("open",1),("player",4),("player",player(team=3)),("player",player(stocks=100)),("player",player(character=300)),("player",player(hp=0)),("player",dict(displayName="x"))):
 +    s=json.loads(json.dumps(s0)); s["slots"][1][k]=v; n=g("serial"); feed(s,2200); assert g("serial")==n,(k,v); bad+=1
 +for cut in range(0,len(text),3): feed(text[:cut],2300)
@@ -29417,10 +29709,10 @@ index 0000000..b52ca1e
 +print(f"PASS rooms: connection, backoff {delays[:5]}, texts, every request, starts, sets, results, rejoin; {bad} bad states refused, 81000 hostile messages; state {L.viewSize()} bytes")
 diff --git a/game-code/PPOnline/tests/test_wii_rules.py b/game-code/PPOnline/tests/test_wii_rules.py
 new file mode 100644
-index 0000000..971bec7
+index 000000000..c324095d7
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_rules.py
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,50 @@
 +"""Match rules (source/wii/rules.cpp): what mm sends, the PC client's limits and texts, and the way back."""
 +import ctypes as c,json,random,sys
 +from pathlib import Path
@@ -29428,12 +29720,13 @@ index 0000000..971bec7
 +L=dll("rules",r'''
 +#include "wii/rules.h"
 +using namespace wii;
++EXPORT unsigned size() { return sizeof(MatchRules); }
 +EXPORT int read(const char* s,unsigned n,unsigned char* out,char* text) { Json r; if(!parseJson(s,n,r)) return -1;
 +    const char* e=readRules(r,*(MatchRules*)out); text[0]=0; if(e) copyText(text,100,e); return e?0:((MatchRules*)out)->valid()?1:2; }
 +EXPORT unsigned write(unsigned char* in,char* out,unsigned cap) { MatchRules r=*(MatchRules*)in; if(!checkRules(r)) return 0; JsonOut o(out,cap); writeRules(o,r); return o.ok()?o.n:1; }
 +''',["source/wii/rules.cpp","source/wii/json.cpp"])
 +def read(o):
-+    b=(o if isinstance(o,bytes) else json.dumps(o).encode()); buf=c.create_string_buffer(44); t=c.create_string_buffer(100); return L.read(b,len(b),buf,t),buf.raw,t.value.decode()
++    b=(o if isinstance(o,bytes) else json.dumps(o).encode()); buf=c.create_string_buffer(L.size()); t=c.create_string_buffer(100); return L.read(b,len(b),buf,t),buf.raw,t.value.decode()
 +BASE=dict(style="stock",stocks=4,timeMinutes=8,damageRatio=1.0,teamAttack=True,pause="normal",itemFrequency=0,itemSwitch=[0,4,0,0,0,0,0,0],hazards=False,autoLCancel=False,inputAssist=False)
 +ROWS=dict(stamina=("300","stamina"),size=("mega","mini"),attack=("element","regen"),body=("metal","clear"),status=("turbo","bunny"),gravity=("light","heavy"),speed=("wild","fast"),other=("meter","all-star"))
 +k,b,t=read(dict(rules=BASE,x=1)); assert k==1 and b[:20]==bytes([1,1,4,8,10,1,1,0,0,4,0,0,0,0,0,0,0,0,0,0]) and b[40]==1 and not any(b[32:40])
@@ -29452,6 +29745,8 @@ index 0000000..971bec7
 +    if rng.random()<.4: r["scoreDisplay"]=True
 +    if rng.random()<.4: r["damageGauge"]=False
 +    if rng.random()<.4: r["mkStageClause"]=True
++    if rng.random()<.4: r["icsFdClause"]=True
++    if rng.random()<.4: r["ledgeGrabLimit"]=rng.randint(1,255)
 +    if rng.random()<.5: r["hazardStages"]=rng.sample(range(1,256),rng.randint(1,8))
 +    sp={k:rng.choice(v) for k,v in ROWS.items() if rng.random()<.4}
 +    if sp: r["special"]=sp
@@ -29459,7 +29754,7 @@ index 0000000..971bec7
 +    k,b,t=read(dict(rules=r)); assert k==1,(r,t)
 +    n=L.write(b,out,2000); back=json.loads(out.value); assert n==len(out.value) and back==r,(r,back)
 +    assert L.write(b,out,n)==1
-+    for i in (0,1,2,3,4,5,7,16,40,43):
++    for i in (0,1,2,3,4,5,7,16,40,43,44):
 +        x=bytearray(b); x[i]=200; assert not L.write(bytes(x),out,2000)
 +text=json.dumps(dict(rules={**BASE,"special":{"stamina":"stamina"},"hazardStages":[1,2]})).encode()
 +for cut in range(len(text)): assert read(text[:cut])[0]==-1
@@ -29470,7 +29765,7 @@ index 0000000..971bec7
 +print("PASS rules: defaults, 28 refusals with the PC's texts, 4000 round trips, truncated and 60000 mutated texts")
 diff --git a/game-code/PPOnline/tests/test_wii_set_play.py b/game-code/PPOnline/tests/test_wii_set_play.py
 new file mode 100644
-index 0000000..a48ecc8
+index 000000000..a48ecc8bc
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_set_play.py
 @@ -0,0 +1,98 @@
@@ -29574,7 +29869,7 @@ index 0000000..a48ecc8
 +print("PASS the PC client's texts, turns and timers; state",L.size(),"bytes")
 diff --git a/game-code/PPOnline/tests/test_wii_set_teams.py b/game-code/PPOnline/tests/test_wii_set_teams.py
 new file mode 100644
-index 0000000..839c894
+index 000000000..839c8942a
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_set_teams.py
 @@ -0,0 +1,54 @@
@@ -29634,7 +29929,7 @@ index 0000000..839c894
 +print("PASS 6000 random sets of two teams,",games,"games: the same stage, alternate, reports and score on four machines;",L.overruledSeen(),"views said Partner was first")
 diff --git a/game-code/PPOnline/tests/test_wii_setup.py b/game-code/PPOnline/tests/test_wii_setup.py
 new file mode 100644
-index 0000000..ecf6dd8
+index 000000000..ecf6dd833
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_setup.py
 @@ -0,0 +1,93 @@
@@ -29733,7 +30028,7 @@ index 0000000..ecf6dd8
 +print("PASS 100000 pad comparisons, 8192 variant cases, 10000 upstream MatchSeeds vectors, mismatch, apply, readiness, wrap and RTT")
 diff --git a/game-code/PPOnline/tests/test_wii_setup_key.py b/game-code/PPOnline/tests/test_wii_setup_key.py
 new file mode 100644
-index 0000000..9d47eef
+index 000000000..9d47eef7f
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_setup_key.py
 @@ -0,0 +1,12 @@
@@ -29751,7 +30046,7 @@ index 0000000..9d47eef
 +print("PASS 4000 setup keys: free-for-all unchanged, teams and stock control in the PC's order")
 diff --git a/game-code/PPOnline/tests/test_wii_staging.py b/game-code/PPOnline/tests/test_wii_staging.py
 new file mode 100644
-index 0000000..7e86e26
+index 000000000..7e86e2624
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_staging.py
 @@ -0,0 +1,234 @@
@@ -29991,25 +30286,28 @@ index 0000000..7e86e26
 +            pg.wait(timeout=10)
 diff --git a/game-code/PPOnline/tests/test_wii_steps.py b/game-code/PPOnline/tests/test_wii_steps.py
 new file mode 100644
-index 0000000..75306f9
+index 000000000..0d786f8b4
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_steps.py
-@@ -0,0 +1,12 @@
+@@ -0,0 +1,15 @@
 +"""Differential test: the PC client's own step, team and placing rules (compiled from UPSTREAM, unchanged) against
 +source/wii/set_steps.cpp on random input. Needs WSL's g++ and upstream's core sources (BO_UPSTREAM_CORE)."""
 +import os,subprocess,tempfile
 +from pathlib import Path
 +core=Path(os.environ.get("BO_UPSTREAM_CORE","C:/BrawlLab/o64ref/core")); here=Path(__file__).parent
-+def w(p): p=Path(p).resolve(); return "/mnt/"+p.drive[0].lower()+p.as_posix()[2:]
++prefix=["wsl","--"] if os.name=="nt" else []
++def w(p):
++    p=Path(p).resolve()
++    return "/mnt/"+p.drive[0].lower()+p.as_posix()[2:] if prefix else str(p)
 +src=(core/"src/Online/GameSetup.cpp").read_text(encoding="utf8"); i=src.index("const char* SetupErrorText(SetupError error)")
 +with tempfile.TemporaryDirectory() as d:
 +    d=Path(d); (d/"tail.cpp").write_text('#include <algorithm>\n#include "BrawlOnline/Online/GameSetup.h"\nnamespace Online::GameSetup\n{\n'+src[i:],encoding="utf8")
 +    cmd=["g++","-std=c++20","-O1","-w","-fsanitize=address,undefined","-fno-sanitize-recover=all","-include","algorithm","-include","array","-I"+w(here/"host/shim"),"-I"+w(core/"include"),"-I"+w(here/"../include"),w(here/"host/diff_steps.cpp"),w(d/"tail.cpp"),w(core/"src/Online/SetFormat.cpp"),
 +        *[w(here/"../source/wii"/f) for f in ("set_steps.cpp","game_ticket.cpp","rules.cpp","json.cpp")],"-o",w(d/"t")]
-+    subprocess.run(["wsl","--",*cmd],check=True); subprocess.run(["wsl","--",w(d/"t")],check=True)
++    subprocess.run(prefix+cmd,check=True); subprocess.run(prefix+[w(d/"t")],check=True)
 diff --git a/game-code/PPOnline/tests/test_wii_ticket.py b/game-code/PPOnline/tests/test_wii_ticket.py
 new file mode 100644
-index 0000000..240146b
+index 000000000..240146b58
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_ticket.py
 @@ -0,0 +1,813 @@
@@ -30828,7 +31126,7 @@ index 0000000..240146b
 +        print("PASS two clients:", "Unranked" if unranked else "Direct", "simultaneous ENet, raw UDP, ping/pong, lost state, stage and 21 CSS positions, clear, picks, fragmented setup, RNG, synthetic barriers, two-way suggestions, PPOM, 120 frames with packet loss, leave")
 diff --git a/game-code/PPOnline/tests/test_wii_udp.py b/game-code/PPOnline/tests/test_wii_udp.py
 new file mode 100644
-index 0000000..7a47980
+index 000000000..7a4798096
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_udp.py
 @@ -0,0 +1,106 @@
@@ -30940,7 +31238,7 @@ index 0000000..7a47980
 +        print("PASS UDP loopback, queue bounds, handoff, sender filter, MTU, wrap, close")
 diff --git a/game-code/PPOnline/tests/test_wii_unpack_lz.py b/game-code/PPOnline/tests/test_wii_unpack_lz.py
 new file mode 100644
-index 0000000..963d679
+index 000000000..963d679cb
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_unpack_lz.py
 @@ -0,0 +1,80 @@
@@ -31026,7 +31324,7 @@ index 0000000..963d679
 +print("PASS 60000 broken files,",bad,"refused, nothing written outside the output")
 diff --git a/game-code/PPOnline/tests/test_word_undo.py b/game-code/PPOnline/tests/test_word_undo.py
 new file mode 100644
-index 0000000..db697a0
+index 000000000..db697a0f2
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_word_undo.py
 @@ -0,0 +1,57 @@
@@ -31089,7 +31387,7 @@ index 0000000..db697a0
 +    subprocess.run([exe],check=True)
 diff --git a/game-code/PPOnline/tests/verify_desktop_wifi.py b/game-code/PPOnline/tests/verify_desktop_wifi.py
 new file mode 100644
-index 0000000..f23f465
+index 000000000..f23f465e1
 --- /dev/null
 +++ b/game-code/PPOnline/tests/verify_desktop_wifi.py
 @@ -0,0 +1,78 @@
@@ -31173,7 +31471,7 @@ index 0000000..f23f465
 +    verify(Path(sys.argv[1]))
 diff --git a/game-code/PPOnline/tests/wii_disc_boot.py b/game-code/PPOnline/tests/wii_disc_boot.py
 new file mode 100644
-index 0000000..97eaf48
+index 000000000..97eaf485d
 --- /dev/null
 +++ b/game-code/PPOnline/tests/wii_disc_boot.py
 @@ -0,0 +1,83 @@
@@ -31262,7 +31560,7 @@ index 0000000..97eaf48
 +    main()
 diff --git a/game-code/PPOnlineChat/EXTRA.lst b/game-code/PPOnlineChat/EXTRA.lst
 new file mode 100644
-index 0000000..4442c0a
+index 000000000..4442c0ab5
 --- /dev/null
 +++ b/game-code/PPOnlineChat/EXTRA.lst
 @@ -0,0 +1,2 @@
@@ -31270,7 +31568,7 @@ index 0000000..4442c0a
 +80024e20:pp_startKeepScreen
 diff --git a/game-code/PPOnlineChat/Makefile b/game-code/PPOnlineChat/Makefile
 new file mode 100644
-index 0000000..12c7465
+index 000000000..12c7465f1
 --- /dev/null
 +++ b/game-code/PPOnlineChat/Makefile
 @@ -0,0 +1,10 @@
@@ -31286,7 +31584,7 @@ index 0000000..12c7465
 +include $(TOPDIR)/PPOnlineModule.mk
 diff --git a/game-code/PPOnlineChat/source/chat_module.cpp b/game-code/PPOnlineChat/source/chat_module.cpp
 new file mode 100644
-index 0000000..1e248f5
+index 000000000..1e248f528
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/chat_module.cpp
 @@ -0,0 +1,45 @@
@@ -31337,76 +31635,76 @@ index 0000000..1e248f5
 +}
 diff --git a/game-code/PPOnlineChat/source/part_chat_core.cpp b/game-code/PPOnlineChat/source/part_chat_core.cpp
 new file mode 100644
-index 0000000..1fb1871
+index 000000000..1fb1871bc
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_core.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_core.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_chat_crypto.cpp b/game-code/PPOnlineChat/source/part_chat_crypto.cpp
 new file mode 100644
-index 0000000..75f7f7e
+index 000000000..75f7f7ee0
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_crypto.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_crypto.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_chat_demo.cpp b/game-code/PPOnlineChat/source/part_chat_demo.cpp
 new file mode 100644
-index 0000000..41262c0
+index 000000000..41262c0fe
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_demo.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_demo.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_chat_jobs.cpp b/game-code/PPOnlineChat/source/part_chat_jobs.cpp
 new file mode 100644
-index 0000000..e975758
+index 000000000..e97575891
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_jobs.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_jobs.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_chat_quick.cpp b/game-code/PPOnlineChat/source/part_chat_quick.cpp
 new file mode 100644
-index 0000000..40c5b86
+index 000000000..40c5b86db
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_quick.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_quick.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_chat_text.cpp b/game-code/PPOnlineChat/source/part_chat_text.cpp
 new file mode 100644
-index 0000000..8c5a75c
+index 000000000..8c5a75cda
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_text.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_text.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_chat_thread.cpp b/game-code/PPOnlineChat/source/part_chat_thread.cpp
 new file mode 100644
-index 0000000..e7e69da
+index 000000000..e7e69daed
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_thread.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_thread.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_chat_ui.cpp b/game-code/PPOnlineChat/source/part_chat_ui.cpp
 new file mode 100644
-index 0000000..201a9bc
+index 000000000..201a9bc45
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_chat_ui.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/chat_ui.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_far_mem.cpp b/game-code/PPOnlineChat/source/part_far_mem.cpp
 new file mode 100644
-index 0000000..a26e0ad
+index 000000000..a26e0ade6
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_far_mem.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/far_mem.cpp"
 diff --git a/game-code/PPOnlineChat/source/part_json.cpp b/game-code/PPOnlineChat/source/part_json.cpp
 new file mode 100644
-index 0000000..13677e9
+index 000000000..13677e9ba
 --- /dev/null
 +++ b/game-code/PPOnlineChat/source/part_json.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/json.cpp"
 diff --git a/game-code/PPOnlineLoader/Makefile b/game-code/PPOnlineLoader/Makefile
-index c97a209..2e4577b 100644
+index c97a20931..2e4577bc7 100644
 --- a/game-code/PPOnlineLoader/Makefile
 +++ b/game-code/PPOnlineLoader/Makefile
 @@ -126,6 +126,12 @@ $(OFILES_SOURCES) : $(HFILES)
@@ -31423,7 +31721,7 @@ index c97a209..2e4577b 100644
  FLAGS_NOW := $(strip $(CC) $(CXXFLAGS) $(LDFLAGS) $(LDFILES))
  ifneq ($(strip $(shell cat '$(FLAGS_STAMP)' 2>/dev/null)),$(FLAGS_NOW))
 diff --git a/game-code/PPOnlineLoader/source/loader.cpp b/game-code/PPOnlineLoader/source/loader.cpp
-index 7cb6e89..0e8e15e 100644
+index 7cb6e896f..0e8e15eec 100644
 --- a/game-code/PPOnlineLoader/source/loader.cpp
 +++ b/game-code/PPOnlineLoader/source/loader.cpp
 @@ -159,11 +159,21 @@ namespace Loader {
@@ -31502,7 +31800,7 @@ index 7cb6e89..0e8e15e 100644
      {
 diff --git a/game-code/PPOnlineModule.mk b/game-code/PPOnlineModule.mk
 new file mode 100644
-index 0000000..7e4bfcb
+index 000000000..7e4bfcb81
 --- /dev/null
 +++ b/game-code/PPOnlineModule.mk
 @@ -0,0 +1,182 @@
@@ -31690,7 +31988,7 @@ index 0000000..7e4bfcb
 +#---------------------------------------------------------------------------------
 diff --git a/game-code/PPOnlineRollback/EXTRA.lst b/game-code/PPOnlineRollback/EXTRA.lst
 new file mode 100644
-index 0000000..4442c0a
+index 000000000..4442c0ab5
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/EXTRA.lst
 @@ -0,0 +1,2 @@
@@ -31698,7 +31996,7 @@ index 0000000..4442c0a
 +80024e20:pp_startKeepScreen
 diff --git a/game-code/PPOnlineRollback/Makefile b/game-code/PPOnlineRollback/Makefile
 new file mode 100644
-index 0000000..0c56e4d
+index 000000000..0c56e4db1
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/Makefile
 @@ -0,0 +1,184 @@
@@ -31888,7 +32186,7 @@ index 0000000..0c56e4d
 +#---------------------------------------------------------------------------------
 diff --git a/game-code/PPOnlineRollback/source/part_far_mem.cpp b/game-code/PPOnlineRollback/source/part_far_mem.cpp
 new file mode 100644
-index 0000000..4a3e7fb
+index 000000000..4a3e7fbba
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/source/part_far_mem.cpp
 @@ -0,0 +1,2 @@
@@ -31896,42 +32194,42 @@ index 0000000..4a3e7fb
 +#include "../../PPOnline/source/far_mem.cpp"
 diff --git a/game-code/PPOnlineRollback/source/part_rb_check.cpp b/game-code/PPOnlineRollback/source/part_rb_check.cpp
 new file mode 100644
-index 0000000..2035108
+index 000000000..2035108c4
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/source/part_rb_check.cpp
 @@ -0,0 +1 @@
 +#include "rb_check.cpp"
 diff --git a/game-code/PPOnlineRollback/source/part_rb_mem.cpp b/game-code/PPOnlineRollback/source/part_rb_mem.cpp
 new file mode 100644
-index 0000000..0fec319
+index 000000000..0fec31960
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/source/part_rb_mem.cpp
 @@ -0,0 +1 @@
 +#include "rb_mem.cpp"
 diff --git a/game-code/PPOnlineRollback/source/part_rb_quiet.cpp b/game-code/PPOnlineRollback/source/part_rb_quiet.cpp
 new file mode 100644
-index 0000000..3f588ba
+index 000000000..3f588ba23
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/source/part_rb_quiet.cpp
 @@ -0,0 +1 @@
 +#include "rb_quiet.cpp"
 diff --git a/game-code/PPOnlineRollback/source/part_rb_replay.cpp b/game-code/PPOnlineRollback/source/part_rb_replay.cpp
 new file mode 100644
-index 0000000..68aa060
+index 000000000..68aa060c2
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/source/part_rb_replay.cpp
 @@ -0,0 +1 @@
 +#include "rb_replay.cpp"
 diff --git a/game-code/PPOnlineRollback/source/part_rb_report.cpp b/game-code/PPOnlineRollback/source/part_rb_report.cpp
 new file mode 100644
-index 0000000..d8c5599
+index 000000000..d8c55990e
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/source/part_rb_report.cpp
 @@ -0,0 +1 @@
 +#include "rb_report.cpp"
 diff --git a/game-code/PPOnlineRollback/source/rollback.cpp b/game-code/PPOnlineRollback/source/rollback.cpp
 new file mode 100644
-index 0000000..78fa6f0
+index 000000000..78fa6f06f
 --- /dev/null
 +++ b/game-code/PPOnlineRollback/source/rollback.cpp
 @@ -0,0 +1,40 @@
@@ -31977,7 +32275,7 @@ index 0000000..78fa6f0
 +}
 diff --git a/game-code/PPOnlineRooms/Makefile b/game-code/PPOnlineRooms/Makefile
 new file mode 100644
-index 0000000..f1345f9
+index 000000000..f1345f95b
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/Makefile
 @@ -0,0 +1,9 @@
@@ -31992,105 +32290,105 @@ index 0000000..f1345f9
 +include $(TOPDIR)/PPOnlineModule.mk
 diff --git a/game-code/PPOnlineRooms/source/part_far_mem.cpp b/game-code/PPOnlineRooms/source/part_far_mem.cpp
 new file mode 100644
-index 0000000..a26e0ad
+index 000000000..a26e0ade6
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_far_mem.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/far_mem.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_game_ticket.cpp b/game-code/PPOnlineRooms/source/part_game_ticket.cpp
 new file mode 100644
-index 0000000..e7940ee
+index 000000000..e7940ee9e
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_game_ticket.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/game_ticket.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_json.cpp b/game-code/PPOnlineRooms/source/part_json.cpp
 new file mode 100644
-index 0000000..13677e9
+index 000000000..13677e9ba
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_json.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/json.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_link.cpp b/game-code/PPOnlineRooms/source/part_link.cpp
 new file mode 100644
-index 0000000..1dee854
+index 000000000..1dee854ec
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_link.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/link.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_mesh.cpp b/game-code/PPOnlineRooms/source/part_mesh.cpp
 new file mode 100644
-index 0000000..7a15d29
+index 000000000..7a15d299a
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_mesh.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/mesh.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_mesh_game.cpp b/game-code/PPOnlineRooms/source/part_mesh_game.cpp
 new file mode 100644
-index 0000000..bb332ae
+index 000000000..bb332aea5
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_mesh_game.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/mesh_game.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_mesh_room.cpp b/game-code/PPOnlineRooms/source/part_mesh_room.cpp
 new file mode 100644
-index 0000000..e937592
+index 000000000..e93759261
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_mesh_room.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/mesh_room.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_mmlink.cpp b/game-code/PPOnlineRooms/source/part_mmlink.cpp
 new file mode 100644
-index 0000000..e3dfd6c
+index 000000000..e3dfd6c79
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_mmlink.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/mmlink.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_net_game.cpp b/game-code/PPOnlineRooms/source/part_net_game.cpp
 new file mode 100644
-index 0000000..95f0e5f
+index 000000000..95f0e5fed
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_net_game.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/net_game.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_prediction.cpp b/game-code/PPOnlineRooms/source/part_prediction.cpp
 new file mode 100644
-index 0000000..e07e412
+index 000000000..e07e4122b
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_prediction.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/prediction.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_rooms.cpp b/game-code/PPOnlineRooms/source/part_rooms.cpp
 new file mode 100644
-index 0000000..68dcc36
+index 000000000..68dcc36f2
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_rooms.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/rooms.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_rules.cpp b/game-code/PPOnlineRooms/source/part_rules.cpp
 new file mode 100644
-index 0000000..260aa37
+index 000000000..260aa3721
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_rules.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/rules.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_set_play.cpp b/game-code/PPOnlineRooms/source/part_set_play.cpp
 new file mode 100644
-index 0000000..9e9780b
+index 000000000..9e9780bfd
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_set_play.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/set_play.cpp"
 diff --git a/game-code/PPOnlineRooms/source/part_set_steps.cpp b/game-code/PPOnlineRooms/source/part_set_steps.cpp
 new file mode 100644
-index 0000000..24e1041
+index 000000000..24e1041a6
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/part_set_steps.cpp
 @@ -0,0 +1 @@
 +#include "../../PPOnline/source/wii/set_steps.cpp"
 diff --git a/game-code/PPOnlineRooms/source/rooms_module.cpp b/game-code/PPOnlineRooms/source/rooms_module.cpp
 new file mode 100644
-index 0000000..4c72e22
+index 000000000..52f08ab6d
 --- /dev/null
 +++ b/game-code/PPOnlineRooms/source/rooms_module.cpp
 @@ -0,0 +1,108 @@
@@ -32131,7 +32429,7 @@ index 0000000..4c72e22
 +bool owns() { return netGame.owns(); }
 +bool goesOn() { return netGame.goesOn(); }
 +bool matchTick(unsigned ms) { return netGame.matchTick(ms); }
-+void gameOver(bool quit,unsigned frames) { netGame.gameOver(quit,frames); }
++void gameOver(bool quit,unsigned frames,bool timedOut) { netGame.gameOver(quit,frames,timedOut); }
 +bool online() { return rooms.online(); }
 +const char* error() { return rooms.connectionError(); }
 +bool inRoom() { return rooms.inRoom; }
@@ -32176,7 +32474,7 @@ index 0000000..4c72e22
 +bool meshNeutral() { return mesh.neutral(); }
 +bool meshMayEnd() { return mesh.mayEnd(); }
 +bool meshNext(unsigned ms) { return mesh.next(ms); }
-+const Api table={Api::Version,begin,tick,publish,command,owns,goesOn,matchTick,gameOver,online,error,inRoom,readTicket,unreached,errorText,
++const Api table={Api::Version,begin,tick,publish,command,owns,goesOn,matchTick,gameOver,NetGame::timeoutDecided,online,error,inRoom,readTicket,unreached,errorText,
 +    &mesh.on,meshBegin,meshStep,meshLeave,meshBarrier,meshGo,meshFrame,meshNeutral,meshMayEnd,meshNext,
 +    &meshRb.on,meshTop,meshPlayed,meshSim,meshRbClose,meshAgain};
 +} } }
@@ -32203,7 +32501,7 @@ index 0000000..4c72e22
 +void _unresolved() {}
 +}
 diff --git a/game-code/build.sh b/game-code/build.sh
-index d2849b8..01579ea 100644
+index d2849b884..01579ead8 100644
 --- a/game-code/build.sh
 +++ b/game-code/build.sh
 @@ -31,16 +31,36 @@ if [ "$1" = "all" ]; then
@@ -32263,7 +32561,7 @@ index d2849b8..01579ea 100644
    echo "PPOnline.rel: asks $size bytes, $((size - BUDGET)) OVER its budget of $BUDGET (build.sh)" >&2
    over=1
 diff --git a/tools/brawlback_card_blocks.mjs b/tools/brawlback_card_blocks.mjs
-index 1b38ec9..2ea1b0d 100644
+index 1b38ec9c6..2ea1b0def 100644
 --- a/tools/brawlback_card_blocks.mjs
 +++ b/tools/brawlback_card_blocks.mjs
 @@ -1,6 +1,6 @@
@@ -32350,7 +32648,7 @@ index 1b38ec9..2ea1b0d 100644
 -console.log(`${dir}: ${hashes.length} blocks of ${sha256}`);
 +console.log(`${out}: ${hashes.length} blocks of ${sha256}`);
 diff --git a/tools/gamecode/reltool.py b/tools/gamecode/reltool.py
-index b973856..ecac488 100644
+index b97385685..ecac48838 100644
 --- a/tools/gamecode/reltool.py
 +++ b/tools/gamecode/reltool.py
 @@ -26,8 +26,10 @@ capstone is optional (pip install --target run/scratch/gc/pylib capstone; PYTHON
@@ -32446,7 +32744,7 @@ index b973856..ecac488 100644
      a = ap.parse_args()
      a.func(a)
 diff --git a/tools/games/games.py b/tools/games/games.py
-index 3e4fc8c..de821d9 100644
+index 3e4fc8c8e..de821d96f 100644
 --- a/tools/games/games.py
 +++ b/tools/games/games.py
 @@ -39,9 +39,6 @@ catalog: then only card.index (to check the download against) is ours to serve;
@@ -32536,7 +32834,7 @@ index 3e4fc8c..de821d9 100644
          covers(args)
      else:
 diff --git a/tools/icon/make-icon.py b/tools/icon/make-icon.py
-index 8d60921..e407a73 100644
+index 8d60921eb..e407a7380 100644
 --- a/tools/icon/make-icon.py
 +++ b/tools/icon/make-icon.py
 @@ -12,7 +12,7 @@ Needs Pillow and NumPy. Drawn by this script, not generated:
@@ -32549,7 +32847,7 @@ index 8d60921..e407a73 100644
    launcher/assets/icon.icns  16-1024 (macOS app, DMG; 16 and 32 the ball alone)
    website/favicon.ico        16, 32, 48 (the ball alone, no glow)
 diff --git a/tools/pplus_packs/make_packs.py b/tools/pplus_packs/make_packs.py
-index e8eece0..b50751d 100644
+index e8eece084..b50751dcc 100644
 --- a/tools/pplus_packs/make_packs.py
 +++ b/tools/pplus_packs/make_packs.py
 @@ -4,7 +4,7 @@
@@ -32571,7 +32869,7 @@ index e8eece0..b50751d 100644
  When P+ releases again: add the new release's update list (as for v3.2.1), keep the older cards'
  --card arguments, rebuild into a fresh DIR and publish it: blobs are never removed on the server,
 diff --git a/tools/sdcard/card_codes.py b/tools/sdcard/card_codes.py
-index 105f174..141d0ad 100644
+index 105f174cf..141d0ad6f 100644
 --- a/tools/sdcard/card_codes.py
 +++ b/tools/sdcard/card_codes.py
 @@ -1,5 +1,5 @@
@@ -32582,7 +32880,7 @@ index 105f174..141d0ad 100644
  
      python tools/sdcard/card_codes.py <sd.raw> [--game RSBE01] [--extract DIR [--pick N]]
 diff --git a/tools/sdcard/fat32.py b/tools/sdcard/fat32.py
-index 313086e..a880420 100644
+index 313086e01..a880420e2 100644
 --- a/tools/sdcard/fat32.py
 +++ b/tools/sdcard/fat32.py
 @@ -6,8 +6,7 @@ creates, and MBR images with one FAT32 partition. Long file names (VFAT) are rea
@@ -32596,7 +32894,7 @@ index 313086e..a880420 100644
  
  from __future__ import annotations
 diff --git a/tools/staging/fake_brawlback.mjs b/tools/staging/fake_brawlback.mjs
-index f623fa6..7f91006 100644
+index f623fa6b1..7f910069a 100644
 --- a/tools/staging/fake_brawlback.mjs
 +++ b/tools/staging/fake_brawlback.mjs
 @@ -1,6 +1,5 @@
@@ -32609,7 +32907,7 @@ index f623fa6..7f91006 100644
  //   HTTP   POST /v1/test/session {player, name?} -> {token, user}   (numbered test players)
  //          POST /v1/accounts/session {code, ...}  -> {token, user}   (any code: test player 1)
 diff --git a/tools/staging/staging.py b/tools/staging/staging.py
-index b372fba..0bb6429 100644
+index b372fbaaa..0bb64295e 100644
 --- a/tools/staging/staging.py
 +++ b/tools/staging/staging.py
 @@ -9,7 +9,6 @@ macOS clients built from one commit, set up like fresh installs that talk only t

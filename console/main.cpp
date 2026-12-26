@@ -379,7 +379,15 @@ static const char *checkSelection(bool usb) {
     if(!mount || !start::plan.loader[0]) return start::plan.issue;
     if(!matches(start::plan.loader,usb?start::usbLoaderSha:sdlaunch::loaderHash))
         return usb?"USB needs the USB Project+ loader.":"SD needs the SD Project+ loader.";
-    if(usingActive) return activeVerified?nullptr:"Check Project+ files on the app drive.";
+    if(usingActive) {
+        if(activeVerified) return nullptr;
+        if(menuIssue) {
+            static char reason[96];
+            snprintf(reason,sizeof reason,"%s file missing or changed.",menuIssue);
+            return reason;
+        }
+        return "Check Project+ files on the app drive.";
+    }
     static const Byte sdCode[]={189,62,207,243,31,110,68,233,77,25,29,216,214,228,234,140,21,115,98,52,240,56,135,43,96,189,247,200,29,191,229,37};
     char path[192],proof[96];
     auto file=[&](const char *suffix) {
@@ -450,16 +458,14 @@ static void findMedia() {
     bool ok=scan.copies==1 && scan.sizesOk==1 && !scan.unavailable;
     auto how=game==sources::SD?start::SdImage:game==sources::USB?start::Usb:start::Disc;
     bool usb=chosen.pack==sources::Auto?usbAsSd:chosen.pack==sources::USB;
-    const char *problem=nullptr;
-    for(int pass=0;pass<2;pass++) {
-        usingActive=usb==usbAsSd;
+    const bool fallback=chosen.pack==sources::Auto && !activeVerified && start::mountFor(!usb,usbAsSd,cardMoved);
+    const char *problem=start::selectPack(usb,fallback,[&](bool candidate) {
+        usingActive=candidate==usbAsSd;
         start::resolve(usbAsSd,cardMoved,ok,!strcmp(disc,"in") ||
-            (chosen.image==sources::Disc && !strcmp(disc,"?")),how,usb);
-        problem=checkSelection(usb);
-        if(!problem || chosen.pack!=sources::Auto || pass || activeVerified ||
-           !start::mountFor(!usb,usbAsSd,cardMoved)) break;
-        usb=!usb;
-    }
+            (chosen.image==sources::Disc && !strcmp(disc,"?")),how,candidate);
+        return checkSelection(candidate);
+    });
+    usingActive=usb==usbAsSd;
     ui::verified=!problem && start::plan.loader[0];
     readAccount(ui::verified?start::mountFor(usb,usbAsSd,cardMoved):nullptr);
     if(problem) start::plan.issue=problem;
