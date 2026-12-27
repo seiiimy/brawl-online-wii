@@ -2,6 +2,7 @@
 #include <bearssl.h>
 #include <time.h>
 #include "build/channel.h"
+#include "net_up.h"
 extern "C" {
 extern const br_x509_trust_anchor wii_roots[];
 extern const unsigned wii_root_count;
@@ -29,11 +30,10 @@ static int stage=0;
 static bool request(Byte* msg) {
     stage=1;
     if(!wire::mac(channel,msg,32,msg+32)) return false;
-    char ip[16]={};
-    if(if_config(ip,nullptr,nullptr,true,3)<0) return false;
+    if(!netup::start()) return false;
     stage=2;
-    auto* h=net_gethostbyname(host);
-    if(!h || h->h_length!=4 || !h->h_addr_list || !h->h_addr_list[0]) return false;
+    auto* h=netup::find(host);
+    if(!h) return false;
     sockaddr_in dst{};
     dst.sin_len=sizeof dst; dst.sin_family=AF_INET; dst.sin_port=htons(443);
     memcpy(&dst.sin_addr.s_addr,h->h_addr_list[0],4);

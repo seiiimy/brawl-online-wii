@@ -1,5 +1,6 @@
 #include "wii/udp.h"
 #include "wii/suggest.h"
+#include "wii/net_start.h"
 #include <revolution/types.h>
 #include <OS/OSThread.h>
 #include <OS/OSError.h>
@@ -81,11 +82,14 @@ static bool resolvePlayer(Endpoint& server) {
 }
 #else
 alignas(32) char officialHost[32]="mm.brawlonline.net";
-alignas(32) unsigned dns[0x460/4];
 static bool resolvePlayer(Endpoint& server) {
+    // No datagram is on its way yet: the worker's own buffer takes the answers.
+    static_assert(sizeof payload>=0x460,"DNS answer");
+    unsigned* const dns=(unsigned*)payload;
+    if(!startNet(path,dns,&session.stop,1)) return false;
     int device=IOS_Open(path,IPC_OPEN_NONE);
     if(device<0) return false;
-    int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,sizeof(dns));
+    int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,0x460);
     unsigned local=IOS_Ioctl(device,16,nullptr,0,nullptr,0);
     IOS_Close(device);
     if(rc || !local || local>=0xe0000000u || !dns[0x340/4]) return false;

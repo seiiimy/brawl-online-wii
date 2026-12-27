@@ -1480,10 +1480,33 @@ namespace OnlineMatch {
         Online::setRumblePorts(false, 0, 0);
         if (s_inMatch) {
             *(volatile u32*)PPLUS_PAUSE_OFF = 0;
+#ifndef WII_PLAYER   // a console keeps it: homeButton
             banHomeMenu(false);
+#endif
             s_inMatch = false;
         }
     }
+
+#ifdef WII_PLAYER
+    // The HOME Menu cannot open on a console: its archive (0xD0260 bytes and a 0x1D000 buffer) has no room in
+    // the Network heap beside the plugin, on the menus as in a match, and the game stops when that load fails.
+    // So it is banned everywhere, and HOME held for a second goes to the Wii Menu instead, except in a match.
+    void homeButton(unsigned ms)
+    {
+        static unsigned since;
+        alignas(32) static u8 pad[96];   // WPADStatus: buttons, +0x28 what is plugged in, +0x29 error, +0x2A Classic buttons
+        banHomeMenu(true);
+        bool held = false;
+        for (int i = 0; i < 4 && !Online::inScene("scMelee"); i++) {
+            pad[0x29] = 0xFF;
+            ((void (*)(int, void*))0x8021A920)(i, pad);   // WPADRead
+            if (!pad[0x29]) held |= (pad[0] & 0x80) || (pad[0x28] == 2 && (pad[0x2A] & 0x08));
+        }
+        if (!held) since = 0;
+        else if (!since) since = ms | 1;
+        else if (int(ms - since) >= 1000) ((void (*)())0x801DF604)();   // OSReturnToMenu
+    }
+#endif
 
     // The online match is a 2v2 party's pair room (SESSION's mode, the same on every machine).
     bool pairRoom()
@@ -1617,8 +1640,7 @@ namespace OnlineMatch {
         // On console PPOnline lives in Network. In local Versus the pause
         // and Game Set preloads of home_eng.pac need 0xd0260 bytes after
         // the 0x1d000 scratch block, but v41 only had 0x9ada0 free.
-        // Use the same temporary HOME ban as online. offMatch clears it.
-        banHomeMenu(true);
+        // Use the same HOME ban as online (homeButton sets it every frame).
         if (g_onlineCss && g_onlineMatchGame) noPause();
 #else
         if (g_onlineCss && g_onlineMatchGame) {

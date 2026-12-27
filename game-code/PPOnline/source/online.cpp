@@ -251,6 +251,7 @@ namespace Online {
 #else
 #ifdef WII_PLAYER
         wii::diagnosticTick(ms);
+        OnlineMatch::homeButton(ms);
         wii::gca::tick();
         if(Online::inScene("muMenuMain")) wii::roomsCode::load();
         wii::playerTick(ms);

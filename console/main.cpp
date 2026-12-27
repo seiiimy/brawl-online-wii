@@ -241,8 +241,7 @@ static void syncLab(const bench::Metrics& m,bool game=false,bool legacy=false) {
         return;
     }
     ui::draw(game?"Checking game updates...":"Connecting to your PC...");
-    char ip[16]={};
-    if(if_config(ip,nullptr,nullptr,true,3)<0) { ui::note(false,"Check your Wii network settings."); return; }
+    if(!netup::start()) { ui::note(false,"Check your Wii network settings."); return; }
     sockaddr_in addr{};
     addr.sin_len=sizeof addr; addr.sin_family=AF_INET;
     addr.sin_port=htons(43281);

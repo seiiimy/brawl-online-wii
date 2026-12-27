@@ -133,14 +133,13 @@ static bool complete(const char* b,unsigned n) {
 static int call(const char* method,const char* where,const char* token,const char* body) {
     wipe(answer,sizeof answer); answerLength=0;
     failStage=1;
-    char ip[16]={};
-    if(if_config(ip,nullptr,nullptr,true,3)<0) return 0;
+    if(!netup::start()) return 0;
     failStage=2;
     sockaddr_in dst{};
     dst.sin_len=sizeof dst; dst.sin_family=AF_INET;
     dst.sin_port=htons(443);
-    auto* h=net_gethostbyname(apiHost);
-    if(!h || h->h_length!=4 || !h->h_addr_list || !h->h_addr_list[0]) return 0;
+    auto* h=netup::find(apiHost);
+    if(!h) return 0;
     memcpy(&dst.sin_addr.s_addr,h->h_addr_list[0],4);
     int fd=net_socket(AF_INET,SOCK_STREAM,0);
     if(fd<0) return 0;
