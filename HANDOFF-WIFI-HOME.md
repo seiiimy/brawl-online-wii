@@ -2,6 +2,20 @@
 
 After Game 15 and launcher v55. The PC version is still 0.2.77. **Not confirmed on a real Wii yet.**
 
+## Game 18: the calls a real IOS refuses
+
+Game 17 starts on Seimy's Wii, but ONLINE still said "Check Wii internet". Compared with Peak+, call by call:
+
+- Every UDP send carried the non-blocking flag. A real IOS refuses that (-63), Dolphin accepts it. Now 0.
+- `bind` and `sendto` passed 16 and 20 bytes of structures that are 36 and 40. Now whole.
+- The network start was skipped unless the IOS at 0x80003140 was 56 or a cIOS. A loader may write the IOS that Brawl asks
+  for (36) there. Now it is skipped on 57 to 59 only.
+- The lookup's answer is checked by its family and length. `/dev/net/ip/top` is opened once and never closed.
+- The screen shows `Check Wii internet. IISSLL0T AAAAAAAA`: II the IOS, SS and LL what the two starts answered (EE EE:
+  skipped), T the step that failed (1 device, 2 no address, 3 lookup, 4 socket, 5 bind), A IOS's answer to it.
+
+The plugin asks 591,996 of 592,000 bytes: the next addition needs room first. Not confirmed on the console yet.
+
 ## Game 16 stopped at boot from USB, Game 17 moves the network start
 
 On Seimy's Wii (Brawl on USB, cIOS 249) Game 16 stopped every time while starting, with `BO USB D` on red: the USB
@@ -24,13 +38,13 @@ threads only ask for the address. The HOME ban now begins at the main menu, not 
 ## Limits
 
 - Peak+ saw the second start crash the game on IOS 58, and work on IOS 56. So the network is started on IOS 56 and on a
-  cIOS (249, base 56) only. On another IOS the game does what Game 15 did.
+  cIOS (249, base 56), and skipped on 57 to 59.
 - A cIOS with base 57 or 58 in slot 249 is not told apart, and could crash on going online. Use base 56.
 
 ## Evidence
 
 - The compiler was rebuilt from its source. It gives Game 15 byte for byte, so it is the same toolchain.
-- The plugin asks 591,708 of 592,000 bytes. `tests/test_wii_net_start.py`: on a simulated IOS.
+- The plugin asks 591,996 of 592,000 bytes. `tests/test_wii_net_start.py`: on a simulated IOS.
 - No Dolphin match was played on this build. Session, rollback and match code did not change.
 
 ## To check on a console

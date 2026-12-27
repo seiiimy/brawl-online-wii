@@ -44,6 +44,7 @@ bool readProfile() {
 }
 }
 Transport* startPlayerUdp(char* endpoint);
+const char* netTrouble();
 void playerTick(unsigned ms) {
     if(!tried && Online::inScene("muMenuMain")) {
         tried=true;
@@ -75,7 +76,7 @@ void playerTick(unsigned ms) {
         if(!stopUdp()) return;
         socket=nullptr;
         retryAt=ms+30000;
-        menu.loginNotice="Check Wii internet. Retrying in 30 seconds.";
+        menu.loginNotice=netTrouble();
     }
     if(!socket) {
         if(retryAt && int(ms-retryAt)<0) return;

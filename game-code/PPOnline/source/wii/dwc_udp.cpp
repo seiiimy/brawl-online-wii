@@ -16,28 +16,35 @@ namespace {
 enum { Bind=2,Close=3,Recv=12,Send=13,Socket=15,Nonblocking=4 };
 alignas(32) char path[32]="/dev/net/ip/top";
 alignas(32) IPCIOVector vec[4];
-alignas(32) unsigned arg[8];
+alignas(32) unsigned arg[16];
 alignas(32) unsigned addr[8];
 alignas(32) unsigned char payload[1504];
+// One handle for good: closing one might take the started network with it.
+int device=-1;
+bool openDevice() { return device>=0 || (device=IOS_Open(path,IPC_OPEN_NONE))>=0; }
+// For the screen when it fails: what the starts answered, the last step (1 device, 2 address, 3 lookup, 4 socket,
+// 5 bind), and IOS's answer there.
+unsigned started,step;
+int answer;
 struct IosUdp {
-    int device,fd;
+    int fd;
     bool bindPort(unsigned short port) {
-        device=IOS_Open(path,IPC_OPEN_NONE);
-        if(device<0) { OSReport("[BO-Wii] net open %d\n",device); return false; }
+        step=4;
+        if(!openDevice()) return false;
         arg[0]=2; arg[1]=2; arg[2]=0;
-        fd=IOS_Ioctl(device,Socket,arg,12,nullptr,0);
-        if(fd<0) { OSReport("[BO-Wii] socket %d\n",fd); return false; }
+        fd=answer=IOS_Ioctl(device,Socket,arg,12,nullptr,0);
+        if(fd<0) return false;
+        step=5;
         arg[0]=fd; arg[1]=1; arg[2]=0x08020000|port; arg[3]=0;
-        int rc=IOS_Ioctl(device,Bind,arg,16,nullptr,0);
-        OSReport("[BO-Wii] UDP bind result=%d port=%u\n",rc,unsigned(port));
-        return rc==0;
+        answer=IOS_Ioctl(device,Bind,arg,BindBytes,nullptr,0);
+        return answer>=0;
     }
     int write(Endpoint to,const void* bytes,unsigned n) {
         if(n>MaxUdp) return -1;
         for(unsigned i=0;i<n;++i) payload[i]=((const unsigned char*)bytes)[i];
-        arg[0]=fd; arg[1]=Nonblocking; arg[2]=1;
+        arg[0]=fd; arg[1]=0; arg[2]=1;
         arg[3]=0x08020000|to.port; arg[4]=to.ip;
-        vec[0]={payload,n}; vec[1]={arg,20};
+        vec[0]={payload,n}; vec[1]={arg,SendBytes};
         return IOS_Ioctlv(device,Send,2,0,vec);
     }
     int read(Endpoint& from,void* bytes,unsigned n) {
@@ -54,7 +61,6 @@ struct IosUdp {
     }
     void closePort() {
         if(fd>=0) { arg[0]=fd; IOS_Ioctl(device,Close,arg,4,nullptr,0); fd=-1; }
-        if(device>=0) { IOS_Close(device); device=-1; }
     }
 };
 // The network worker's stack: 1,320 bytes was its deepest in a bench set with input suggestions (e64b-r40-sg1,
@@ -86,14 +92,15 @@ static bool resolvePlayer(Endpoint& server) {
     // No datagram is on its way yet: the worker's own buffer takes the answers.
     static_assert(sizeof payload>=0x460,"DNS answer");
     unsigned* const dns=(unsigned*)payload;
-    if(!waitNet(path,&session.stop,1)) return false;
-    int device=IOS_Open(path,IPC_OPEN_NONE);
-    if(device<0) return false;
-    int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,0x460);
+    step=1;
+    if(!openDevice()) return false;
+    step=2;
+    if(!waitNet(device,&session.stop,1)) return false;
+    step=3;
+    answer=IOS_Ioctl(device,17,officialHost,sizeof("mm.brawlonline.net"),dns,0x460);
     unsigned local=IOS_Ioctl(device,16,nullptr,0,nullptr,0);
-    IOS_Close(device);
-    if(rc || !local || local>=0xe0000000u || !dns[0x340/4]) return false;
-    server={dns[0x110/4],43113};
+    if(!local || local>=0xe0000000u) return false;
+    server={resolved(answer,dns),43113};
     if(!server.valid() || server.ip>>24==127) return false;
     char* p=localAddress;
     for(int shift=24;shift>=0;shift-=8) {
@@ -120,7 +127,7 @@ static void pumpLog(IosUdp& out) {
 #endif
 void* worker(void* logOnly) {
 #ifndef WII_STAGING
-    IosUdp log={-1,-1};
+    IosUdp log={-1};
     if(logOnly) {
         while(!__atomic_load_n(&session.stop,__ATOMIC_ACQUIRE)) {
             pumpLog(log);
@@ -134,7 +141,7 @@ void* worker(void* logOnly) {
         return nullptr;
     }
 #endif
-    IosUdp io = {-1,-1};
+    IosUdp io = {-1};
 #ifdef WII_LOCAL
     unsigned loops=0, last=0;
 #endif
@@ -196,8 +203,19 @@ Transport* startUdp(Endpoint server, unsigned short port) {
 // At boot, before any thread of ours: the datagram buffer takes the answer.
 void bootNet() {
 #ifndef WII_LOCAL
-    startNet(path,(unsigned*)payload);
+    openDevice();
+    started=startNet(device,(unsigned*)payload);
 #endif
+}
+// "Check Wii internet. IISSLL0T AAAAAAAA": the IOS, the two starts, the step and its answer.
+const char* netTrouble() {
+    static char text[]="Check Wii internet. 00000000 00000000";
+    unsigned v[2]={runningIos()<<24|started<<8|step,unsigned(answer)};
+    for(unsigned i=0;i<16;++i) {
+        const unsigned d=v[i/8]>>(28-i%8*4)&15;
+        text[20+i+i/8]=char(d+(d<10?'0':'A'-10));
+    }
+    return text;
 }
 void startOfflineLog() {
     if(active) return;

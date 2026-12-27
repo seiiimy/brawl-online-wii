@@ -3179,10 +3179,10 @@ index 000000000..640972090
 +}
 diff --git a/game-code/PPOnline/include/wii/net_start.h b/game-code/PPOnline/include/wii/net_start.h
 new file mode 100644
-index 000000000..ff75d9a0f
+index 000000000..15c9215e2
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/net_start.h
-@@ -0,0 +1,59 @@
+@@ -0,0 +1,61 @@
 +#pragma once
 +// Brings the console's network up. A program that opens /dev/net/ip/top itself must first start WiiConnect24's
 +// socket (kd/request 6) and then the socket layer (ip/top 31), and wait for an address: seconds on Wi-Fi. Brawl's
@@ -3193,27 +3193,31 @@ index 000000000..ff75d9a0f
 +// loading: Game 16 started the network from the online threads as the main menu loaded, and on a Wii with Brawl on
 +// USB the disc command in flight never ended ("BO USB D", 2026-12-27). Peak+ starts it at this same moment and
 +// measured it on a real Wii (RJW34/peak-plus, online/wii/update.cpp): about 4 s, then up to 6 s for an address.
-+// There the start crashed the game on IOS 58 and worked on IOS 56, so it is made on IOS 56 and on a cIOS
-+// (Project+ asks for 249, base 56) only.
++// There the start crashed the game on IOS 58 and worked on IOS 56, so it is not made on 57 to 59. What the game
++// sees at 0x80003140 may be the IOS Brawl asks for (36) and not the cIOS it runs on (249): loaders write it there.
++//
++// Also from Peak+'s Wii, where Dolphin is more lenient: a UDP send with the non-blocking flag is refused (-63), and
++// IOS is given its structures whole (bind 36 bytes, sendto 40), as libogc does.
 +#include <OS/OSThread.h>
 +#include <IPC/ipcclt.h>
 +namespace wii {
 +#ifndef WII_HOST_TEST
 +inline unsigned runningIos() { return *(const volatile unsigned*)0x80003140>>16; }
 +#endif
-+inline bool startsNet() { return runningIos()==56 || runningIos()>=200; }
-+enum { NetHostId=16,NetTenth=6075000 };
++inline bool startsNet() { return runningIos()-57>2; }
++enum { NetHostId=16,NetTenth=6075000,BindBytes=36,SendBytes=40 };
++// An IPv4 answer of IOS's lookup (0x460 bytes): its family and length, then the address at 0x110.
++inline unsigned resolved(int rc,const unsigned* dns) { return rc>=0 && dns[2]==0x00020004?dns[0x110/4]:0; }
 +inline bool hasAddress(int top) {
 +    const unsigned ip=IOS_Ioctl(top,NetHostId,nullptr,0,nullptr,0);
 +    return ip && ip<0xe0000000u;                         // (an error is above it)
 +}
-+// The handle stays open: it holds the started layer. `reply`: 32 bytes on cache lines of their own.
-+inline void startNet(const char* top,unsigned* reply) {
++// `held`: /dev/net/ip/top, never closed, as it holds the started layer. `reply`: 32 bytes on cache lines of their
++// own. Returns what the two starts answered, a byte each, for the screen.
++inline unsigned startNet(int held,unsigned* reply) {
 +    enum { SocketStart=6,LayerStart=31,Busy=-29 };
 +    alignas(32) static char kd[32]="/dev/net/kd/request";
-+    if(!startsNet()) return;
-+    const int held=IOS_Open(top,IPC_OPEN_NONE);
-+    if(held<0) return;
++    if(!startsNet() || held<0) return 0xeeee;
 +    int rc=Busy;
 +    for(unsigned n=0;rc==Busy && n<30;++n) {
 +        if(n) OSSleepTicks(NetTenth);
@@ -3227,18 +3231,16 @@ index 000000000..ff75d9a0f
 +        }
 +    }
 +    // Any other answer goes on (-15: it runs already).
-+    if(IOS_Ioctl(held,LayerStart,nullptr,0,nullptr,0)) return;
-+    for(unsigned n=0;n<100 && !hasAddress(held);++n) OSSleepTicks(NetTenth);
++    const int layer=IOS_Ioctl(held,LayerStart,nullptr,0,nullptr,0);
++    for(unsigned n=0;!layer && n<100 && !hasAddress(held);++n) OSSleepTicks(NetTenth);
++    return (rc&255)<<8|(layer&255);
 +}
 +// A worker's wait for the address, when the boot went on without one: only asks. Ends at `*word`==`quit` or 30 s.
-+inline bool waitNet(const char* top,const unsigned* word,unsigned quit) {
++inline bool waitNet(int fd,const unsigned* word,unsigned quit) {
 +    if(!startsNet()) return true;
-+    const int fd=IOS_Open(top,IPC_OPEN_NONE);
-+    if(fd<0) return false;
 +    bool ok=false;
 +    for(unsigned n=0;n<300 && __atomic_load_n(word,__ATOMIC_ACQUIRE)!=quit && !(ok=hasAddress(fd));++n)
 +        OSSleepTicks(NetTenth);
-+    IOS_Close(fd);
 +    return ok;
 +}
 +}
@@ -9207,16 +9209,17 @@ index 000000000..969c5411c
 +#endif
 diff --git a/game-code/PPOnline/source/wii/diagnostics.cpp b/game-code/PPOnline/source/wii/diagnostics.cpp
 new file mode 100644
-index 000000000..98f4788a7
+index 000000000..ae9963643
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/diagnostics.cpp
-@@ -0,0 +1,168 @@
+@@ -0,0 +1,169 @@
 +#ifdef WII_PLAYER
 +#include <revolution/types.h>
 +#include <OS/OSThread.h>
 +#include <OS/OSContext.h>
 +#include <OS/OSError.h>
 +#include <IPC/ipcclt.h>
++#include "wii/net_start.h"
 +#include <string.h>
 +#include "online.h"
 +#ifdef WII_ROLLBACK
@@ -9232,7 +9235,7 @@ index 000000000..98f4788a7
 +    "\r\nContent-Length: 80\r\nConnection: close\r\n\r\n";
 +// The answer is only looked at for its status ("HTTP/1.1 204"): its first 32 bytes are read (was 512).
 +alignas(32) unsigned char packet[320],response[32],stack[6144];
-+alignas(32) unsigned arg[8],dns[0x460/4],addr[8];
++alignas(32) unsigned arg[16],dns[0x460/4],addr[8];
 +alignas(32) IPCIOVector vec[4];
 +alignas(32) OSThread thread;
 +struct Record {
@@ -9247,12 +9250,12 @@ index 000000000..98f4788a7
 +
 +bool post(int dev,int fd) {
 +    arg[0]=fd; arg[1]=1; arg[2]=0x08020050; arg[3]=dns[0x110/4];
-+    if(IOS_Ioctl(dev,4,arg,16,nullptr,0)) return false;
++    if(IOS_Ioctl(dev,4,arg,BindBytes,nullptr,0)) return false;
 +    memcpy(packet,prefix,sizeof(prefix)-1);
 +    memcpy(packet+sizeof(prefix)-1,&event,sizeof(event));
 +    unsigned len=sizeof(prefix)-1+sizeof(event);
 +    arg[0]=fd; arg[1]=arg[2]=arg[3]=arg[4]=0;
-+    vec[0]={packet,len}; vec[1]={arg,20};
++    vec[0]={packet,len}; vec[1]={arg,SendBytes};
 +    if(IOS_Ioctlv(dev,13,2,0,vec)!=int(len)) return false;
 +    arg[0]=fd; arg[1]=0;
 +    vec[0]={arg,8}; vec[1]={response,sizeof(response)}; vec[2]={addr,8};
@@ -9262,7 +9265,7 @@ index 000000000..98f4788a7
 +    int dev=IOS_Open(path,IPC_OPEN_NONE);
 +    if(dev<0) return false;
 +    bool ok=false;
-+    if(!IOS_Ioctl(dev,17,host,sizeof(host),dns,sizeof(dns)) && dns[0x340/4]) {
++    if(resolved(IOS_Ioctl(dev,17,host,sizeof(REPORT_HOST),dns,sizeof(dns)),dns)) {
 +        arg[0]=2; arg[1]=1; arg[2]=0;
 +        int fd=IOS_Ioctl(dev,15,arg,12,nullptr,0);
 +        if(fd>=0) {
@@ -9381,10 +9384,10 @@ index 000000000..98f4788a7
 +#endif
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
-index 000000000..3df3cf3ba
+index 000000000..d2ec3237d
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/dwc_udp.cpp
-@@ -0,0 +1,222 @@
+@@ -0,0 +1,240 @@
 +#include "wii/udp.h"
 +#include "wii/suggest.h"
 +#include "wii/net_start.h"
@@ -9403,28 +9406,35 @@ index 000000000..3df3cf3ba
 +enum { Bind=2,Close=3,Recv=12,Send=13,Socket=15,Nonblocking=4 };
 +alignas(32) char path[32]="/dev/net/ip/top";
 +alignas(32) IPCIOVector vec[4];
-+alignas(32) unsigned arg[8];
++alignas(32) unsigned arg[16];
 +alignas(32) unsigned addr[8];
 +alignas(32) unsigned char payload[1504];
++// One handle for good: closing one might take the started network with it.
++int device=-1;
++bool openDevice() { return device>=0 || (device=IOS_Open(path,IPC_OPEN_NONE))>=0; }
++// For the screen when it fails: what the starts answered, the last step (1 device, 2 address, 3 lookup, 4 socket,
++// 5 bind), and IOS's answer there.
++unsigned started,step;
++int answer;
 +struct IosUdp {
-+    int device,fd;
++    int fd;
 +    bool bindPort(unsigned short port) {
-+        device=IOS_Open(path,IPC_OPEN_NONE);
-+        if(device<0) { OSReport("[BO-Wii] net open %d\n",device); return false; }
++        step=4;
++        if(!openDevice()) return false;
 +        arg[0]=2; arg[1]=2; arg[2]=0;
-+        fd=IOS_Ioctl(device,Socket,arg,12,nullptr,0);
-+        if(fd<0) { OSReport("[BO-Wii] socket %d\n",fd); return false; }
++        fd=answer=IOS_Ioctl(device,Socket,arg,12,nullptr,0);
++        if(fd<0) return false;
++        step=5;
 +        arg[0]=fd; arg[1]=1; arg[2]=0x08020000|port; arg[3]=0;
-+        int rc=IOS_Ioctl(device,Bind,arg,16,nullptr,0);
-+        OSReport("[BO-Wii] UDP bind result=%d port=%u\n",rc,unsigned(port));
-+        return rc==0;
++        answer=IOS_Ioctl(device,Bind,arg,BindBytes,nullptr,0);
++        return answer>=0;
 +    }
 +    int write(Endpoint to,const void* bytes,unsigned n) {
 +        if(n>MaxUdp) return -1;
 +        for(unsigned i=0;i<n;++i) payload[i]=((const unsigned char*)bytes)[i];
-+        arg[0]=fd; arg[1]=Nonblocking; arg[2]=1;
++        arg[0]=fd; arg[1]=0; arg[2]=1;
 +        arg[3]=0x08020000|to.port; arg[4]=to.ip;
-+        vec[0]={payload,n}; vec[1]={arg,20};
++        vec[0]={payload,n}; vec[1]={arg,SendBytes};
 +        return IOS_Ioctlv(device,Send,2,0,vec);
 +    }
 +    int read(Endpoint& from,void* bytes,unsigned n) {
@@ -9441,7 +9451,6 @@ index 000000000..3df3cf3ba
 +    }
 +    void closePort() {
 +        if(fd>=0) { arg[0]=fd; IOS_Ioctl(device,Close,arg,4,nullptr,0); fd=-1; }
-+        if(device>=0) { IOS_Close(device); device=-1; }
 +    }
 +};
 +// The network worker's stack: 1,320 bytes was its deepest in a bench set with input suggestions (e64b-r40-sg1,
@@ -9473,14 +9482,15 @@ index 000000000..3df3cf3ba
 +    // No datagram is on its way yet: the worker's own buffer takes the answers.
 +    static_assert(sizeof payload>=0x460,"DNS answer");
 +    unsigned* const dns=(unsigned*)payload;
-+    if(!waitNet(path,&session.stop,1)) return false;
-+    int device=IOS_Open(path,IPC_OPEN_NONE);
-+    if(device<0) return false;
-+    int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,0x460);
++    step=1;
++    if(!openDevice()) return false;
++    step=2;
++    if(!waitNet(device,&session.stop,1)) return false;
++    step=3;
++    answer=IOS_Ioctl(device,17,officialHost,sizeof("mm.brawlonline.net"),dns,0x460);
 +    unsigned local=IOS_Ioctl(device,16,nullptr,0,nullptr,0);
-+    IOS_Close(device);
-+    if(rc || !local || local>=0xe0000000u || !dns[0x340/4]) return false;
-+    server={dns[0x110/4],43113};
++    if(!local || local>=0xe0000000u) return false;
++    server={resolved(answer,dns),43113};
 +    if(!server.valid() || server.ip>>24==127) return false;
 +    char* p=localAddress;
 +    for(int shift=24;shift>=0;shift-=8) {
@@ -9507,7 +9517,7 @@ index 000000000..3df3cf3ba
 +#endif
 +void* worker(void* logOnly) {
 +#ifndef WII_STAGING
-+    IosUdp log={-1,-1};
++    IosUdp log={-1};
 +    if(logOnly) {
 +        while(!__atomic_load_n(&session.stop,__ATOMIC_ACQUIRE)) {
 +            pumpLog(log);
@@ -9521,7 +9531,7 @@ index 000000000..3df3cf3ba
 +        return nullptr;
 +    }
 +#endif
-+    IosUdp io = {-1,-1};
++    IosUdp io = {-1};
 +#ifdef WII_LOCAL
 +    unsigned loops=0, last=0;
 +#endif
@@ -9583,8 +9593,19 @@ index 000000000..3df3cf3ba
 +// At boot, before any thread of ours: the datagram buffer takes the answer.
 +void bootNet() {
 +#ifndef WII_LOCAL
-+    startNet(path,(unsigned*)payload);
++    openDevice();
++    started=startNet(device,(unsigned*)payload);
 +#endif
++}
++// "Check Wii internet. IISSLL0T AAAAAAAA": the IOS, the two starts, the step and its answer.
++const char* netTrouble() {
++    static char text[]="Check Wii internet. 00000000 00000000";
++    unsigned v[2]={runningIos()<<24|started<<8|step,unsigned(answer)};
++    for(unsigned i=0;i<16;++i) {
++        const unsigned d=v[i/8]>>(28-i%8*4)&15;
++        text[20+i+i/8]=char(d+(d<10?'0':'A'-10));
++    }
++    return text;
 +}
 +void startOfflineLog() {
 +    if(active) return;
@@ -12975,10 +12996,10 @@ index 000000000..6c8b7f2eb
 +}
 diff --git a/game-code/PPOnline/source/wii/mmlink.cpp b/game-code/PPOnline/source/wii/mmlink.cpp
 new file mode 100644
-index 000000000..24af0ad7e
+index 000000000..d320d3960
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mmlink.cpp
-@@ -0,0 +1,230 @@
+@@ -0,0 +1,228 @@
 +#ifdef WII_PLAYER
 +#include "wii/mmlink.h"
 +#include "wii/enet_context.h"
@@ -13004,7 +13025,7 @@ index 000000000..24af0ad7e
 +alignas(32) unsigned dns[0x460/4];
 +#endif
 +alignas(32) IPCIOVector vec[4];
-+alignas(32) unsigned arg[8];
++alignas(32) unsigned arg[16];
 +alignas(32) unsigned addr[8];
 +alignas(32) unsigned char datagram[1504];
 +alignas(32) unsigned char stack[8192];
@@ -13041,8 +13062,8 @@ index 000000000..24af0ad7e
 +        if(v[i].dataLength>1472-n) return -1;
 +        for(unsigned k=0;k<v[i].dataLength;++k) datagram[n++]=((const unsigned char*)v[i].data)[k];
 +    }
-+    arg[0]=fd; arg[1]=Nonblocking; arg[2]=1; arg[3]=0x08020000|port; arg[4]=ip;
-+    vec[0]={datagram,n}; vec[1]={arg,20};
++    arg[0]=fd; arg[1]=0; arg[2]=1; arg[3]=0x08020000|port; arg[4]=ip;
++    vec[0]={datagram,n}; vec[1]={arg,SendBytes};
 +    // A full or unroutable moment is a lost datagram: ENet sends it again.
 +    IOS_Ioctlv(device,Send,2,0,vec);
 +    return int(n);
@@ -13062,19 +13083,17 @@ index 000000000..24af0ad7e
 +EnetContext context={pool,sizeof(pool),0,0,false,sendTo,receiveFrom};
 +void closeSocket() {
 +    if(fd>=0) { arg[0]=fd; IOS_Ioctl(device,CloseSocket,arg,4,nullptr,0); fd=-1; }
-+    if(device>=0) { IOS_Close(device); device=-1; }
++    // (the device stays open: closing it might take the started network with it)
 +}
 +bool openSocket() {
++    if(device<0 && (device=IOS_Open(path,IPC_OPEN_NONE))<0) return false;
 +#ifndef WII_LOCAL
-+    if(!waitNet(path,&command,Shut)) return false;
++    if(!waitNet(device,&command,Shut)) return false;
 +#endif
-+    device=IOS_Open(path,IPC_OPEN_NONE);
-+    if(device<0) return false;
 +#ifdef WII_LOCAL
 +    server=0x7f000001;
 +#else
-+    if(IOS_Ioctl(device,Resolve,host,sizeof(host),dns,sizeof(dns)) || !dns[0x340/4]) return false;
-+    server=dns[0x110/4];
++    server=resolved(IOS_Ioctl(device,Resolve,host,sizeof("mm.brawlonline.net"),dns,sizeof(dns)),dns);
 +    if(!server || server>=0xe0000000u || server>>24==127) return false;
 +#endif
 +    arg[0]=2; arg[1]=2; arg[2]=0;
@@ -13082,7 +13101,7 @@ index 000000000..24af0ad7e
 +    if(fd<0) return false;
 +    // Not the match's port (43323). IOS gives no port back for 0, and ENet only compares it.
 +    arg[0]=fd; arg[1]=1; arg[2]=0x08020000|43324; arg[3]=0;
-+    return IOS_Ioctl(device,Bind,arg,16,nullptr,0)==0;
++    return IOS_Ioctl(device,Bind,arg,BindBytes,nullptr,0)>=0;
 +}
 +void drop(Link64 next) {
 +    if(enet) enet_host_destroy(enet);         // the pool goes with it, a held message too
@@ -14157,10 +14176,10 @@ index 000000000..0a244e96c
 +#endif
 diff --git a/game-code/PPOnline/source/wii/player.cpp b/game-code/PPOnline/source/wii/player.cpp
 new file mode 100644
-index 000000000..597267e86
+index 000000000..4f6efdbe6
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/player.cpp
-@@ -0,0 +1,108 @@
+@@ -0,0 +1,109 @@
 +#ifndef WII_STAGING
 +#include "wii/player.h"
 +#include "wii/menu.h"
@@ -14207,6 +14226,7 @@ index 000000000..597267e86
 +}
 +}
 +Transport* startPlayerUdp(char* endpoint);
++const char* netTrouble();
 +void playerTick(unsigned ms) {
 +    if(!tried && Online::inScene("muMenuMain")) {
 +        tried=true;
@@ -14238,7 +14258,7 @@ index 000000000..597267e86
 +        if(!stopUdp()) return;
 +        socket=nullptr;
 +        retryAt=ms+30000;
-+        menu.loginNotice="Check Wii internet. Retrying in 30 seconds.";
++        menu.loginNotice=netTrouble();
 +    }
 +    if(!socket) {
 +        if(retryAt && int(ms-retryAt)<0) return;
@@ -29474,10 +29494,10 @@ index 000000000..f52e22f3a
 +    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
 diff --git a/game-code/PPOnline/tests/test_wii_net_start.py b/game-code/PPOnline/tests/test_wii_net_start.py
 new file mode 100644
-index 000000000..6488d4cb1
+index 000000000..f20f23465
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_net_start.py
-@@ -0,0 +1,51 @@
+@@ -0,0 +1,55 @@
 +"""The network start (include/wii/net_start.h) against a console that has no address until both services are started.
 +Runs on a PC with g++ in PATH: python tests/test_wii_net_start.py"""
 +import subprocess,tempfile
@@ -29488,6 +29508,7 @@ index 000000000..6488d4cb1
 +#include <cstring>
 +#include <cstdio>
 +#include <cstdlib>
++#include <initializer_list>
 +enum { IPC_OPEN_NONE=0 };
 +static int busy,refuse,wait,sleeps,sockets,layers,opens,closes; static bool dead,running; static unsigned addr,stopWord,stopAt;
 +int IOS_Open(const char* p,int) { ++opens; return strcmp(p,"/dev/net/kd/request")?3:4; }
@@ -29501,26 +29522,29 @@ index 000000000..6488d4cb1
 +#define WII_HOST_TEST
 +namespace wii { unsigned ios=249; unsigned runningIos() { return ios; } }
 +#include "net_start.h"
-+alignas(32) unsigned reply[8];
++alignas(32) unsigned reply[8]; unsigned trace;
 +const char top[]="/dev/net/ip/top";
 +#define OK(x) do { if(!(x)) { printf("FAIL line %d: %s\n",__LINE__,#x); exit(1); } } while(0)
 +void boot(int b,int r,int w,unsigned a,bool d=false,bool up=false) {
 +    busy=b; refuse=r; wait=w; addr=a; dead=d; running=up; stopAt=stopWord=0; sleeps=sockets=layers=opens=closes=0;
-+    wii::startNet(top,reply);
++    trace=wii::startNet(IOS_Open(top,0),reply);
 +}
-+bool ask() { const int o=opens-closes; const bool ok=wii::waitNet(top,&stopWord,1); OK(opens-closes==o); return ok; }
++bool ask() { const int o=opens; const bool ok=wii::waitNet(3,&stopWord,1); OK(opens==o); return ok; }
 +int main() {
-+    boot(0,0,0,0xc0a80105); OK(sockets==1 && layers==1 && !sleeps && opens==closes+1); // 192.168.x is negative as an int
++    boot(0,0,0,0xc0a80105); OK(sockets==1 && layers==1 && !sleeps && opens==closes+1 && !trace); // 192.168.x is negative as an int
 +    OK(ask() && sockets==1 && layers==1);                       // a thread only asks
 +    boot(0,0,40,0x0a000005); OK(sleeps==40 && ask());           // slow Wi-Fi, still in the boot
 +    boot(0,0,150,0x0a000005); OK(sleeps==100 && ask() && sleeps==150 && layers==1); // slower: the thread waits on
 +    boot(5,0,0,0xc0a80105); OK(sockets==6 && layers==1);        // busy, then free
 +    boot(99,0,0,0xc0a80105); OK(sockets==30 && layers==1);      // always busy: bounded
 +    boot(0,0,0,0xc0a80105,false,true); OK(layers==1 && ask());  // WiiConnect24 already up
-+    boot(0,1,0,0xc0a80105); OK(!sleeps && !ask() && sleeps==300);  // refused: the boot goes on at once
++    boot(0,1,0,0xc0a80105); OK(!sleeps && trace==0xfb && !ask() && sleeps==300);  // refused: the boot goes on at once
 +    boot(0,0,0,0xfffffff0); OK(sleeps==100 && !ask());          // an error is no address
 +    boot(0,0,0,0,true); OK(sleeps==100); stopAt=107; OK(!ask() && sleeps==107);    // no network, told to stop
-+    wii::ios=58; boot(0,0,0,0xc0a80105); OK(!opens && ask() && !opens);
++    for(unsigned i:{36,56,249}) { wii::ios=i; boot(0,0,0,0xc0a80105); OK(layers==1); }
++    for(unsigned i:{57,58,59}) { wii::ios=i; boot(0,0,0,0xc0a80105); OK(!sockets && !layers && trace==0xeeee && ask()); }
++    unsigned dns[0x460/4]={0,0,0x00020004}; dns[0x110/4]=0x01020304;
++    OK(wii::resolved(0,dns)==0x01020304 && !wii::resolved(-305,dns)); dns[2]=0; OK(!wii::resolved(0,dns));
 +    puts("PASS: network start");
 +}
 +'''

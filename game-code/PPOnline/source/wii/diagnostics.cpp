@@ -4,6 +4,7 @@
 #include <OS/OSContext.h>
 #include <OS/OSError.h>
 #include <IPC/ipcclt.h>
+#include "wii/net_start.h"
 #include <string.h>
 #include "online.h"
 #ifdef WII_ROLLBACK
@@ -19,7 +20,7 @@ constexpr char prefix[]="POST /v1/game-report HTTP/1.1\r\nHost: " REPORT_HOST
     "\r\nContent-Length: 80\r\nConnection: close\r\n\r\n";
 // The answer is only looked at for its status ("HTTP/1.1 204"): its first 32 bytes are read (was 512).
 alignas(32) unsigned char packet[320],response[32],stack[6144];
-alignas(32) unsigned arg[8],dns[0x460/4],addr[8];
+alignas(32) unsigned arg[16],dns[0x460/4],addr[8];
 alignas(32) IPCIOVector vec[4];
 alignas(32) OSThread thread;
 struct Record {
@@ -34,12 +35,12 @@ unsigned complete;
 
 bool post(int dev,int fd) {
     arg[0]=fd; arg[1]=1; arg[2]=0x08020050; arg[3]=dns[0x110/4];
-    if(IOS_Ioctl(dev,4,arg,16,nullptr,0)) return false;
+    if(IOS_Ioctl(dev,4,arg,BindBytes,nullptr,0)) return false;
     memcpy(packet,prefix,sizeof(prefix)-1);
     memcpy(packet+sizeof(prefix)-1,&event,sizeof(event));
     unsigned len=sizeof(prefix)-1+sizeof(event);
     arg[0]=fd; arg[1]=arg[2]=arg[3]=arg[4]=0;
-    vec[0]={packet,len}; vec[1]={arg,20};
+    vec[0]={packet,len}; vec[1]={arg,SendBytes};
     if(IOS_Ioctlv(dev,13,2,0,vec)!=int(len)) return false;
     arg[0]=fd; arg[1]=0;
     vec[0]={arg,8}; vec[1]={response,sizeof(response)}; vec[2]={addr,8};
@@ -49,7 +50,7 @@ bool sendRecord() {
     int dev=IOS_Open(path,IPC_OPEN_NONE);
     if(dev<0) return false;
     bool ok=false;
-    if(!IOS_Ioctl(dev,17,host,sizeof(host),dns,sizeof(dns)) && dns[0x340/4]) {
+    if(resolved(IOS_Ioctl(dev,17,host,sizeof(REPORT_HOST),dns,sizeof(dns)),dns)) {
         arg[0]=2; arg[1]=1; arg[2]=0;
         int fd=IOS_Ioctl(dev,15,arg,12,nullptr,0);
         if(fd>=0) {
