@@ -86,7 +86,7 @@ static bool resolvePlayer(Endpoint& server) {
     // No datagram is on its way yet: the worker's own buffer takes the answers.
     static_assert(sizeof payload>=0x460,"DNS answer");
     unsigned* const dns=(unsigned*)payload;
-    if(!startNet(path,dns,&session.stop,1)) return false;
+    if(!waitNet(path,&session.stop,1)) return false;
     int device=IOS_Open(path,IPC_OPEN_NONE);
     if(device<0) return false;
     int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,0x460);
@@ -193,6 +193,12 @@ Transport* startUdp(Endpoint server, unsigned short port) {
 }
 #endif
 #ifndef WII_STAGING
+// At boot, before any thread of ours: the datagram buffer takes the answer.
+void bootNet() {
+#ifndef WII_LOCAL
+    startNet(path,(unsigned*)payload);
+#endif
+}
 void startOfflineLog() {
     if(active) return;
     session.stop=0;

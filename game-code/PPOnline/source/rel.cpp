@@ -160,6 +160,10 @@ namespace RelStubs {
     static Api s_wrapped;
 }
 
+#ifdef WII_PLAYER
+namespace wii { void bootNet(); }
+#endif
+
 namespace Syringe {
     const PluginMeta META = {
         "PPOnline",
@@ -182,6 +186,9 @@ namespace Syringe {
         for (PFN_voidfunc* ctor = _ctors; *ctor; ctor++) {
             (*ctor)();
         }
+#ifdef WII_PLAYER
+        wii::bootNet();
+#endif
         RelStubs::s_api = api;
         Online::install((CoreApi*)&RelStubs::s_wrapped);
         api->moduleLoadEventSubscribe(RelStubs::onModuleLoaded);

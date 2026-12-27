@@ -1495,6 +1495,9 @@ namespace OnlineMatch {
     {
         static unsigned since;
         alignas(32) static u8 pad[96];   // WPADStatus: buttons, +0x28 what is plugged in, +0x29 error, +0x2A Classic buttons
+        // Not before the main menu: until then the boot is Brawl's own.
+        static bool seen;
+        if (!seen && !(seen = Online::inScene("muMenuMain"))) return;
         banHomeMenu(true);
         bool held = false;
         for (int i = 0; i < 4 && !Online::inScene("scMelee"); i++) {

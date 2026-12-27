@@ -3179,55 +3179,67 @@ index 000000000..640972090
 +}
 diff --git a/game-code/PPOnline/include/wii/net_start.h b/game-code/PPOnline/include/wii/net_start.h
 new file mode 100644
-index 000000000..f02cfabdb
+index 000000000..ff75d9a0f
 --- /dev/null
 +++ b/game-code/PPOnline/include/wii/net_start.h
-@@ -0,0 +1,47 @@
+@@ -0,0 +1,59 @@
 +#pragma once
-+// Brings the console's network up before the first lookup or socket.
++// Brings the console's network up. A program that opens /dev/net/ip/top itself must first start WiiConnect24's
++// socket (kd/request 6) and then the socket layer (ip/top 31), and wait for an address: seconds on Wi-Fi. Brawl's
++// own online menu does it, but we never go through it. Dolphin answers without any of this, so only a real Wii
++// shows it missing.
 +//
-+// A program that opens /dev/net/ip/top itself must first start WiiConnect24's socket (kd/request 6) and then
-+// the socket layer (ip/top 31), and wait for an address: seconds on Wi-Fi. Brawl's own online menu does it, but
-+// we never go through it. Dolphin answers without any of this, so only a real Wii shows it missing.
-+// The order is the one Peak+ measured on a real Wii (RJW34/peak-plus, online/ppw_net_wii.c): about 4 s for the
-+// first start, then up to 6 s until there is an address. There, on IOS 58, the answer to the second start stopped
-+// the game (it runs on IOS 56). So it is started on IOS 56 and on a cIOS (Project+ asks for 249, base 56);
-+// on any other nothing is started here and the lookup goes on as it did before.
++// startNet runs once, as the plugin is loaded at boot, and holds the boot. It must not run beside the game's
++// loading: Game 16 started the network from the online threads as the main menu loaded, and on a Wii with Brawl on
++// USB the disc command in flight never ended ("BO USB D", 2026-12-27). Peak+ starts it at this same moment and
++// measured it on a real Wii (RJW34/peak-plus, online/wii/update.cpp): about 4 s, then up to 6 s for an address.
++// There the start crashed the game on IOS 58 and worked on IOS 56, so it is made on IOS 56 and on a cIOS
++// (Project+ asks for 249, base 56) only.
 +#include <OS/OSThread.h>
 +#include <IPC/ipcclt.h>
 +namespace wii {
-+// Blocks its thread (a worker's, never the game's) until there is an address, `*word` is `quit`, or about 30 s
-+// passed. `reply` is 32 bytes on cache lines of their own. The handle stays open: it holds the started layer.
 +#ifndef WII_HOST_TEST
 +inline unsigned runningIos() { return *(const volatile unsigned*)0x80003140>>16; }
 +#endif
-+inline bool startNet(const char* top,unsigned* reply,const unsigned* word,unsigned quit) {
-+    enum { SocketStart=6,HostId=16,LayerStart=31,Busy=-29 };
++inline bool startsNet() { return runningIos()==56 || runningIos()>=200; }
++enum { NetHostId=16,NetTenth=6075000 };
++inline bool hasAddress(int top) {
++    const unsigned ip=IOS_Ioctl(top,NetHostId,nullptr,0,nullptr,0);
++    return ip && ip<0xe0000000u;                         // (an error is above it)
++}
++// The handle stays open: it holds the started layer. `reply`: 32 bytes on cache lines of their own.
++inline void startNet(const char* top,unsigned* reply) {
++    enum { SocketStart=6,LayerStart=31,Busy=-29 };
 +    alignas(32) static char kd[32]="/dev/net/kd/request";
-+    static int held=-1;
-+    static bool started;
-+    if(runningIos()!=56 && runningIos()<200) return true;
-+    if(held<0 && (held=IOS_Open(top,IPC_OPEN_NONE))<0) return false;
-+    for(unsigned n=0;n<300 && __atomic_load_n(word,__ATOMIC_ACQUIRE)!=quit;++n) {
-+        if(!started) {
-+            const int fd=IOS_Open(kd,IPC_OPEN_NONE);
-+            int rc=fd;
-+            if(fd>=0) {
-+                reply[0]=0;
-+                rc=IOS_Ioctl(fd,SocketStart,nullptr,0,reply,32);
-+                IOS_Close(fd);
-+                if(!rc) rc=int(reply[0]);
-+            }
-+            // Any other answer (-15: it runs already) goes on. A refused layer is asked for again.
-+            if(rc!=Busy) started=IOS_Ioctl(held,LayerStart,nullptr,0,nullptr,0)==0;
++    if(!startsNet()) return;
++    const int held=IOS_Open(top,IPC_OPEN_NONE);
++    if(held<0) return;
++    int rc=Busy;
++    for(unsigned n=0;rc==Busy && n<30;++n) {
++        if(n) OSSleepTicks(NetTenth);
++        const int fd=IOS_Open(kd,IPC_OPEN_NONE);
++        rc=fd;
++        if(fd>=0) {
++            reply[0]=0;
++            rc=IOS_Ioctl(fd,SocketStart,nullptr,0,reply,32);
++            IOS_Close(fd);
++            if(!rc) rc=int(reply[0]);
 +        }
-+        if(started) {
-+            const unsigned ip=IOS_Ioctl(held,HostId,nullptr,0,nullptr,0);
-+            if(ip && ip<0xe0000000u) return true;            // (an error is above it)
-+        }
-+        OSSleepTicks(6075000);
 +    }
-+    return false;
++    // Any other answer goes on (-15: it runs already).
++    if(IOS_Ioctl(held,LayerStart,nullptr,0,nullptr,0)) return;
++    for(unsigned n=0;n<100 && !hasAddress(held);++n) OSSleepTicks(NetTenth);
++}
++// A worker's wait for the address, when the boot went on without one: only asks. Ends at `*word`==`quit` or 30 s.
++inline bool waitNet(const char* top,const unsigned* word,unsigned quit) {
++    if(!startsNet()) return true;
++    const int fd=IOS_Open(top,IPC_OPEN_NONE);
++    if(fd<0) return false;
++    bool ok=false;
++    for(unsigned n=0;n<300 && __atomic_load_n(word,__ATOMIC_ACQUIRE)!=quit && !(ok=hasAddress(fd));++n)
++        OSSleepTicks(NetTenth);
++    IOS_Close(fd);
++    return ok;
 +}
 +}
 diff --git a/game-code/PPOnline/include/wii/play.h b/game-code/PPOnline/include/wii/play.h
@@ -5968,7 +5980,7 @@ index 25eaee1c2..29b092cf2 100644
      static const int ONLINE = 2;           // muProcTop's buttons: VERSUS, SOLO, ONLINE, VAULT, OPTIONS, DATA
      static const u16 MARK = 0x0ABC;        // the label's first texel once ours (RGB5A3: alpha 0)
 diff --git a/game-code/PPOnline/source/online_match.cpp b/game-code/PPOnline/source/online_match.cpp
-index 0c6ef9177..7fedcbb02 100644
+index 0c6ef9177..ac92e63ee 100644
 --- a/game-code/PPOnline/source/online_match.cpp
 +++ b/game-code/PPOnline/source/online_match.cpp
 @@ -50,9 +50,17 @@ extern "C" {
@@ -6175,7 +6187,7 @@ index 0c6ef9177..7fedcbb02 100644
              const PPOM::SessionPlayer& rp = se.players[p];
              if (clock) {
                  // Only this match's entries: an entry an earlier match freed (id -1) keeps its
-@@ -1329,17 +1480,41 @@ namespace OnlineMatch {
+@@ -1329,17 +1480,44 @@ namespace OnlineMatch {
          Online::setRumblePorts(false, 0, 0);
          if (s_inMatch) {
              *(volatile u32*)PPLUS_PAUSE_OFF = 0;
@@ -6194,6 +6206,9 @@ index 0c6ef9177..7fedcbb02 100644
 +    {
 +        static unsigned since;
 +        alignas(32) static u8 pad[96];   // WPADStatus: buttons, +0x28 what is plugged in, +0x29 error, +0x2A Classic buttons
++        // Not before the main menu: until then the boot is Brawl's own.
++        static bool seen;
++        if (!seen && !(seen = Online::inScene("muMenuMain"))) return;
 +        banHomeMenu(true);
 +        bool held = false;
 +        for (int i = 0; i < 4 && !Online::inScene("scMelee"); i++) {
@@ -6217,7 +6232,7 @@ index 0c6ef9177..7fedcbb02 100644
      // Pokemon Stadium 2 without its transformations on Brawl Minus (bug report #1049), when the
      // rules have its hazards off (`hazardStages`: Minus's Ranked and 2v2 lists). Minus has no
      // hazard switch: it plays the disc's stage module (st_stadium.rel), which never reads the
-@@ -1370,6 +1545,63 @@ namespace OnlineMatch {
+@@ -1370,6 +1548,63 @@ namespace OnlineMatch {
          *(float*)(stage + NEXT_CHANGE + EVENT_LEFT) = 0.0f;
      }
  
@@ -6281,7 +6296,7 @@ index 0c6ef9177..7fedcbb02 100644
      // In a match (scMelee), every frame, also in resimulated frames: nothing here may depend on
      // anything that differs between the machines while the match runs under rollback. LOCAL's
      // `disconnected` only changes once Dolphin has ended the rollback session.
-@@ -1379,6 +1611,24 @@ namespace OnlineMatch {
+@@ -1379,6 +1614,24 @@ namespace OnlineMatch {
      {
          PPOM::Debug& dbg = PPOM::g_block.debug;
          s_inMatch = true;
@@ -6306,7 +6321,7 @@ index 0c6ef9177..7fedcbb02 100644
          // Rumble: only this player's port (its pad in the match), on their controller
          // (online.cpp, PADControlMotor / WPADControlMotor). It differs between the machines but
          // only reaches the controllers, never the game.
-@@ -1386,11 +1636,21 @@ namespace OnlineMatch {
+@@ -1386,11 +1639,21 @@ namespace OnlineMatch {
          const u8 mePort = OnlineMenu::nobodyPlaysHere() ? 0xFF : me.localPort;
          Online::setRumblePorts(g_onlineCss && g_onlineMatchGame, mePort < 4 ? s_portPad[mePort] : 0xFF,
                                 me.lockPad);
@@ -6328,7 +6343,7 @@ index 0c6ef9177..7fedcbb02 100644
          if ((g_onlineCss && g_onlineMatchGame) || (dbg.cfg & PPOM::CFG_TEST_GONE)) tickPlayers();
          if (pairRoom()) TrainingRoom::pairSandbag(*(u32*)GAME_FRAME);
          // This player quit a 3-4 player match (pponline_pauseResult) and Dolphin has ended the
-@@ -1667,6 +1927,7 @@ namespace OnlineMatch {
+@@ -1667,6 +1930,7 @@ namespace OnlineMatch {
              "bctr\n\t");
      }
  
@@ -6336,7 +6351,7 @@ index 0c6ef9177..7fedcbb02 100644
      // ---- Colour clash on a build without Brawl's shades ----
      // A fighter's start draws its shade (gmPlayerInitData +0x0A) as its colour blend module's sub
      // colour: 0x80834138 gets it, 0x80834144 skips it for -1, vtable +0x48 sets it from the table
-@@ -1703,6 +1964,7 @@ namespace OnlineMatch {
+@@ -1703,6 +1967,7 @@ namespace OnlineMatch {
              "mtctr 12\n\t"
              "bctr\n\t");
      }
@@ -6344,7 +6359,7 @@ index 0c6ef9177..7fedcbb02 100644
  
      // ---- No snapshot online ----
      // Z on the pause screen takes Brawl's snapshot (bug report #53, 2026-10-18: CISS#598
-@@ -2172,8 +2434,64 @@ namespace OnlineMatch {
+@@ -2172,8 +2437,64 @@ namespace OnlineMatch {
      // state 10 at text+0x37580 (0x806F2AD4) `lwz r0,0x284(r19)`
      PPON_STATE_HOOK(hookState10, pponline_seqState10, "lwz 0, 0x284(19)", 0x806F, 0x2AD8)
  
@@ -6409,7 +6424,7 @@ index 0c6ef9177..7fedcbb02 100644
          api->syReplaceFuncRel(0x002466C0, reinterpret_cast<void*>(hkReadyGoProcess),
                                (void**)&s_readyGoProcess, 27 /* SORA_MELEE */);
          RedFlash::install(api);
-@@ -2190,6 +2508,8 @@ namespace OnlineMatch {
+@@ -2190,6 +2511,8 @@ namespace OnlineMatch {
          api->syReplaceFunc(0x8005033C, reinterpret_cast<void*>(hkMatchPlayers), (void**)&s_origMatchPlayers);
          api->sySimpleHook(0x800F16DC, reinterpret_cast<void*>(hookSnapshot));
          api->sySimpleHookRel(0x00256EF0, reinterpret_cast<void*>(hookPauseResult), 27 /* SORA_MELEE */);
@@ -6640,7 +6655,7 @@ index 527ca933b..9c2fd0702 100644
      static bool isHuman(int playerNo)
      {
 diff --git a/game-code/PPOnline/source/rel.cpp b/game-code/PPOnline/source/rel.cpp
-index 04b4a5994..07d25a702 100644
+index 04b4a5994..cc485df6f 100644
 --- a/game-code/PPOnline/source/rel.cpp
 +++ b/game-code/PPOnline/source/rel.cpp
 @@ -15,12 +15,27 @@
@@ -6741,6 +6756,27 @@ index 04b4a5994..07d25a702 100644
      }
      void Api::moduleLoadEventSubscribe(SyringeCore::ModuleLoadCB cb)
      {
+@@ -118,6 +160,10 @@ namespace RelStubs {
+     static Api s_wrapped;
+ }
+ 
++#ifdef WII_PLAYER
++namespace wii { void bootNet(); }
++#endif
++
+ namespace Syringe {
+     const PluginMeta META = {
+         "PPOnline",
+@@ -140,6 +186,9 @@ namespace Syringe {
+         for (PFN_voidfunc* ctor = _ctors; *ctor; ctor++) {
+             (*ctor)();
+         }
++#ifdef WII_PLAYER
++        wii::bootNet();
++#endif
+         RelStubs::s_api = api;
+         Online::install((CoreApi*)&RelStubs::s_wrapped);
+         api->moduleLoadEventSubscribe(RelStubs::onModuleLoaded);
 diff --git a/game-code/PPOnline/source/room_bar.cpp b/game-code/PPOnline/source/room_bar.cpp
 index c73f96635..a66368955 100644
 --- a/game-code/PPOnline/source/room_bar.cpp
@@ -9345,10 +9381,10 @@ index 000000000..98f4788a7
 +#endif
 diff --git a/game-code/PPOnline/source/wii/dwc_udp.cpp b/game-code/PPOnline/source/wii/dwc_udp.cpp
 new file mode 100644
-index 000000000..1339b12b9
+index 000000000..3df3cf3ba
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/dwc_udp.cpp
-@@ -0,0 +1,216 @@
+@@ -0,0 +1,222 @@
 +#include "wii/udp.h"
 +#include "wii/suggest.h"
 +#include "wii/net_start.h"
@@ -9437,7 +9473,7 @@ index 000000000..1339b12b9
 +    // No datagram is on its way yet: the worker's own buffer takes the answers.
 +    static_assert(sizeof payload>=0x460,"DNS answer");
 +    unsigned* const dns=(unsigned*)payload;
-+    if(!startNet(path,dns,&session.stop,1)) return false;
++    if(!waitNet(path,&session.stop,1)) return false;
 +    int device=IOS_Open(path,IPC_OPEN_NONE);
 +    if(device<0) return false;
 +    int rc=IOS_Ioctl(device,17,officialHost,sizeof(officialHost),dns,0x460);
@@ -9544,6 +9580,12 @@ index 000000000..1339b12b9
 +}
 +#endif
 +#ifndef WII_STAGING
++// At boot, before any thread of ours: the datagram buffer takes the answer.
++void bootNet() {
++#ifndef WII_LOCAL
++    startNet(path,(unsigned*)payload);
++#endif
++}
 +void startOfflineLog() {
 +    if(active) return;
 +    session.stop=0;
@@ -12933,7 +12975,7 @@ index 000000000..6c8b7f2eb
 +}
 diff --git a/game-code/PPOnline/source/wii/mmlink.cpp b/game-code/PPOnline/source/wii/mmlink.cpp
 new file mode 100644
-index 000000000..05a55953f
+index 000000000..24af0ad7e
 --- /dev/null
 +++ b/game-code/PPOnline/source/wii/mmlink.cpp
 @@ -0,0 +1,230 @@
@@ -13024,7 +13066,7 @@ index 000000000..05a55953f
 +}
 +bool openSocket() {
 +#ifndef WII_LOCAL
-+    if(!startNet(path,dns,&command,Shut)) return false;
++    if(!waitNet(path,&command,Shut)) return false;
 +#endif
 +    device=IOS_Open(path,IPC_OPEN_NONE);
 +    if(device<0) return false;
@@ -29432,7 +29474,7 @@ index 000000000..f52e22f3a
 +    print("PASS hello, Unranked, Direct, escaping, bounds, invalid mode")
 diff --git a/game-code/PPOnline/tests/test_wii_net_start.py b/game-code/PPOnline/tests/test_wii_net_start.py
 new file mode 100644
-index 000000000..58b405aa3
+index 000000000..6488d4cb1
 --- /dev/null
 +++ b/game-code/PPOnline/tests/test_wii_net_start.py
 @@ -0,0 +1,51 @@
@@ -29445,6 +29487,7 @@ index 000000000..58b405aa3
 +#include <cassert>
 +#include <cstring>
 +#include <cstdio>
++#include <cstdlib>
 +enum { IPC_OPEN_NONE=0 };
 +static int busy,refuse,wait,sleeps,sockets,layers,opens,closes; static bool dead,running; static unsigned addr,stopWord,stopAt;
 +int IOS_Open(const char* p,int) { ++opens; return strcmp(p,"/dev/net/kd/request")?3:4; }
@@ -29452,41 +29495,40 @@ index 000000000..58b405aa3
 +int IOS_Ioctl(int fd,int cmd,void*,int,void* out,int) {
 +    if(cmd==16) { assert(fd==3); return layers && !dead && sleeps>=wait?int(addr):0; }
 +    if(cmd==6) { assert(fd==4); ++sockets; *(unsigned*)out=busy-->0?-29:running?-15:0; return 0; }
-+    assert(cmd==31 && fd==3 && sockets); if(refuse-->0) return -5; ++layers; return 0;
++    assert(cmd==31 && fd==3 && sockets); if(refuse) return -5; ++layers; return 0;
 +}
 +void OSSleepTicks(long long) { if(++sleeps==(int)stopAt) stopWord=1; }
 +#define WII_HOST_TEST
-+namespace wii { unsigned ios=56; unsigned runningIos() { return ios; } }
++namespace wii { unsigned ios=249; unsigned runningIos() { return ios; } }
 +#include "net_start.h"
 +alignas(32) unsigned reply[8];
-+bool go(int b,int r,int w,unsigned a,bool d=false,unsigned s=0,bool up=false) {
-+    busy=b; refuse=r; wait=w; addr=a; dead=d; stopAt=s; running=up; sleeps=sockets=stopWord=0;
-+    return wii::startNet("/dev/net/ip/top",reply,&stopWord,1);
++const char top[]="/dev/net/ip/top";
++#define OK(x) do { if(!(x)) { printf("FAIL line %d: %s\n",__LINE__,#x); exit(1); } } while(0)
++void boot(int b,int r,int w,unsigned a,bool d=false,bool up=false) {
++    busy=b; refuse=r; wait=w; addr=a; dead=d; running=up; stopAt=stopWord=0; sleeps=sockets=layers=opens=closes=0;
++    wii::startNet(top,reply);
 +}
-+int main(int,char** v) {
-+    const int c=v[1][0]-'0';                                          // a new process each: the start is kept
-+    bool ok=false;
-+    if(c==0) ok=go(0,0,0,0xc0a80105) && sockets==1 && layers==1       // 192.168.x is negative as an int
-+        && go(0,0,0,0xc0a80105) && sockets==0 && layers==1;           // the next connection starts nothing
-+    if(c==1) ok=go(0,0,40,0x0a000005) && layers==1 && sleeps==40;     // slow Wi-Fi
-+    if(c==2) ok=go(5,0,0,0xc0a80105) && sockets==6 && layers==1;      // busy, then free
-+    if(c==3) ok=go(0,3,0,0xc0a80105) && layers==1;                    // refused at first
-+    if(c==4) ok=go(0,0,0,0xc0a80105,false,0,true) && layers==1;       // WiiConnect24 already up
-+    if(c==5) ok=!go(0,0,0,0xfffffff0) && sleeps==300;                 // an error is no address
-+    if(c==6) ok=!go(0,0,0,0,true) && sleeps==300;                     // no network: gives up
-+    if(c==7) ok=!go(0,0,0,0,true,7) && sleeps==7;                     // told to stop
-+    if(c==8) { wii::ios=58; ok=go(0,0,0,0xc0a80105) && !opens && !layers; }
-+    if(c<8 && opens!=closes+1) ok=false;                              // only the layer's handle stays
-+    if(!ok) printf("FAIL: case %d\n",c);
-+    return !ok;
++bool ask() { const int o=opens-closes; const bool ok=wii::waitNet(top,&stopWord,1); OK(opens-closes==o); return ok; }
++int main() {
++    boot(0,0,0,0xc0a80105); OK(sockets==1 && layers==1 && !sleeps && opens==closes+1); // 192.168.x is negative as an int
++    OK(ask() && sockets==1 && layers==1);                       // a thread only asks
++    boot(0,0,40,0x0a000005); OK(sleeps==40 && ask());           // slow Wi-Fi, still in the boot
++    boot(0,0,150,0x0a000005); OK(sleeps==100 && ask() && sleeps==150 && layers==1); // slower: the thread waits on
++    boot(5,0,0,0xc0a80105); OK(sockets==6 && layers==1);        // busy, then free
++    boot(99,0,0,0xc0a80105); OK(sockets==30 && layers==1);      // always busy: bounded
++    boot(0,0,0,0xc0a80105,false,true); OK(layers==1 && ask());  // WiiConnect24 already up
++    boot(0,1,0,0xc0a80105); OK(!sleeps && !ask() && sleeps==300);  // refused: the boot goes on at once
++    boot(0,0,0,0xfffffff0); OK(sleeps==100 && !ask());          // an error is no address
++    boot(0,0,0,0,true); OK(sleeps==100); stopAt=107; OK(!ask() && sleeps==107);    // no network, told to stop
++    wii::ios=58; boot(0,0,0,0xc0a80105); OK(!opens && ask() && !opens);
++    puts("PASS: network start");
 +}
 +'''
 +with tempfile.TemporaryDirectory() as d:
 +    d=Path(d)
 +    for f in ('OS/OSThread.h','IPC/ipcclt.h'): (d/f).parent.mkdir(exist_ok=True); (d/f).write_text('')
 +    (d/'net_start.h').write_text(HEADER.read_text(encoding='utf8')); (d/'t.cpp').write_text(CODE)
-+    subprocess.run(['g++','-std=c++17','-I',d,d/'t.cpp','-o',d/'t'],check=True); [subprocess.run([d/'t',str(n)],check=True) for n in range(9)]
-+print('PASS: network start, 9 cases')
++    subprocess.run(['g++','-std=c++17','-I',d,d/'t.cpp','-o',d/'t'],check=True); subprocess.run([d/'t'],check=True)
 diff --git a/game-code/PPOnline/tests/test_wii_prediction.py b/game-code/PPOnline/tests/test_wii_prediction.py
 new file mode 100644
 index 000000000..246533aa0
